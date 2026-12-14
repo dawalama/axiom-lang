@@ -2,7 +2,7 @@
 
 **A programming language designed to minimize the cost of generating, verifying, repairing, and maintaining correct software by autonomous agents.**
 
-When code generation becomes cheap, correctness during evolution becomes the bottleneck. Axiom pairs a **probabilistic generator (an LLM agent)** with an **unforgiving deterministic verifier (compiler + Z3 SMT solver)**, protected specifications, and a semantic query API. Programs compile to `#![forbid(unsafe_code)]` native binaries or WebAssembly modules via safe Rust.
+When AI agents generate code at scale, **correctness debt** — the growing set of assumptions and behaviors nobody has formally established — becomes the bottleneck. Axiom pairs a **probabilistic generator (an LLM agent)** with an **unforgiving deterministic verifier (compiler + Z3 SMT solver)**, enforceable release profiles, semantic diffs, and protected specifications. Programs compile to `#![forbid(unsafe_code)]` native binaries, Rust library crates, or WebAssembly + TypeScript packages.
 
 > **Interactive Visual Explainer:** View the live site at **[dawalama.github.io/axiom-lang](https://dawalama.github.io/axiom-lang/)** (source: [`docs/index.html`](docs/index.html)) for an interactive walkthrough of the compiler pipeline, an AI self-healing loop simulator, benchmark results, and the software readiness roadmap.
 
@@ -10,14 +10,15 @@ When code generation becomes cheap, correctness during evolution becomes the bot
 
 ## Core Principles
 
-- **Zero silent failures** — no `null`, no unchecked exceptions, no implicit coercions, no variable shadowing, no discarded non-`Unit` expressions. Every `Option` / `Result` / `enum` match is exhaustive; `?` provides one canonical error-propagation operator.
+- **Explicit error & null safety** — no `null`, no unchecked exceptions, no implicit coercions, no variable shadowing, no discarded non-`Unit` expressions. Every `Option` / `Result` / `enum` match is exhaustive; `?` provides one canonical error-propagation operator.
 - **Capability-based purity** — a function without `cap` parameters is provably pure and cannot log, read the clock, touch the filesystem, generate randomness, or access the network/database.
 - **SMT-verified contracts, refinements & loop invariants** — `where` refinement types, `requires`/`ensures` contracts, division-by-zero, index bounds, `while ... invariant(...) decreases(...)` loops, and opt-in `--prove-overflow` are discharged by a persistent Z3 session (`(push 1)`/`(pop 1)`) with `(ite ...)` branch joins.
 - **`@boundary(json)` trust edges** — annotate a struct with `@boundary(json)` and Axiom generates `<Struct>_parse_json(raw: Bytes) -> Result[Struct, Str]` that recursively validates JSON shape, nested structs, `List[T]`, `Option[T]`, integer ranges, and every refinement predicate at ingress.
 - **Protected specifications & anti-gaming** — `AX-SPEC-001` rejects contradictory/vacuous preconditions, `AX-SPEC-002` warns on trivial/tautological postconditions, and `axiomc check-compat <old.ax> <new.ax>` uses Z3 to prove that an edit did not tighten `requires`, weaken `ensures`, or escalate `cap` permissions.
 - **Semantic agent API (read, patch, fix)** — `axiomc query <summary|contract|callers|capabilities>`, `axiomc patch --node <id> --expr <expr>`, and deterministic `axiomc fix` let agents operate on the checked program graph instead of brittle text diffs.
 - **Multi-file modules & embeddable library targets** — `import "relative/file.ax";` composes multi-file projects, and `axiomc build --target=rust-lib|wasm-pkg` emits safe Rust crates and TypeScript `.d.ts` packages for embedding into web & desktop shells.
-- **Explicit verification manifest** — `axiomc check --format=json` emits a `verification_manifest` distinguishing `proved_statically`, `checked_at_runtime`, and `not_checked` (with opt-in `--prove-overflow` for static fixed-width overflow proofs).
+- **Verified-release profiles & artifact manifests** — `--profile=verified-release` forbids skipping proofs, mandates overflow & termination verification, supports `--compat-base <old.ax>`, and writes `axiom.manifest.json` with SHA-256 hashes of all sources and compiler/solver versions.
+- **Semantic PR diffs & staleness-safe patching** — `axiomc diff <old.ax> <new.ax>` reports added/modified/removed functions, Z3 contract preservation, capability deltas, and spec-approval requirements; `axiomc patch --expected-sha256` prevents stale edits.
 - **Machine-readable repair loops** — `axiomc check --format=json` emits stable `AX-*` codes, exact AST node IDs, expected predicates, concrete Z3 counterexamples, and `suggested_fix_kind` hints.
 - **One canonical form** — explicit types on bindings, parenthesized conditions, explicit `return`s, no ternary, no `++`, no methods — minimizing LLM generation entropy.
 
@@ -44,8 +45,8 @@ An initial 5-task smoke test (ledger transfer with conservation of funds, JSON a
 brew install z3            # macOS
 # sudo apt-get install z3  # Debian/Ubuntu
 
-# Run the test suite (76 tests across 7 crates + runtime, including TCB mutation tests)
-cargo test
+# Run the full test suite (81 tests: 76 unit + 5 integration tests including differential runtime & host lib consumption)
+cargo test --workspace
 
 # Build the compiler
 cargo build -p axiom-cli
@@ -63,13 +64,14 @@ cargo build -p axiom-cli
 ## CLI
 
 ```text
-axiomc check <file.ax|file.ax.json> [--format=json] [--no-proofs] [--strict-termination] [--prove-overflow] [--timeout-ms N]
+axiomc check <file.ax|file.ax.json> [--profile=dev|verified-release] [--compat-base <old.ax>] [--format=json] [--no-proofs] [--strict-termination] [--prove-overflow] [--timeout-ms N]
 axiomc check-compat <old.ax> <new.ax> [--format=json] [--timeout-ms N]
+axiomc diff <old.ax> <new.ax> [--format=json] [--timeout-ms N]
 axiomc query <summary|contract|callers|capabilities> <file.ax> [fn_name]
-axiomc patch <file.ax> --node <node_id> --expr <expr> [--in-place] [--format=json]
+axiomc patch <file.ax> --node <node_id> --expr <expr> [--expected-sha256 <hex>] [--in-place] [--format=json]
 axiomc fix <file.ax> [--in-place] [--format=json]
 axiomc ast   <file.ax|file.ax.json>
-axiomc build <file> [--target=native|wasm|rust-lib|wasm-pkg] [--out-dir DIR] [--skip-proofs] [--prove-overflow]
+axiomc build <file> [--profile=dev|verified-release] [--compat-base <old.ax>] [--target=native|wasm|rust-lib|wasm-pkg] [--out-dir DIR] [--skip-proofs] [--prove-overflow]
 axiomc run   <file>
 ```
 
@@ -136,8 +138,8 @@ fn main(cap log: Logger, cap clk: Clock) -> Unit {
 
 | Status | Categories |
 | --- | --- |
-| **Ready Today** | Domain & business logic engines (billing/ledger math, quotas, state machines, authz policies), nested `@boundary(json)` validators, pure byte/text parsers with proven loop termination, local CLI & file-processing tools (`FsRead`/`FsWrite`/`Clock`/`Random`/`Map`), AI agent verification sandboxes. |
-| **Almost Ready (Next Up)** | Verified core libraries for web & desktop apps (needs multi-file modules + `--target=lib\|wasm-pkg`), multi-file ETL pipelines (needs user generics, `break`/`continue`, loop `invariant(...)`), hardened crypto/finance kernels (needs optional SMT overflow proofs). |
+| **Ready Today** | Verified core libraries (`--target=rust-lib\|wasm-pkg` with `index.d.ts` + `axiom.manifest.json`), multi-file domain & business logic engines (billing/ledger math, quotas, authz policies, accumulating `while ... invariant(...)` loops), nested `@boundary(json)` validators, pure byte/text parsers, local CLI & file-processing tools (`FsRead`/`FsWrite`/`Clock`/`Random`/`Map`), AI agent verification & semantic-diff workflows. |
+| **Almost Ready (Next Up)** | Multi-file generic data pipelines (needs user-defined generics, closures, `break`/`continue`), cross-language multi-model evolution benchmarks against Dafny & Verus. |
 | **Not Ready Yet** | Full-stack web servers & DB services (`Net*`/`Db*` builtins + async I/O), browser frontend UI apps (JS/DOM interop), native desktop GUI apps (widget/GPU bindings + OS integration), high-throughput zero-copy infra (true bumpalo arena codegen + concurrency), ML/numerical computing. |
 
 ---

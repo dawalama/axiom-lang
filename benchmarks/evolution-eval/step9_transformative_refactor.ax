@@ -1,0 +1,134 @@
+import "types.ax";
+
+// Benchmark B (Transformative Evolution):
+// Refactors existing Step 1..8 implementations in place (re-structured fee
+// calculation and branch-reassigned tiered policy) while preserving 100% of
+// Step 8's contracts (verified by `axiomc diff step8 step9`).
+
+fn transfer(sender: U64, receiver: U64, amount: U64) -> TransferOut
+    requires (amount <= sender)
+    ensures (result.sender_after == sender - amount)
+    ensures (result.receiver_after == receiver + amount)
+    ensures (result.sender_after + result.receiver_after == sender + receiver)
+{
+    let next_sender: U64 = sender - amount;
+    let next_receiver: U64 = receiver + amount;
+    return TransferOut {
+        sender_after: next_sender,
+        receiver_after: next_receiver,
+    };
+}
+
+fn transfer_with_fee(sender: U64, receiver: U64, amount: U64, fee_bps: FeeBps) -> FeeTransferOut
+    requires (sender >= amount + (amount * fee_bps) / 10000)
+    ensures (result.sender_after + result.receiver_after + result.fee == sender + receiver)
+    ensures (result.fee <= amount)
+{
+    let fee: U64 = (amount * fee_bps) / 10000;
+    let debit: U64 = amount + fee;
+    let next_sender: U64 = sender - debit;
+    let next_receiver: U64 = receiver + amount;
+    return FeeTransferOut {
+        sender_after: next_sender,
+        receiver_after: next_receiver,
+        fee: fee,
+    };
+}
+
+fn refund(merchant: U64, customer: U64, amount: U64) -> TransferOut
+    requires (amount <= merchant)
+    ensures (result.sender_after == merchant - amount)
+    ensures (result.receiver_after == customer + amount)
+    ensures (result.sender_after + result.receiver_after == merchant + customer)
+{
+    return transfer(merchant, customer, amount);
+}
+
+fn convert_currency(amount: U64, rate_micro: RateMicro) -> U64
+    ensures (result == (amount * rate_micro) / 1000000)
+{
+    return (amount * rate_micro) / 1000000;
+}
+
+fn check_daily_limit(spent_today: U64, daily_limit: U64, amount: U64) -> Result[U64, Str] {
+    if (spent_today > daily_limit) {
+        return Err("daily limit already exceeded");
+    }
+    if (amount > daily_limit - spent_today) {
+        return Err("transfer exceeds remaining daily limit");
+    }
+    return Ok(spent_today + amount);
+}
+
+fn guarded_transfer(
+    status: AccountStatus,
+    sender: U64,
+    receiver: U64,
+    amount: U64,
+    fee_bps: FeeBps,
+) -> Result[FeeTransferOut, Str] {
+    match (status) {
+        AccountStatus::Frozen => { return Err("account is frozen"); },
+        AccountStatus::Active => {
+            let fee: U64 = (amount * fee_bps) / 10000;
+            if (sender < amount + fee) {
+                return Err("insufficient funds");
+            }
+            return Ok(transfer_with_fee(sender, receiver, amount, fee_bps));
+        },
+    }
+}
+
+fn record_idempotent(seen: Map[Str, U64], key: Str, amount: U64) -> Result[Map[Str, U64], Str] {
+    if (map_contains(seen, key)) {
+        return Err("duplicate idempotency key");
+    }
+    return Ok(map_insert(seen, key, amount));
+}
+
+fn tiered_fee_bps(amount: U64) -> FeeBps
+    ensures (result <= 250)
+    ensures (amount < 100000 or result == 50)
+    ensures (amount >= 100000 or result == 250)
+{
+    let bps: U64 = 250;
+    if (amount >= 100000) {
+        bps = 50;
+    }
+    return bps;
+}
+
+fn settle_batch_count(count: U64) -> U64
+    ensures (result == count)
+{
+    let processed: U64 = 0;
+    while (processed < count) invariant (processed <= count) decreases (count - processed) {
+        processed = processed + 1;
+    }
+    return processed;
+}
+
+fn main(cap log: Logger) -> Unit {
+    let raw: Bytes = str_to_bytes("{\"from_id\":\"acct_1\",\"to_id\":\"acct_2\",\"amount\":5000,\"fee_bps\":250}");
+    match (TransferRequest_parse_json(raw)) {
+        Ok(req) => {
+            let bps: FeeBps = tiered_fee_bps(req.amount);
+            match (guarded_transfer(AccountStatus::Active, 10000, 500, req.amount, bps)) {
+                Ok(out) => {
+                    let seen: Map[Str, U64] = map_new();
+                    match (record_idempotent(seen, "tx_001", req.amount)) {
+                        Ok(_updated) => {
+                            let settled: U64 = settle_batch_count(3);
+                            log(u64_to_str(out.sender_after));
+                            log(u64_to_str(settled));
+                        },
+                        Err(e) => { log(e); },
+                    }
+                },
+                Err(e) => { log(e); },
+            }
+        },
+        Err(e) => { log(e); },
+    }
+    return ();
+}

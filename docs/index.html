@@ -636,7 +636,7 @@
     <div class="nav-inner">
       <div class="brand">
         <span class="brand-badge">Ax</span>
-        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.3</span></span>
+        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.4</span></span>
       </div>
       <nav>
         <a href="#what">What is it?</a>
@@ -658,9 +658,9 @@
       <span class="eyebrow">AI-Native Verified Programming Language</span>
       <h1>Built to minimize the cost of <span class="gradient-text">generating, verifying, repairing, and maintaining</span> correct software by autonomous agents.</h1>
       <p class="lead">
-        When code generation becomes cheap, correctness during evolution becomes the bottleneck.
+        When AI agents generate code at scale, <strong>correctness debt</strong> — the growing set of assumptions and behaviors nobody has formally established — becomes the bottleneck.
         <strong>Axiom</strong> pairs a <strong>probabilistic generator (an LLM)</strong> with an
-        <strong>unforgiving deterministic verifier (compiler + Z3 SMT solver)</strong>, protected specifications, and a semantic query API so agents can build and evolve software under enforceable mathematical guarantees.
+        <strong>unforgiving deterministic verifier (compiler + Z3 SMT solver)</strong>, enforceable release profiles, semantic diffs, and protected specifications so software can evolve autonomously without silent regressions.
       </p>
 
       <div class="equation">
@@ -764,7 +764,7 @@
       <span class="eyebrow">Initial 5-Task Smoke Test &bull; benchmarks/llm-eval/</span>
       <h2>LLM Smoke Test: Axiom vs. TypeScript vs. Rust</h2>
       <p class="lead">
-        An initial 5-task smoke test (ledger transfer with conservation of funds, JSON article boundary parsing, pure rate-limit quota, bounds-checked byte tokenization, and invoice discount/tax) run with 3 isolated LLM workers. A larger multi-step <strong>Software Evolution Benchmark</strong> (including Dafny, idiomatic Rust+serde, and TypeScript+Zod) is planned for Phase 3.
+        An initial 5-task smoke test (ledger transfer with conservation of funds, JSON article boundary parsing, pure rate-limit quota, bounds-checked byte tokenization, and invoice discount/tax) run with 3 isolated LLM workers, alongside our 9-step additive &amp; transformative ledger evolution suite in <code>benchmarks/evolution-eval/</code>. A controlled multi-model study against Dafny and Verus is planned for Phase 5.
       </p>
 
       <div class="table-wrap">
@@ -841,9 +841,9 @@
 
       <div class="cards">
         <div class="card">
-          <span class="card-icon">ZERO SILENT FAILURES</span>
+          <span class="card-icon">EXPLICIT ERROR SAFETY</span>
           <h3>No <code>null</code>, no exceptions, no dropped values</h3>
-          <p>Every <code>Option</code> and <code>Result</code> must be exhaustively matched. Discarding a non-<code>Unit</code> expression is a compile error (<code>AX-TYPE-009</code>).</p>
+          <p>Every <code>Option</code> and <code>Result</code> must be exhaustively matched or propagated with <code>?</code>. Discarding a non-<code>Unit</code> expression is a compile error (<code>AX-TYPE-009</code>).</p>
         </div>
         <div class="card">
           <span class="card-icon">CAPABILITY SECURITY</span>
@@ -861,14 +861,14 @@
           <p>Annotate a struct with <code>@boundary(json)</code> and Axiom generates a strict parser that validates JSON shape, integer ranges, and every refinement predicate at the edge.</p>
         </div>
         <div class="card">
-          <span class="card-icon">PROTECTED SPECS</span>
-          <h3>Anti-gaming contract compatibility</h3>
-          <p><code>AX-SPEC-001</code> rejects contradictory/vacuous preconditions, and <code>axiomc check-compat old.ax new.ax</code> uses Z3 to block agents from tightening <code>requires</code>, weakening <code>ensures</code>, or escalating capabilities.</p>
+          <span class="card-icon">PROTECTED SPECS &amp; DIFFS</span>
+          <h3>Verified releases &amp; semantic PR diffs</h3>
+          <p><code>--profile=verified-release</code> forbids skipping proofs, enforces overflow &amp; termination checks, and emits <code>axiom.manifest.json</code> with SHA-256 source hashes. <code>axiomc diff</code> reports contract &amp; capability deltas.</p>
         </div>
         <div class="card">
           <span class="card-icon">SEMANTIC AGENT API</span>
           <h3>Read, patch, and auto-fix the AST</h3>
-          <p><code>axiomc query</code> (<code>summary</code>, <code>contract</code>, <code>callers</code>, <code>capabilities</code>), <code>axiomc patch --node &lt;id&gt;</code>, and mechanical <code>axiomc fix</code> let agents work on the program graph instead of brittle text diffs.</p>
+          <p><code>axiomc query</code> (<code>summary</code>, <code>contract</code>, <code>callers</code>, <code>capabilities</code>), staleness-guarded <code>axiomc patch --node &lt;id&gt; --expected-sha256</code>, and mechanical <code>axiomc fix</code> operate on the checked AST.</p>
         </div>
         <div class="card">
           <span class="card-icon">EMBEDDABLE CORE</span>
@@ -942,21 +942,18 @@ brew install z3
 # Build the compiler
 cargo build -p axiom-cli
 
-# Verify with JSON diagnostics & explicit verification manifest
-./target/debug/axiomc check examples/01_safe_math.ax --format=json
+# Enforce full static proofs + emit SHA-256 artifact manifest
+./target/debug/axiomc build examples/02_realworld_articles.ax --profile=verified-release --target=rust-lib --out-dir ./pkg
 
-# Opt into static integer-overflow proofs
-./target/debug/axiomc check examples/01_safe_math.ax --prove-overflow
+# Generate a semantic PR diff report (contracts + capabilities)
+./target/debug/axiomc diff benchmarks/evolution-eval/step8_policy_change.ax benchmarks/evolution-eval/step9_transformative_refactor.ax --format=json
 
-# Enforce protected specs across edits
-./target/debug/axiomc check-compat old.ax new.ax --format=json
-
-# Query or patch the checked AST directly
+# Query or patch the checked AST directly (with SHA-256 staleness guard)
 ./target/debug/axiomc query contract examples/01_safe_math.ax safe_divide
-./target/debug/axiomc patch examples/01_safe_math.ax --node 12 --expr "x + 1"
+./target/debug/axiomc patch examples/01_safe_math.ax --node 12 --expr "x + 1" --expected-sha256 &lt;sha256&gt;
 
-# Build an embeddable Rust crate or Wasm + TypeScript (.d.ts) package
-./target/debug/axiomc build examples/02_realworld_articles.ax --target=wasm-pkg --out-dir ./pkg</code></pre>
+# Build an embeddable Wasm + TypeScript (.d.ts) package
+./target/debug/axiomc build examples/02_realworld_articles.ax --target=wasm-pkg --out-dir ./wasm-pkg</code></pre>
           </div>
 
           <h3 style="margin-top: 20px;">2. The 4-Step Agent Workflow</h3>
@@ -1068,7 +1065,7 @@ cargo build -p axiom-cli
       <span class="eyebrow" style="color: var(--warn); background: rgba(251,191,36,0.1); border-color: rgba(251,191,36,0.3);">Current State &amp; Remaining Gaps</span>
       <h2>Where Axiom's Limitations Are Today</h2>
       <p class="lead">
-        Axiom v0.3 passes <strong>76 unit tests</strong> (including a TCB mutation suite), ~20 ms persistent Z3 checks, explicit verification manifests, vacuity &amp; triviality spec checks (<code>AX-SPEC-001</code>/<code>002</code>), Z3 <code>check-compat</code>, loop <code>invariant(...)</code>, multi-file <code>import</code>s, <code>rust-lib</code>/<code>wasm-pkg</code> library targets, and semantic <code>query</code>/<code>patch</code>/<code>fix</code> commands. Here is what is missing before broad production use:
+        Axiom v0.4 passes <strong>81 tests</strong> (76 unit tests + 5 end-to-end integration tests covering verified-release manifests, semantic diffs, spec-mutation coverage, differential runtime semantics, and real Rust host consumption). Here is what is missing before broad production use:
       </p>
 
       <div class="lim-grid">
@@ -1090,9 +1087,10 @@ cargo build -p axiom-cli
         </div>
 
         <div class="lim-card">
-          <h3>Verification &amp; Codegen <span class="pill warn">v0.3</span></h3>
+          <h3>Verification &amp; Codegen <span class="pill warn">v0.4</span></h3>
           <ul>
-            <li><strong>Overflow proofs are opt-in:</strong> By default, arithmetic is checked at runtime; pass <code>--prove-overflow</code> to prove fixed-width bounds statically in Z3.</li>
+            <li><strong>Overflow proofs:</strong> Enforced automatically under <code>--profile=verified-release</code> (opt-in via <code>--prove-overflow</code> in <code>dev</code> profile).</li>
+            <li><strong>Symbolic vs. concrete counterexamples:</strong> Z3 models for uninterpreted sorts (e.g., <code>Str!val!0</code>) are symbolic SMT models rather than executable string witnesses.</li>
             <li><strong>Regions erased in codegen:</strong> Static escape checks are enforced on returns and assignments, while generated Rust uses heap <code>.clone()</code> instead of bumpalo slices.</li>
           </ul>
         </div>
@@ -1104,7 +1102,7 @@ cargo build -p axiom-cli
       <span class="eyebrow">Progress, Test Suite &amp; Roadmap</span>
       <h2>Where We Are &amp; What's Next</h2>
       <p class="lead">
-        <strong>Axiom v0.3</strong> passes <strong>76 unit tests</strong> across 6 crates + runtime, plus an 8-step multi-file Software Evolution Benchmark (29 Z3 proofs + 56 contract-compatibility proofs across all 8 steps).
+        <strong>Axiom v0.4</strong> passes <strong>81 tests</strong> across 6 crates, runtime, and end-to-end integration tests, plus an additive &amp; transformative ledger evolution suite (<code>benchmarks/evolution-eval/</code>).
       </p>
 
       <div class="table-wrap" style="margin-bottom: 22px;">
@@ -1121,6 +1119,11 @@ cargo build -p axiom-cli
               <td><code>axiom-smt</code></td>
               <td><span class="pill ok">28 passed</span></td>
               <td>Refinements (let, assign, call-site), <code>requires</code>/<code>ensures</code>, vacuity &amp; triviality checks (<code>AX-SPEC-001</code>/<code>002</code>), <code>check-compat</code>, <code>--prove-overflow</code>, loop <code>invariant</code> &amp; <code>decreases</code>, <code>(ite)</code> joins, TCB mutation suite</td>
+            </tr>
+            <tr>
+              <td><code>axiom-cli</code> (integration)</td>
+              <td><span class="pill ok">5 passed</span></td>
+              <td><code>--profile=verified-release</code> + SHA-256 <code>axiom.manifest.json</code>, <code>axiomc diff</code> transformative refactor, behavioral spec-mutation coverage, differential runtime vs. SMT semantics, real Rust host consuming <code>rust-lib</code></td>
             </tr>
             <tr>
               <td><code>axiom-effects</code></td>
@@ -1182,10 +1185,20 @@ cargo build -p axiom-cli
           </div>
         </div>
 
-        <div class="phase" style="border-color: rgba(192, 132, 252, 0.45);">
-          <div class="phase-label">PHASE 4 &bull; NEXT (v0.4)</div>
+        <div class="phase" style="border-color: rgba(110, 231, 183, 0.35);">
+          <div class="phase-label" style="color: var(--accent);">PHASE 4 &bull; COMPLETE (v0.4)</div>
           <div>
-            <h3>Cross-Language Evolution Study, Generics &amp; Hybrid Fuzzing</h3>
+            <h3>Verified-Release Governance, Semantic Diffs &amp; Host Integration</h3>
+            <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.93rem;">
+              Enforceable <code>--profile=verified-release</code> with SHA-256 <code>axiom.manifest.json</code>, PR-ready <code>axiomc diff</code>, <code>--expected-sha256</code> patch staleness guards, behavioral spec-mutation coverage, differential runtime tests, transformative evolution refactor, and real Rust host consumption of <code>rust-lib</code>.
+            </p>
+          </div>
+        </div>
+
+        <div class="phase" style="border-color: rgba(192, 132, 252, 0.45);">
+          <div class="phase-label">PHASE 5 &bull; NEXT (v0.5)</div>
+          <div>
+            <h3>Multi-Model Comparative Study (Dafny / Verus), Generics &amp; Hybrid Fuzzing</h3>
             <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.93rem;">
               Run controlled multi-model evolution benchmarks against Dafny, Verus, idiomatic Rust+serde, and TypeScript+Zod; add user-defined generics and closures; pair Z3 with automatic property-based fuzzing for non-decidable code.
             </p>
@@ -1203,7 +1216,7 @@ cargo build -p axiom-cli
 
     <footer>
       <span>Axiom Language &bull; Apache-2.0 &bull; <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener">github.com/dawalama/axiom-lang</a></span>
-      <span>76 unit tests passing &bull; <code>crates/axiom-*</code> &amp; <code>runtime/axiom-rt</code></span>
+      <span>81 tests passing &bull; <code>crates/axiom-*</code> &amp; <code>runtime/axiom-rt</code></span>
     </footer>
   </main>
 

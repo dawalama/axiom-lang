@@ -33,13 +33,14 @@ const HELP: &str = "\
 axiomc - the Axiom compiler
 
 Usage:
-  axiomc check <file.ax|file.ax.json> [--format=json] [--no-proofs] [--strict-termination] [--prove-overflow] [--timeout-ms N]
+  axiomc check <file.ax|file.ax.json> [--profile=dev|verified-release] [--compat-base <old.ax>] [--format=json] [--no-proofs] [--strict-termination] [--prove-overflow] [--timeout-ms N]
   axiomc check-compat <old.ax> <new.ax> [--format=json] [--timeout-ms N]
+  axiomc diff <old.ax> <new.ax> [--format=json] [--timeout-ms N]
   axiomc query <summary|contract|callers|capabilities> <file.ax> [fn_name]
-  axiomc patch <file.ax> --node <node_id> --expr <expr> [--in-place] [--format=json]
+  axiomc patch <file.ax> --node <node_id> --expr <expr> [--expected-sha256 <hex>] [--in-place] [--format=json]
   axiomc fix <file.ax> [--in-place] [--format=json]
   axiomc ast <file.ax|file.ax.json>
-  axiomc build <file> [--target=native|wasm|rust-lib|wasm-pkg] [--out-dir DIR] [--skip-proofs] [--prove-overflow]
+  axiomc build <file> [--profile=dev|verified-release] [--compat-base <old.ax>] [--target=native|wasm|rust-lib|wasm-pkg] [--out-dir DIR] [--skip-proofs] [--prove-overflow]
   axiomc run <file>
   axiomc --version
 
@@ -61,6 +62,7 @@ fn main() {
     let code = match command.as_str() {
         "check" => cmd_check(rest),
         "check-compat" => cmd_check_compat(rest),
+        "diff" => cmd_diff(rest),
         "query" => cmd_query(rest),
         "patch" => cmd_patch(rest),
         "fix" => cmd_fix(rest),
@@ -87,6 +89,8 @@ struct Flags {
     no_proofs: bool,
     strict_termination: bool,
     prove_overflow: bool,
+    profile: String,
+    compat_base: Option<PathBuf>,
     timeout_ms: u64,
     target: String,
     out_dir: Option<PathBuf>,
@@ -97,6 +101,7 @@ fn parse_flags(args: &[String], run: bool) -> Result<Flags, String> {
     let mut flags = Flags {
         timeout_ms: 5_000,
         target: "native".to_string(),
+        profile: "dev".to_string(),
         run,
         ..Flags::default()
     };
@@ -128,6 +133,19 @@ fn parse_flags(args: &[String], run: bool) -> Result<Flags, String> {
             "--no-proofs" | "--skip-proofs" => flags.no_proofs = true,
             "--strict-termination" => flags.strict_termination = true,
             "--prove-overflow" => flags.prove_overflow = true,
+            "--profile" => {
+                let value = take_value(&mut index)?;
+                if !matches!(value.as_str(), "dev" | "verified-release") {
+                    return Err(format!(
+                        "unknown profile `{value}` (expected dev or verified-release)"
+                    ));
+                }
+                flags.profile = value;
+            }
+            "--compat-base" => {
+                let value = take_value(&mut index)?;
+                flags.compat_base = Some(PathBuf::from(value));
+            }
             "--timeout-ms" => {
                 let value = take_value(&mut index)?;
                 flags.timeout_ms = value
@@ -162,6 +180,16 @@ fn parse_flags(args: &[String], run: bool) -> Result<Flags, String> {
     if flags.file.is_none() {
         return Err("missing input file".to_string());
     }
+    if flags.profile == "verified-release" {
+        if flags.no_proofs {
+            return Err(
+                "`--no-proofs` / `--skip-proofs` is forbidden under `--profile=verified-release`"
+                    .to_string(),
+            );
+        }
+        flags.prove_overflow = true;
+        flags.strict_termination = true;
+    }
     Ok(flags)
 }
 
@@ -172,13 +200,25 @@ fn parse_flags(args: &[String], run: bool) -> Result<Flags, String> {
 fn load_program(path: &Path) -> Result<Program, Vec<Diagnostic>> {
     let mut visited = std::collections::HashSet::new();
     let mut next_offset: axiom_ast::NodeId = 1;
-    load_program_rec(path, &mut visited, &mut next_offset)
+    let mut sources = Vec::new();
+    load_program_rec(path, &mut visited, &mut next_offset, &mut sources)
+}
+
+type SourceDigest = (PathBuf, String);
+
+fn load_program_with_sources(path: &Path) -> Result<(Program, Vec<SourceDigest>), Vec<Diagnostic>> {
+    let mut visited = std::collections::HashSet::new();
+    let mut next_offset: axiom_ast::NodeId = 1;
+    let mut sources = Vec::new();
+    let program = load_program_rec(path, &mut visited, &mut next_offset, &mut sources)?;
+    Ok((program, sources))
 }
 
 fn load_program_rec(
     path: &Path,
     visited: &mut std::collections::HashSet<PathBuf>,
     next_offset: &mut axiom_ast::NodeId,
+    sources: &mut Vec<(PathBuf, String)>,
 ) -> Result<Program, Vec<Diagnostic>> {
     let canonical = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     if !visited.insert(canonical) {
@@ -191,6 +231,7 @@ fn load_program_rec(
             format!("cannot read `{}`: {error}", path.display()),
         )]
     })?;
+    sources.push((path.to_path_buf(), sha256_hex(text.as_bytes())));
     let file = path.display().to_string();
     let mut program = if path.extension().and_then(|e| e.to_str()) == Some("json") {
         serde_json::from_str::<Program>(&text).map_err(|error| {
@@ -220,7 +261,7 @@ fn load_program_rec(
         let mut merged_items = Vec::new();
         for imp in &program.imports {
             let imp_path = base_dir.join(&imp.path);
-            let sub = load_program_rec(&imp_path, visited, next_offset)?;
+            let sub = load_program_rec(&imp_path, visited, next_offset, sources)?;
             merged_items.extend(sub.items);
         }
         merged_items.extend(program.items);
@@ -493,8 +534,8 @@ fn cmd_build(args: &[String], run: bool) -> i32 {
     }
     let path = flags.file.clone().unwrap();
     let file = path.display().to_string();
-    let program = match load_program(&path) {
-        Ok(program) => program,
+    let (program, sources) = match load_program_with_sources(&path) {
+        Ok(v) => v,
         Err(diagnostics) => {
             for diagnostic in diagnostics {
                 eprintln!("{diagnostic}");
@@ -502,7 +543,7 @@ fn cmd_build(args: &[String], run: bool) -> i32 {
             return 1;
         }
     };
-    let outcome = check_program(
+    let mut outcome = check_program(
         &program,
         &file,
         flags.no_proofs,
@@ -510,10 +551,47 @@ fn cmd_build(args: &[String], run: bool) -> i32 {
         flags.strict_termination,
         flags.prove_overflow,
     );
+    let mut compat_summary: Option<serde_json::Value> = None;
+    if let Some(base_path) = &flags.compat_base {
+        if let (Some(new_checked), Some(new_expr_types)) = (&outcome.checked, &outcome.expr_types) {
+            match load_program_with_sources(base_path) {
+                Ok((old_prog, old_sources)) => {
+                    let old_typed = axiom_types::check(&old_prog);
+                    if old_typed.has_errors() {
+                        outcome.diagnostics.extend(old_typed.diagnostics);
+                    } else {
+                        let compat = axiom_smt::check_compat(
+                            &old_prog,
+                            &old_typed.program,
+                            &old_typed.expr_types,
+                            &program,
+                            new_checked,
+                            new_expr_types,
+                            &axiom_smt::VerifyOptions {
+                                timeout_ms: flags.timeout_ms,
+                                file: Some(file.clone()),
+                                ..axiom_smt::VerifyOptions::default()
+                            },
+                        );
+                        compat_summary = Some(serde_json::json!({
+                            "path": base_path.display().to_string(),
+                            "sha256": old_sources.first().map(|(_, h)| h.as_str()).unwrap_or(""),
+                            "proved": compat.proved,
+                            "failed": compat.failed,
+                            "unknown": compat.unknown,
+                        }));
+                        outcome.diagnostics.extend(compat.diagnostics);
+                    }
+                }
+                Err(diags) => outcome.diagnostics.extend(diags),
+            }
+        }
+    }
     report(&outcome, &file, false);
     if outcome.has_errors() {
         return 1;
     }
+    let manifest_json = build_artifact_manifest(&flags, &outcome, &sources, compat_summary);
     let (Some(checked), Some(expr_types)) = (outcome.checked, outcome.expr_types) else {
         return 1;
     };
@@ -584,6 +662,7 @@ fn cmd_build(args: &[String], run: bool) -> i32 {
         };
         match status {
             Ok(s) if s.success() => {
+                let _ = fs::write(lib_dir.join("axiom.manifest.json"), &manifest_json);
                 println!("built {} ({})", lib_dir.display(), flags.target);
                 return 0;
             }
@@ -668,6 +747,7 @@ fn cmd_build(args: &[String], run: bool) -> i32 {
         );
         return 1;
     }
+    let _ = fs::write(out_dir.join("axiom.manifest.json"), &manifest_json);
     println!("built {}", output_path.display());
 
     if flags.run {
@@ -1232,6 +1312,7 @@ fn cmd_patch(args: &[String]) -> i32 {
     let mut file: Option<PathBuf> = None;
     let mut node_id: Option<axiom_ast::NodeId> = None;
     let mut new_expr: Option<String> = None;
+    let mut expected_sha256: Option<String> = None;
     let mut in_place = false;
     let mut format_json = false;
     let mut i = 0;
@@ -1246,6 +1327,10 @@ fn cmd_patch(args: &[String]) -> i32 {
                 i += 1;
                 new_expr = args.get(i).cloned();
             }
+            "--expected-sha256" => {
+                i += 1;
+                expected_sha256 = args.get(i).cloned();
+            }
             "--in-place" => in_place = true,
             "--format=json" => format_json = true,
             other if other.starts_with("--node=") => {
@@ -1253,6 +1338,9 @@ fn cmd_patch(args: &[String]) -> i32 {
             }
             other if other.starts_with("--expr=") => {
                 new_expr = Some(other.trim_start_matches("--expr=").to_string());
+            }
+            other if other.starts_with("--expected-sha256=") => {
+                expected_sha256 = Some(other.trim_start_matches("--expected-sha256=").to_string());
             }
             other if other.starts_with('-') => {
                 eprintln!("axiomc patch: unknown flag `{other}`");
@@ -1263,7 +1351,7 @@ fn cmd_patch(args: &[String]) -> i32 {
         i += 1;
     }
     let (Some(path), Some(target_id), Some(replacement)) = (file, node_id, new_expr) else {
-        eprintln!("axiomc patch: usage: axiomc patch <file.ax> --node <id> --expr <expr> [--in-place] [--format=json]");
+        eprintln!("axiomc patch: usage: axiomc patch <file.ax> --node <id> --expr <expr> [--expected-sha256 <hex>] [--in-place] [--format=json]");
         return 2;
     };
     let source = match fs::read_to_string(&path) {
@@ -1273,6 +1361,16 @@ fn cmd_patch(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if let Some(expected) = expected_sha256 {
+        let actual = sha256_hex(source.as_bytes());
+        if actual != expected {
+            eprintln!(
+                "error[AX-PATCH-001]: stale file `{}` (expected sha256 {expected}, found {actual})",
+                path.display()
+            );
+            return 1;
+        }
+    }
     let parsed = axiom_parser::parse_with_file(&source, Some(&path.display().to_string()));
     let Some(span) = find_expr_span_in_program(&parsed.program, target_id) else {
         eprintln!(
@@ -1402,4 +1500,386 @@ fn cmd_fix(args: &[String]) -> i32 {
         }
     }
     0
+}
+
+// ---------------------------------------------------------------------------
+// Semantic PR Diff (`axiomc diff`), Artifact Manifest & SHA-256
+// ---------------------------------------------------------------------------
+
+fn build_artifact_manifest(
+    flags: &Flags,
+    outcome: &CheckOutcome,
+    sources: &[(PathBuf, String)],
+    compat: Option<serde_json::Value>,
+) -> String {
+    let mut proved_statically = vec![
+        "type_safety",
+        "match_exhaustiveness",
+        "capability_purity",
+        "region_escape_safety",
+    ];
+    let mut checked_at_runtime = vec!["boundary_json_validation"];
+    let mut not_checked = vec!["floating_point_rounding", "resource_limits"];
+    if outcome.proofs_enabled && outcome.solver.is_some() {
+        proved_statically.extend([
+            "precondition_satisfiability",
+            "requires_ensures_contracts",
+            "refinement_predicates",
+            "division_by_zero",
+            "index_bounds",
+            "loop_invariants",
+            "loop_decreases_termination",
+        ]);
+        if outcome.prove_overflow {
+            proved_statically.push("integer_overflow");
+        } else {
+            checked_at_runtime.push("integer_overflow");
+        }
+        if !outcome.strict_termination {
+            not_checked.push("loops_without_decreases");
+        }
+    } else {
+        checked_at_runtime.push("integer_overflow");
+        not_checked.push("smt_proofs_skipped");
+    }
+    let source_entries: Vec<serde_json::Value> = sources
+        .iter()
+        .map(|(p, h)| serde_json::json!({ "path": p.display().to_string(), "sha256": h }))
+        .collect();
+    let manifest = serde_json::json!({
+        "schema_version": "1.0",
+        "profile": flags.profile,
+        "target": flags.target,
+        "compiler": format!("axiomc {}", env!("CARGO_PKG_VERSION")),
+        "solver": outcome.solver,
+        "sources": source_entries,
+        "verification": {
+            "proved": outcome.proved,
+            "failed": outcome.failed,
+            "unknown": outcome.unknown,
+        },
+        "compat_base": compat,
+        "verification_manifest": {
+            "proved_statically": proved_statically,
+            "checked_at_runtime": checked_at_runtime,
+            "not_checked": not_checked,
+        }
+    });
+    serde_json::to_string_pretty(&manifest).unwrap_or_default()
+}
+
+fn cmd_diff(args: &[String]) -> i32 {
+    let mut format_json = false;
+    let mut timeout_ms = 5_000u64;
+    let mut files: Vec<PathBuf> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        if arg == "--format=json" {
+            format_json = true;
+        } else if arg == "--format" {
+            i += 1;
+            if args.get(i).map(String::as_str) == Some("json") {
+                format_json = true;
+            }
+        } else if let Some(val) = arg.strip_prefix("--timeout-ms=") {
+            timeout_ms = val.parse().unwrap_or(5_000);
+        } else if arg == "--timeout-ms" {
+            i += 1;
+            if let Some(val) = args.get(i) {
+                timeout_ms = val.parse().unwrap_or(5_000);
+            }
+        } else if arg.starts_with('-') {
+            eprintln!("axiomc diff: unknown flag `{arg}`");
+            return 2;
+        } else {
+            files.push(PathBuf::from(arg));
+        }
+        i += 1;
+    }
+    if files.len() != 2 {
+        eprintln!("axiomc diff: expected <old.ax> <new.ax>");
+        return 2;
+    }
+
+    let (old_prog, old_sources) = match load_program_with_sources(&files[0]) {
+        Ok(v) => v,
+        Err(diags) => {
+            for d in diags {
+                eprintln!("{d}");
+            }
+            return 1;
+        }
+    };
+    let (new_prog, new_sources) = match load_program_with_sources(&files[1]) {
+        Ok(v) => v,
+        Err(diags) => {
+            for d in diags {
+                eprintln!("{d}");
+            }
+            return 1;
+        }
+    };
+    let old_typed = axiom_types::check(&old_prog);
+    let new_typed = axiom_types::check(&new_prog);
+    if old_typed.has_errors() || new_typed.has_errors() {
+        for d in old_typed
+            .diagnostics
+            .iter()
+            .chain(new_typed.diagnostics.iter())
+        {
+            eprintln!("{d}");
+        }
+        return 1;
+    }
+
+    let old_fns: std::collections::BTreeMap<&str, &axiom_ast::FnDecl> =
+        old_prog.functions().map(|f| (f.name.as_str(), f)).collect();
+    let new_fns: std::collections::BTreeMap<&str, &axiom_ast::FnDecl> =
+        new_prog.functions().map(|f| (f.name.as_str(), f)).collect();
+
+    let mut added: Vec<String> = Vec::new();
+    let mut removed: Vec<String> = Vec::new();
+    let mut modified: Vec<String> = Vec::new();
+    let mut unchanged: Vec<String> = Vec::new();
+    let mut capability_changes: Vec<serde_json::Value> = Vec::new();
+
+    for name in new_fns.keys() {
+        if !old_fns.contains_key(name) {
+            added.push((*name).to_string());
+        }
+    }
+    for (name, old_f) in &old_fns {
+        match new_fns.get(name) {
+            None => removed.push((*name).to_string()),
+            Some(new_f) => {
+                // Compare canonical AST JSON ignoring spans and node_ids.
+                let mut old_v = serde_json::to_value(&old_f.body).unwrap_or_default();
+                let mut new_v = serde_json::to_value(&new_f.body).unwrap_or_default();
+                strip_loc(&mut old_v);
+                strip_loc(&mut new_v);
+                let same_body = old_v == new_v
+                    && old_f
+                        .requires
+                        .iter()
+                        .map(|e| e.to_source())
+                        .collect::<Vec<_>>()
+                        == new_f
+                            .requires
+                            .iter()
+                            .map(|e| e.to_source())
+                            .collect::<Vec<_>>()
+                    && old_f
+                        .ensures
+                        .iter()
+                        .map(|e| e.to_source())
+                        .collect::<Vec<_>>()
+                        == new_f
+                            .ensures
+                            .iter()
+                            .map(|e| e.to_source())
+                            .collect::<Vec<_>>()
+                    && old_f.ret.to_string() == new_f.ret.to_string();
+                if same_body {
+                    unchanged.push((*name).to_string());
+                } else {
+                    modified.push((*name).to_string());
+                }
+                if let (Some(os), Some(ns)) = (
+                    old_typed.program.fns.get(*name),
+                    new_typed.program.fns.get(*name),
+                ) {
+                    let cap_added: Vec<&String> =
+                        ns.caps.iter().filter(|c| !os.caps.contains(c)).collect();
+                    let cap_removed: Vec<&String> =
+                        os.caps.iter().filter(|c| !ns.caps.contains(c)).collect();
+                    if !cap_added.is_empty() || !cap_removed.is_empty() {
+                        capability_changes.push(serde_json::json!({
+                            "function": name,
+                            "added": cap_added,
+                            "removed": cap_removed,
+                        }));
+                    }
+                }
+            }
+        }
+    }
+
+    let compat = axiom_smt::check_compat(
+        &old_prog,
+        &old_typed.program,
+        &old_typed.expr_types,
+        &new_prog,
+        &new_typed.program,
+        &new_typed.expr_types,
+        &axiom_smt::VerifyOptions {
+            timeout_ms,
+            file: Some(files[1].display().to_string()),
+            ..axiom_smt::VerifyOptions::default()
+        },
+    );
+    let spec_approval_required = compat.has_errors() || !removed.is_empty();
+
+    let broken: Vec<serde_json::Value> = compat
+        .diagnostics
+        .iter()
+        .map(|d| {
+            serde_json::json!({
+                "id": d.id,
+                "category": d.category,
+                "message": d.message,
+                "solver_counterexample": d.solver_counterexample,
+            })
+        })
+        .collect();
+
+    if format_json {
+        let report = serde_json::json!({
+            "old_file": files[0].display().to_string(),
+            "old_sha256": old_sources.first().map(|(_, h)| h.as_str()).unwrap_or(""),
+            "new_file": files[1].display().to_string(),
+            "new_sha256": new_sources.first().map(|(_, h)| h.as_str()).unwrap_or(""),
+            "functions_added": added,
+            "functions_modified": modified,
+            "functions_removed": removed,
+            "functions_unchanged": unchanged.len(),
+            "capability_changes": capability_changes,
+            "contracts_checked": compat.checks,
+            "contracts_preserved": compat.proved,
+            "contracts_broken": broken,
+            "spec_approval_required": spec_approval_required,
+        });
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report).unwrap_or_default()
+        );
+    } else {
+        println!(
+            "Semantic diff: {} -> {}",
+            files[0].display(),
+            files[1].display()
+        );
+        println!(
+            "  functions: +{} added, ~{} modified, -{} removed, {} unchanged",
+            added.len(),
+            modified.len(),
+            removed.len(),
+            unchanged.len()
+        );
+        println!(
+            "  contracts: {}/{} preserved ({} broken)",
+            compat.proved, compat.checks, compat.failed
+        );
+        println!("  capability changes: {}", capability_changes.len());
+        println!(
+            "  spec approval required: {}",
+            if spec_approval_required { "YES" } else { "no" }
+        );
+        for d in &compat.diagnostics {
+            println!("  {d}");
+        }
+    }
+    if spec_approval_required {
+        1
+    } else {
+        0
+    }
+}
+
+fn strip_loc(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            map.remove("id");
+            map.remove("span");
+            for v in map.values_mut() {
+                strip_loc(v);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                strip_loc(item);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Pure-Rust SHA-256 (FIPS 180-4) with zero external crate dependencies.
+fn sha256_hex(data: &[u8]) -> String {
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2,
+    ];
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
+    let bit_len = (data.len() as u64) * 8;
+    let mut msg = data.to_vec();
+    msg.push(0x80);
+    while (msg.len() % 64) != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&bit_len.to_be_bytes());
+    for chunk in msg.chunks_exact(64) {
+        let mut w = [0u32; 64];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([
+                chunk[4 * i],
+                chunk[4 * i + 1],
+                chunk[4 * i + 2],
+                chunk[4 * i + 3],
+            ]);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let t1 = hh
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t2 = s0.wrapping_add(maj);
+            hh = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(t1);
+            d = c;
+            c = b;
+            b = a;
+            a = t1.wrapping_add(t2);
+        }
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
+        h[5] = h[5].wrapping_add(f);
+        h[6] = h[6].wrapping_add(g);
+        h[7] = h[7].wrapping_add(hh);
+    }
+    let mut hex = String::with_capacity(64);
+    for word in h {
+        hex.push_str(&format!("{word:08x}"));
+    }
+    hex
 }
