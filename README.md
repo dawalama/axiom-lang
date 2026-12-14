@@ -27,7 +27,7 @@ We evaluated 3 isolated LLM workers on the exact same 5 production-style tasks (
 | --- | --- | --- | --- |
 | **Lines of code** | 195 LOC | 427 LOC *(manual JSON parser)* | **174 LOC** *(auto `@boundary(json)` + `?`)* |
 | **Check latency (median, 3 runs)** | 467.9 ms | 78.8 ms | **19.6 ms** *(21 Z3 proofs, persistent session)* |
-| **Turns to pass checker** | 1 | 1 | **1** *(down from 2 after SMT `(ite)` joins)* |
+| **Turns to pass checker** | 1 | 1 | **1** *(all 21 proofs on first check)* |
 | **Static invariants proved** | Types only | Types + memory safety | **21 Z3 proofs** *(funds, bounds, refinements, purity, termination)* |
 | **Adversarial bugs surviving check** | **4 / 14 failed** *(fractional cents/window/subtotal, unsafe int overflow)* | **0 / 12 failed** | **0 logic/bounds/purity bugs** *(overflow runtime-checked)* |
 

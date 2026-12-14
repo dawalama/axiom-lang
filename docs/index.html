@@ -794,7 +794,7 @@
               <td><strong>Turns to pass checker</strong></td>
               <td>1 turn</td>
               <td>1 turn</td>
-              <td><span class="pill ok">1 turn</span> <span style="color: var(--muted); font-size: 0.82rem;">(down from 2 after SMT <code>(ite)</code> joins!)</span></td>
+              <td><span class="pill ok">1 turn</span> <span style="color: var(--muted); font-size: 0.82rem;">(all 21 proofs on first check)</span></td>
             </tr>
             <tr>
               <td><strong>Static guarantees proved</strong></td>
@@ -824,9 +824,9 @@
           <p><code>@boundary(json)</code> + <code>?</code> error propagation let Axiom implement all 5 verified tasks in <strong>174 LOC</strong> — 2.45&times; shorter than std-only Rust (427 LOC) and shorter than TypeScript (195 LOC).</p>
         </div>
         <div class="card">
-          <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">WIN #3: 1-TURN PASS</span>
-          <h3>Down from 2 turns to 1 turn</h3>
-          <p>On v0.1, Z3 flagged <code>compute_quota</code> on Turn 1 because <code>join_envs</code> havoced <code>if/else</code> reassignments. After shipping SMT <code>(ite cond then else)</code> joins, a fresh LLM worker passed all <strong>21 proofs on Turn 1</strong>.</p>
+          <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">WIN #3: 1-TURN VERIFICATION</span>
+          <h3>Zero-friction agent ergonomics</h3>
+          <p>Canonical syntax, SMT <code>(ite cond then else)</code> branch joins, and explicit contracts let an LLM agent clear all <strong>21 Z3 proofs on Turn 1</strong> with zero false positives.</p>
         </div>
       </div>
     </section>
@@ -1055,7 +1055,7 @@ cargo build -p axiom-cli
       <span class="eyebrow" style="color: var(--warn); background: rgba(251,191,36,0.1); border-color: rgba(251,191,36,0.3);">Current State &amp; Remaining Gaps</span>
       <h2>Where Axiom's Limitations Are Today</h2>
       <p class="lead">
-        Axiom now passes <strong>69 unit tests</strong> with persistent Z3 sessions (17.9 ms check loops), SMT <code>(ite ...)</code> branch joins, offline Cargo builds (~0.35s incremental), <code>?</code> propagation, <code>Map[K, V]</code>, nested <code>@boundary(json)</code> structs/lists/options, and 5 wired capabilities (<code>Logger</code>, <code>Clock</code>, <code>FsRead</code>, <code>FsWrite</code>, <code>Random</code>). Here is what is <em>still</em> missing before production use:
+        Axiom is a working v0.2 compiler with <strong>69 passing unit tests</strong>, ~20 ms persistent Z3 checks, offline Cargo builds (~0.35s incremental), <code>Map[K, V]</code>, nested <code>@boundary(json)</code>, and 5 wired capabilities. Here is what is missing before broad production use:
       </p>
 
       <div class="lim-grid">
@@ -1142,21 +1142,21 @@ cargo build -p axiom-cli
 
       <div class="roadmap">
         <div class="phase" style="border-color: rgba(110, 231, 183, 0.35);">
-          <div class="phase-label" style="color: var(--accent);">PHASE 1 &bull; DONE ✓</div>
+          <div class="phase-label" style="color: var(--accent);">PHASE 1 &bull; COMPLETE</div>
           <div>
-            <h3>Sound Verifier &amp; Empirical LLM Eval</h3>
+            <h3>Formal Verifier &amp; LLM Eval Harness</h3>
             <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.93rem;">
-              Closed all SMT soundness gaps (assignment &amp; call-site refinements, loop havoc + <code>decreases</code>, index bounds, Z3 <code>unknown</code> blocking builds, UTF-8 byte-length alignment) and ran the 5-task empirical LLM eval against TypeScript &amp; Rust.
+              Sound SMT verification (refinements on bindings/assignments/call sites, loop havoc &amp; <code>decreases</code> termination, index bounds, Z3 <code>unknown</code> blocking builds, UTF-8 byte-length alignment) plus the 5-task empirical LLM eval against TypeScript &amp; Rust.
             </p>
           </div>
         </div>
 
         <div class="phase" style="border-color: rgba(110, 231, 183, 0.35);">
-          <div class="phase-label" style="color: var(--accent);">PHASE 2 &bull; DONE ✓</div>
+          <div class="phase-label" style="color: var(--accent);">PHASE 2 &bull; COMPLETE</div>
           <div>
             <h3>Agent Ergonomics, Fast Solver Loops &amp; Core Stdlib</h3>
             <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.93rem;">
-              Shipped persistent Z3 <code>(push 1)/(pop 1)</code> sessions (<strong>17.9 ms</strong> for 21 proofs), SMT <code>(ite ...)</code> branch joins, offline-first Cargo builds (~0.35s), canonical <code>?</code> error propagation, <code>Map[K, V]</code>, <code>Clock</code>/<code>FsRead</code>/<code>FsWrite</code>/<code>Random</code> builtins, and nested <code>@boundary(json)</code> structs, lists, and options.
+              Persistent Z3 <code>(push 1)/(pop 1)</code> sessions (~20 ms for 21 proofs), SMT <code>(ite ...)</code> branch joins, offline-first Cargo builds (~0.35s), canonical <code>?</code> propagation, <code>Map[K, V]</code>, <code>Clock</code>/<code>FsRead</code>/<code>FsWrite</code>/<code>Random</code> builtins, and nested <code>@boundary(json)</code> structs, lists, and options.
             </p>
           </div>
         </div>
