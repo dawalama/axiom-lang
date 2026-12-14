@@ -1,0 +1,178 @@
+type Title = Str where (utf8_len(self) >= 1 and utf8_len(self) <= 200);
+type UserId = U64 where (self > 0);
+type Slug = Str where (utf8_len(self) >= 1);
+
+@boundary(json)
+struct ArticleInput {
+    title: Title,
+    body: Str,
+    author_id: UserId,
+}
+
+struct TransferResult {
+    from_balance: U64,
+    to_balance: U64,
+    fee: U64,
+}
+
+struct Quota {
+    remaining: U64,
+    rate_per_sec: U64,
+}
+
+struct TokenResult {
+    first_byte: U8,
+    token: Str,
+}
+
+struct InvoiceTotal {
+    discounted: U64,
+    total: U64,
+}
+
+fn compute_transfer(from_balance: U64, to_balance: U64, amount: U64, fee_bps: U64) -> TransferResult
+    requires (fee_bps <= 10000)
+    requires (from_balance >= amount + (amount * fee_bps) / 10000)
+    ensures (result.from_balance + result.to_balance + result.fee == from_balance + to_balance)
+{
+    let fee: U64 = (amount * fee_bps) / 10000;
+    let new_from: U64 = from_balance - amount - fee;
+    let new_to: U64 = to_balance + amount;
+    return TransferResult {
+        from_balance: new_from,
+        to_balance: new_to,
+        fee: fee,
+    };
+}
+
+fn safe_ledger_transfer(from_balance: U64, to_balance: U64, amount: U64, fee_bps: U64) -> Result[TransferResult, Str] {
+    if (fee_bps > 10000) {
+        return Err("fee_bps exceeds 10000");
+    }
+    let fee: U64 = (amount * fee_bps) / 10000;
+    if (from_balance < amount + fee) {
+        return Err("insufficient balance");
+    }
+    return Ok(compute_transfer(from_balance, to_balance, amount, fee_bps));
+}
+
+fn parse_article_slug(raw: Bytes) -> Result[Slug, Str] {
+    let input: ArticleInput = ArticleInput_parse_json(raw)?;
+    let suffix: Str = u64_to_str(input.author_id);
+    let slug: Slug = str_append(input.title, suffix);
+    return Ok(slug);
+}
+
+fn compute_quota(window_secs: U64, max_requests: U64, current_count: U64) -> Quota
+    requires (window_secs > 0)
+    ensures (result.remaining <= max_requests)
+{
+    let rate_per_sec: U64 = max_requests / window_secs;
+    if (current_count < max_requests) {
+        return Quota {
+            remaining: max_requests - current_count,
+            rate_per_sec: rate_per_sec,
+        };
+    } else {
+        return Quota {
+            remaining: 0,
+            rate_per_sec: rate_per_sec,
+        };
+    }
+}
+
+fn rate_limit_quota(window_secs: U64, max_requests: U64, current_count: U64) -> Result[Quota, Str] {
+    if (window_secs == 0) {
+        return Err("window_secs must be positive");
+    }
+    return Ok(compute_quota(window_secs, max_requests, current_count));
+}
+
+fn first_token_from_offset(buf: Bytes, offset: U64) -> Result[TokenResult, Str] {
+    if (offset >= bytes_len(buf)) {
+        return Err("offset out of bounds");
+    }
+    let first_byte: U8 = buf[offset];
+    let index: U64 = offset;
+    while (index < bytes_len(buf)) decreases (bytes_len(buf) - index) {
+        match (bytes_get(buf, index)) {
+            Some(byte) => {
+                if (byte == 32) {
+                    match (bytes_slice(buf, offset, index)) {
+                        Some(part) => {
+                            let tok: Str = bytes_to_str(part)?;
+                            return Ok(TokenResult {
+                                first_byte: first_byte,
+                                token: tok,
+                            });
+                        },
+                        None => { return Err("slice out of bounds"); },
+                    }
+                }
+            },
+            None => { return Err("index out of bounds"); },
+        }
+        index = index + 1;
+    }
+    match (bytes_slice(buf, offset, bytes_len(buf))) {
+        Some(part) => {
+            let tok: Str = bytes_to_str(part)?;
+            return Ok(TokenResult {
+                first_byte: first_byte,
+                token: tok,
+            });
+        },
+        None => { return Err("slice out of bounds"); },
+    }
+}
+
+fn compute_invoice(subtotal_cents: U64, discount_pct: U64, tax_pct: U64) -> InvoiceTotal
+    requires (discount_pct <= 100)
+    requires (tax_pct <= 50)
+    ensures (result.discounted <= subtotal_cents)
+{
+    let discount: U64 = (subtotal_cents * discount_pct) / 100;
+    let discounted: U64 = subtotal_cents - discount;
+    let tax: U64 = (discounted * tax_pct) / 100;
+    let total: U64 = discounted + tax;
+    return InvoiceTotal {
+        discounted: discounted,
+        total: total,
+    };
+}
+
+fn discount_invoice(subtotal_cents: U64, discount_pct: U64, tax_pct: U64) -> Result[InvoiceTotal, Str] {
+    if (discount_pct > 100) {
+        return Err("discount_pct exceeds 100");
+    }
+    if (tax_pct > 50) {
+        return Err("tax_pct exceeds 50");
+    }
+    return Ok(compute_invoice(subtotal_cents, discount_pct, tax_pct));
+}
+
+fn main(cap log: Logger) -> Unit {
+    match (safe_ledger_transfer(1000, 200, 100, 250)) {
+        Ok(res) => { log(u64_to_str(res.from_balance)); },
+        Err(err) => { log(err); },
+    }
+    let raw: Bytes = str_to_bytes("{\"title\": \"Hello\", \"body\": \"World\", \"author_id\": 1}");
+    match (parse_article_slug(raw)) {
+        Ok(slug) => { log(slug); },
+        Err(err) => { log(err); },
+    }
+    match (rate_limit_quota(60, 120, 30)) {
+        Ok(q) => { log(u64_to_str(q.remaining)); },
+        Err(err) => { log(err); },
+    }
+    let buf: Bytes = str_to_bytes("hello world");
+    match (first_token_from_offset(buf, 0)) {
+        Ok(tok) => { log(tok.token); },
+        Err(err) => { log(err); },
+    }
+    match (discount_invoice(1000, 20, 10)) {
+        Ok(inv) => { log(u64_to_str(inv.total)); },
+        Err(err) => { log(err); },
+    }
+    return ();
+}

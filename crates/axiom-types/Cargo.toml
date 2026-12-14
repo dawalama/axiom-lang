@@ -1,0 +1,11 @@
+[package]
+name = "axiom-types"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+axiom-ast = { path = "../axiom-ast" }
+
+[dev-dependencies]
+axiom-parser = { path = "../axiom-parser" }

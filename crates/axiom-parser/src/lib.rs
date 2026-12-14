@@ -1,0 +1,1664 @@
+//! Strict, canonical-form parser for Axiom (`.ax`).
+//!
+//! Axiom has exactly one syntax for each construct. There is no type
+//! inference, no ternary operator, no `++`, no implicit returns, and every
+//! control-flow header is parenthesized.
+
+use axiom_ast::{
+    BinOp, Block, Diagnostic, EnumDecl, Expr, ExprKind, Field, FieldInit, FnDecl, Item, MatchArm,
+    NodeId, Param, Pattern, Program, Span, Stmt, StmtKind, StructDecl, TypeAliasDecl, TypeExpr,
+    TypeKind, UnOp, Variant,
+};
+
+// ---------------------------------------------------------------------------
+// Tokens
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Tok {
+    Ident(String),
+    Int(i64),
+    Float(f64),
+    Str(String),
+    Bytes(Vec<u8>),
+    Kw(&'static str),
+    Punct(&'static str),
+    Eof,
+}
+
+#[derive(Clone, Debug)]
+pub struct Token {
+    pub tok: Tok,
+    pub span: Span,
+}
+
+pub const KEYWORDS: &[&str] = &[
+    "fn",
+    "struct",
+    "enum",
+    "type",
+    "where",
+    "self",
+    "region",
+    "cap",
+    "own",
+    "borrow",
+    "requires",
+    "ensures",
+    "if",
+    "else",
+    "while",
+    "decreases",
+    "for",
+    "in",
+    "match",
+    "return",
+    "true",
+    "false",
+    "and",
+    "or",
+    "not",
+    "let",
+];
+
+const PUNCT: &[&str] = &[
+    "->", "::", "=>", "==", "!=", "<=", ">=", "++", "(", ")", "{", "}", "[", "]", ",", ";", ":",
+    ".", "=", "<", ">", "+", "-", "*", "/", "%", "@", "?",
+];
+
+// ---------------------------------------------------------------------------
+// Lexer
+// ---------------------------------------------------------------------------
+
+pub fn lex(source: &str) -> (Vec<Token>, Vec<Diagnostic>) {
+    let bytes = source.as_bytes();
+    let mut tokens = Vec::new();
+    let mut diagnostics = Vec::new();
+    let mut i = 0usize;
+    let mut line = 1usize;
+    let mut col = 1usize;
+
+    macro_rules! diag {
+        ($id:expr, $msg:expr, $start:expr, $end:expr, $line:expr, $col:expr) => {
+            diagnostics.push(
+                Diagnostic::error($id, "parse_error", $msg)
+                    .at(0, Span::new($start, $end, $line, $col)),
+            )
+        };
+    }
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        match b {
+            b' ' | b'\t' | b'\r' => {
+                i += 1;
+                col += 1;
+            }
+            b'\n' => {
+                i += 1;
+                line += 1;
+                col = 1;
+            }
+            b'/' if bytes.get(i + 1) == Some(&b'/') => {
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'"' => {
+                let (value, end, ok) = lex_string(bytes, i + 1, false);
+                let span = Span::new(i, end, line, col);
+                if !ok {
+                    diag!(
+                        "AX-PARSE-002",
+                        "unterminated or invalid string literal",
+                        i,
+                        end,
+                        line,
+                        col
+                    );
+                }
+                tokens.push(Token {
+                    tok: Tok::Str(value),
+                    span,
+                });
+                advance_pos(bytes, i, end, &mut line, &mut col);
+                i = end;
+            }
+            b'b' if bytes.get(i + 1) == Some(&b'"') => {
+                let (value, end, ok) = lex_string(bytes, i + 2, true);
+                let span = Span::new(i, end, line, col);
+                if !ok {
+                    diag!(
+                        "AX-PARSE-002",
+                        "unterminated or invalid bytes literal",
+                        i,
+                        end,
+                        line,
+                        col
+                    );
+                }
+                tokens.push(Token {
+                    tok: Tok::Bytes(value.into_bytes()),
+                    span,
+                });
+                advance_pos(bytes, i, end, &mut line, &mut col);
+                i = end;
+            }
+            b'0'..=b'9' => {
+                let start = i;
+                while i < bytes.len() && bytes[i].is_ascii_digit() {
+                    i += 1;
+                }
+                let mut is_float = false;
+                if bytes.get(i) == Some(&b'.')
+                    && bytes.get(i + 1).is_some_and(|c| c.is_ascii_digit())
+                {
+                    is_float = true;
+                    i += 1;
+                    while i < bytes.len() && bytes[i].is_ascii_digit() {
+                        i += 1;
+                    }
+                }
+                let text = std::str::from_utf8(&bytes[start..i]).unwrap_or("0");
+                let span = Span::new(start, i, line, col);
+                if is_float {
+                    match text.parse::<f64>() {
+                        Ok(v) => tokens.push(Token {
+                            tok: Tok::Float(v),
+                            span,
+                        }),
+                        Err(_) => {
+                            diag!("AX-PARSE-004", "invalid float literal", start, i, line, col);
+                            tokens.push(Token {
+                                tok: Tok::Float(0.0),
+                                span,
+                            });
+                        }
+                    }
+                } else {
+                    match text.parse::<i64>() {
+                        Ok(v) => tokens.push(Token {
+                            tok: Tok::Int(v),
+                            span,
+                        }),
+                        Err(_) => {
+                            diag!(
+                                "AX-PARSE-004",
+                                "integer literal does not fit in I64",
+                                start,
+                                i,
+                                line,
+                                col
+                            );
+                            tokens.push(Token {
+                                tok: Tok::Int(0),
+                                span,
+                            });
+                        }
+                    }
+                }
+                col += i - start;
+            }
+            b if b.is_ascii_alphabetic() || b == b'_' => {
+                let start = i;
+                while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                    i += 1;
+                }
+                let text = std::str::from_utf8(&bytes[start..i]).unwrap_or("");
+                let span = Span::new(start, i, line, col);
+                let tok = match KEYWORDS.iter().find(|k| **k == text) {
+                    Some(kw) => Tok::Kw(kw),
+                    None => Tok::Ident(text.to_string()),
+                };
+                tokens.push(Token { tok, span });
+                col += i - start;
+            }
+            _ => {
+                let rest = &source[i..];
+                match PUNCT.iter().find(|p| rest.starts_with(**p)) {
+                    Some(p) => {
+                        tokens.push(Token {
+                            tok: Tok::Punct(p),
+                            span: Span::new(i, i + p.len(), line, col),
+                        });
+                        i += p.len();
+                        col += p.len();
+                    }
+                    None => {
+                        let ch = rest.chars().next().unwrap_or('?');
+                        let hint = if ch == '?' {
+                            " (Axiom has no ternary operator; use if/else)"
+                        } else if ch == '&' {
+                            " (use `and` instead of `&&`)"
+                        } else if ch == '|' {
+                            " (use `or` instead of `||`)"
+                        } else {
+                            ""
+                        };
+                        diag!(
+                            "AX-PARSE-003",
+                            format!("character '{ch}' is not valid Axiom syntax{hint}"),
+                            i,
+                            i + ch.len_utf8(),
+                            line,
+                            col
+                        );
+                        i += ch.len_utf8();
+                        col += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    tokens.push(Token {
+        tok: Tok::Eof,
+        span: Span::new(bytes.len(), bytes.len(), line, col),
+    });
+    (tokens, diagnostics)
+}
+
+fn advance_pos(bytes: &[u8], start: usize, end: usize, line: &mut usize, col: &mut usize) {
+    for b in &bytes[start..end] {
+        if *b == b'\n' {
+            *line += 1;
+            *col = 1;
+        } else {
+            *col += 1;
+        }
+    }
+}
+
+fn lex_string(bytes: &[u8], mut i: usize, _is_bytes: bool) -> (String, usize, bool) {
+    let mut out: Vec<u8> = Vec::new();
+    let mut ok = true;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => return (String::from_utf8_lossy(&out).into_owned(), i + 1, ok),
+            b'\\' => {
+                i += 1;
+                match bytes.get(i) {
+                    Some(b'n') => out.push(b'\n'),
+                    Some(b't') => out.push(b'\t'),
+                    Some(b'r') => out.push(b'\r'),
+                    Some(b'"') => out.push(b'"'),
+                    Some(b'\\') => out.push(b'\\'),
+                    Some(b'0') => out.push(0),
+                    Some(b'x') => {
+                        let hi = bytes.get(i + 1).and_then(hex_val);
+                        let lo = bytes.get(i + 2).and_then(hex_val);
+                        match (hi, lo) {
+                            (Some(h), Some(l)) => {
+                                out.push(h * 16 + l);
+                                i += 2;
+                            }
+                            _ => ok = false,
+                        }
+                    }
+                    _ => ok = false,
+                }
+                i += 1;
+            }
+            b'\n' => {
+                ok = false;
+                return (String::from_utf8_lossy(&out).into_owned(), i, ok);
+            }
+            other => {
+                out.push(other);
+                i += 1;
+            }
+        }
+    }
+    (String::from_utf8_lossy(&out).into_owned(), i, false)
+}
+
+fn hex_val(b: &u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Parser
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Default)]
+pub struct ParseOutput {
+    pub program: Program,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+pub fn parse(source: &str) -> ParseOutput {
+    parse_with_file(source, None)
+}
+
+pub fn parse_with_file(source: &str, file: Option<&str>) -> ParseOutput {
+    let (tokens, lex_diags) = lex(source);
+    let mut parser = Parser::new(tokens, file.map(str::to_string));
+    let program = parser.parse_program();
+    let mut diagnostics = lex_diags;
+    diagnostics.extend(parser.diagnostics);
+    ParseOutput {
+        program,
+        diagnostics,
+    }
+}
+
+struct Parser {
+    tokens: Vec<Token>,
+    pos: usize,
+    next_id: NodeId,
+    file: Option<String>,
+    diagnostics: Vec<Diagnostic>,
+}
+
+impl Parser {
+    fn new(tokens: Vec<Token>, file: Option<String>) -> Self {
+        Self {
+            tokens,
+            pos: 0,
+            next_id: 1,
+            file,
+            diagnostics: Vec::new(),
+        }
+    }
+
+    fn next_id(&mut self) -> NodeId {
+        let id = self.next_id;
+        self.next_id += 1;
+        id
+    }
+
+    fn peek(&self) -> &Token {
+        &self.tokens[self.pos.min(self.tokens.len() - 1)]
+    }
+
+    fn peek_tok(&self) -> &Tok {
+        &self.peek().tok
+    }
+
+    fn peek_at(&self, n: usize) -> &Tok {
+        &self.tokens[(self.pos + n).min(self.tokens.len() - 1)].tok
+    }
+
+    fn bump(&mut self) -> Token {
+        let token = self.tokens[self.pos.min(self.tokens.len() - 1)].clone();
+        if self.pos < self.tokens.len() - 1 {
+            self.pos += 1;
+        }
+        token
+    }
+
+    fn at_eof(&self) -> bool {
+        matches!(self.peek_tok(), Tok::Eof)
+    }
+
+    fn check_punct(&self, p: &str) -> bool {
+        matches!(self.peek_tok(), Tok::Punct(q) if *q == p)
+    }
+
+    fn check_kw(&self, k: &str) -> bool {
+        matches!(self.peek_tok(), Tok::Kw(q) if *q == k)
+    }
+
+    fn eat_punct(&mut self, p: &str) -> Option<Token> {
+        if self.check_punct(p) {
+            Some(self.bump())
+        } else {
+            None
+        }
+    }
+
+    fn eat_kw(&mut self, k: &str) -> Option<Token> {
+        if self.check_kw(k) {
+            Some(self.bump())
+        } else {
+            None
+        }
+    }
+
+    fn expect_punct(&mut self, p: &str) -> Option<Token> {
+        if let Some(token) = self.eat_punct(p) {
+            return Some(token);
+        }
+        self.error(
+            "AX-PARSE-001",
+            format!("expected '{p}', found {}", describe(self.peek_tok())),
+            self.peek().span,
+        );
+        None
+    }
+
+    fn expect_ident(&mut self) -> Option<(String, Span)> {
+        if let Tok::Ident(name) = self.peek_tok().clone() {
+            let token = self.bump();
+            Some((name, token.span))
+        } else {
+            self.error(
+                "AX-PARSE-001",
+                format!("expected identifier, found {}", describe(self.peek_tok())),
+                self.peek().span,
+            );
+            None
+        }
+    }
+
+    fn error(&mut self, id: &str, message: impl Into<String>, span: Span) {
+        let mut diag = Diagnostic::error(id, "parse_error", message).at(0, span);
+        diag.file = self.file.clone();
+        self.diagnostics.push(diag);
+    }
+
+    fn node_span(&mut self, start: Span, end: Span) -> Span {
+        start.merge(end)
+    }
+
+    // -- program ------------------------------------------------------------
+
+    fn parse_program(&mut self) -> Program {
+        let mut items = Vec::new();
+        while !self.at_eof() {
+            let before = self.pos;
+            match self.parse_item() {
+                Some(item) => items.push(item),
+                None => self.recover_to_item(),
+            }
+            if self.pos == before {
+                self.bump();
+            }
+        }
+        Program { items }
+    }
+
+    fn recover_to_item(&mut self) {
+        let mut depth = 0i32;
+        // Always make progress past the token that failed.
+        if !self.at_eof() {
+            self.bump();
+        }
+        while !self.at_eof() {
+            match self.peek_tok() {
+                Tok::Punct("{") => depth += 1,
+                Tok::Punct("}") => depth -= 1,
+                Tok::Kw("fn") | Tok::Kw("struct") | Tok::Kw("enum") | Tok::Kw("type")
+                    if depth <= 0 =>
+                {
+                    return;
+                }
+                _ => {}
+            }
+            self.bump();
+        }
+    }
+
+    fn parse_item(&mut self) -> Option<Item> {
+        if self.check_punct("@") {
+            return self.parse_attributed_struct();
+        }
+        if self.eat_kw("fn").is_some() {
+            return self.parse_fn().map(Item::Fn);
+        }
+        if self.eat_kw("struct").is_some() {
+            return self.parse_struct(None).map(Item::Struct);
+        }
+        if self.eat_kw("enum").is_some() {
+            return self.parse_enum().map(Item::Enum);
+        }
+        if self.eat_kw("type").is_some() {
+            return self.parse_type_alias().map(Item::TypeAlias);
+        }
+        self.error(
+            "AX-PARSE-001",
+            format!(
+                "expected an item (`fn`, `struct`, `enum`, `type`), found {}",
+                describe(self.peek_tok())
+            ),
+            self.peek().span,
+        );
+        None
+    }
+
+    fn parse_attributed_struct(&mut self) -> Option<Item> {
+        let at = self.expect_punct("@")?;
+        let (attr, _) = self.expect_ident()?;
+        self.expect_punct("(")?;
+        let (_arg, _) = self.expect_ident()?;
+        let close = self.expect_punct(")")?;
+        if attr != "boundary" {
+            self.error(
+                "AX-PARSE-020",
+                format!("unknown attribute `@{attr}` (supported: `@boundary(json)`)"),
+                at.span.merge(close.span),
+            );
+        }
+        if self.eat_kw("struct").is_none() {
+            self.error(
+                "AX-PARSE-001",
+                "attribute `@boundary` must be followed by a `struct`",
+                self.peek().span,
+            );
+            return None;
+        }
+        self.parse_struct(Some(attr)).map(Item::Struct)
+    }
+
+    fn parse_fn(&mut self) -> Option<FnDecl> {
+        let start = self.tokens[self.pos.saturating_sub(1)].span;
+        let (name, _) = self.expect_ident()?;
+        self.expect_punct("(")?;
+        let mut params = Vec::new();
+        if !self.check_punct(")") {
+            loop {
+                params.push(self.parse_param()?);
+                if self.eat_punct(",").is_none() {
+                    break;
+                }
+                if self.check_punct(")") {
+                    break;
+                }
+            }
+        }
+        self.expect_punct(")")?;
+        self.expect_punct("->")?;
+        let ret = self.parse_type()?;
+        let mut requires = Vec::new();
+        let mut ensures = Vec::new();
+        loop {
+            if self.eat_kw("requires").is_some() {
+                self.expect_punct("(")?;
+                requires.push(self.parse_expr());
+                self.expect_punct(")")?;
+            } else if self.eat_kw("ensures").is_some() {
+                self.expect_punct("(")?;
+                ensures.push(self.parse_expr());
+                self.expect_punct(")")?;
+            } else {
+                break;
+            }
+        }
+        let body = self.parse_block()?;
+        let span = self.node_span(start, body.span);
+        let id = self.next_id();
+        Some(FnDecl {
+            id,
+            span,
+            name,
+            params,
+            ret,
+            requires,
+            ensures,
+            body,
+        })
+    }
+
+    fn parse_param(&mut self) -> Option<Param> {
+        let start = self.peek().span;
+        let id = self.next_id();
+        if self.eat_kw("region").is_some() {
+            let (name, end) = self.expect_ident()?;
+            return Some(Param::Region {
+                id,
+                span: start.merge(end),
+                name,
+            });
+        }
+        if self.eat_kw("cap").is_some() {
+            let (name, _) = self.expect_ident()?;
+            self.expect_punct(":")?;
+            let (cap, end) = self.expect_ident()?;
+            return Some(Param::Cap {
+                id,
+                span: start.merge(end),
+                name,
+                cap,
+            });
+        }
+        let (name, _) = self.expect_ident()?;
+        self.expect_punct(":")?;
+        let ty = self.parse_type()?;
+        let span = start.merge(ty.span);
+        Some(Param::Value { id, span, name, ty })
+    }
+
+    fn parse_struct(&mut self, boundary: Option<String>) -> Option<StructDecl> {
+        let start = self.tokens[self.pos.saturating_sub(1)].span;
+        let (name, _) = self.expect_ident()?;
+        self.expect_punct("{")?;
+        let mut fields = Vec::new();
+        while !self.check_punct("}") {
+            if self.at_eof() {
+                self.error("AX-PARSE-001", "unterminated struct", self.peek().span);
+                break;
+            }
+            let field_start = self.peek().span;
+            let id = self.next_id();
+            let (fname, _) = self.expect_ident()?;
+            self.expect_punct(":")?;
+            let ty = self.parse_type()?;
+            fields.push(Field {
+                id,
+                span: field_start.merge(ty.span),
+                name: fname,
+                ty,
+            });
+            if self.eat_punct(",").is_none() {
+                break;
+            }
+        }
+        let close = self.expect_punct("}")?;
+        let id = self.next_id();
+        Some(StructDecl {
+            id,
+            span: start.merge(close.span),
+            name,
+            boundary,
+            fields,
+        })
+    }
+
+    fn parse_enum(&mut self) -> Option<EnumDecl> {
+        let start = self.tokens[self.pos.saturating_sub(1)].span;
+        let (name, _) = self.expect_ident()?;
+        self.expect_punct("{")?;
+        let mut variants = Vec::new();
+        while !self.check_punct("}") {
+            if self.at_eof() {
+                self.error("AX-PARSE-001", "unterminated enum", self.peek().span);
+                break;
+            }
+            let vstart = self.peek().span;
+            let id = self.next_id();
+            let (vname, _) = self.expect_ident()?;
+            let payload = if self.eat_punct("(").is_some() {
+                let ty = self.parse_type()?;
+                self.expect_punct(")")?;
+                Some(ty)
+            } else {
+                None
+            };
+            let end = self.tokens[self.pos.saturating_sub(1)].span;
+            variants.push(Variant {
+                id,
+                span: vstart.merge(end),
+                name: vname,
+                payload,
+            });
+            if self.eat_punct(",").is_none() {
+                break;
+            }
+        }
+        let close = self.expect_punct("}")?;
+        let id = self.next_id();
+        Some(EnumDecl {
+            id,
+            span: start.merge(close.span),
+            name,
+            variants,
+        })
+    }
+
+    fn parse_type_alias(&mut self) -> Option<TypeAliasDecl> {
+        let start = self.tokens[self.pos.saturating_sub(1)].span;
+        let (name, _) = self.expect_ident()?;
+        self.expect_punct("=")?;
+        let base = self.parse_type()?;
+        let predicate = if self.eat_kw("where").is_some() {
+            self.expect_punct("(")?;
+            let pred = self.parse_expr();
+            self.expect_punct(")")?;
+            Some(pred)
+        } else {
+            None
+        };
+        let semi = self.expect_punct(";")?;
+        let id = self.next_id();
+        Some(TypeAliasDecl {
+            id,
+            span: start.merge(semi.span),
+            name,
+            base,
+            predicate,
+        })
+    }
+
+    fn parse_type(&mut self) -> Option<TypeExpr> {
+        let start = self.peek().span;
+        let id = self.next_id();
+        let kind = match self.peek_tok().clone() {
+            Tok::Kw("own") | Tok::Kw("borrow") => {
+                let is_own = self.eat_kw("own").is_some();
+                if !is_own {
+                    self.bump();
+                }
+                self.expect_punct("[")?;
+                let (region, _) = self.expect_ident()?;
+                self.expect_punct("]")?;
+                let inner = self.parse_type()?;
+                if is_own {
+                    TypeKind::Own {
+                        region,
+                        inner: Box::new(inner),
+                    }
+                } else {
+                    TypeKind::Borrow {
+                        region,
+                        inner: Box::new(inner),
+                    }
+                }
+            }
+            Tok::Ident(name) => {
+                self.bump();
+                match name.as_str() {
+                    "List" | "Option" => {
+                        self.expect_punct("[")?;
+                        let elem = self.parse_type()?;
+                        let end = self.expect_punct("]")?;
+                        let kind = if name == "List" {
+                            TypeKind::List {
+                                elem: Box::new(elem),
+                            }
+                        } else {
+                            TypeKind::Option {
+                                elem: Box::new(elem),
+                            }
+                        };
+                        return Some(TypeExpr {
+                            id,
+                            span: start.merge(end.span),
+                            kind,
+                        });
+                    }
+                    "Result" => {
+                        self.expect_punct("[")?;
+                        let ok = self.parse_type()?;
+                        self.expect_punct(",")?;
+                        let err = self.parse_type()?;
+                        let end = self.expect_punct("]")?;
+                        return Some(TypeExpr {
+                            id,
+                            span: start.merge(end.span),
+                            kind: TypeKind::Result {
+                                ok: Box::new(ok),
+                                err: Box::new(err),
+                            },
+                        });
+                    }
+                    "Map" => {
+                        self.expect_punct("[")?;
+                        let key = self.parse_type()?;
+                        self.expect_punct(",")?;
+                        let value = self.parse_type()?;
+                        let end = self.expect_punct("]")?;
+                        return Some(TypeExpr {
+                            id,
+                            span: start.merge(end.span),
+                            kind: TypeKind::Map {
+                                key: Box::new(key),
+                                value: Box::new(value),
+                            },
+                        });
+                    }
+                    _ => TypeKind::Name { name },
+                }
+            }
+            other => {
+                self.error(
+                    "AX-PARSE-001",
+                    format!("expected type, found {}", describe(&other)),
+                    start,
+                );
+                self.bump();
+                return None;
+            }
+        };
+        let end = self.tokens[self.pos.saturating_sub(1)].span;
+        Some(TypeExpr {
+            id,
+            span: start.merge(end),
+            kind,
+        })
+    }
+
+    // -- blocks & statements ------------------------------------------------
+
+    fn parse_block(&mut self) -> Option<Block> {
+        let open = self.expect_punct("{")?;
+        let mut stmts = Vec::new();
+        while !self.check_punct("}") {
+            if self.at_eof() {
+                self.error("AX-PARSE-001", "unterminated block", open.span);
+                break;
+            }
+            let before = self.pos;
+            match self.parse_stmt() {
+                Some(stmt) => stmts.push(stmt),
+                None => self.recover_in_block(),
+            }
+            if self.pos == before {
+                self.bump();
+            }
+        }
+        let close = self.expect_punct("}")?;
+        let id = self.next_id();
+        Some(Block {
+            id,
+            span: open.span.merge(close.span),
+            stmts,
+        })
+    }
+
+    fn recover_in_block(&mut self) {
+        if !self.at_eof() {
+            self.bump();
+        }
+        while !self.at_eof() {
+            if self.check_punct(";") {
+                self.bump();
+                return;
+            }
+            if self.check_punct("}") {
+                return;
+            }
+            self.bump();
+        }
+    }
+
+    fn parse_stmt(&mut self) -> Option<Stmt> {
+        let start = self.peek().span;
+        let id = self.next_id();
+
+        if self.eat_kw("let").is_some() {
+            let (name, _) = self.expect_ident()?;
+            if !self.check_punct(":") {
+                self.error(
+                    "AX-PARSE-010",
+                    "`let` requires an explicit type annotation (e.g. `let x: U64 = 5;`)",
+                    self.peek().span,
+                );
+                return None;
+            }
+            self.bump();
+            let ty = self.parse_type()?;
+            self.expect_punct("=")?;
+            let init = self.parse_expr();
+            let semi = self.expect_punct(";")?;
+            return Some(Stmt {
+                id,
+                span: start.merge(semi.span),
+                kind: StmtKind::Let { name, ty, init },
+            });
+        }
+
+        if self.eat_kw("return").is_some() {
+            let value = self.parse_expr();
+            let semi = self.expect_punct(";")?;
+            return Some(Stmt {
+                id,
+                span: start.merge(semi.span),
+                kind: StmtKind::Return { value },
+            });
+        }
+
+        if self.eat_kw("if").is_some() {
+            self.expect_punct("(")?;
+            let cond = self.parse_expr();
+            self.expect_punct(")")?;
+            let then_block = self.parse_block()?;
+            let else_block = if self.eat_kw("else").is_some() {
+                Some(self.parse_block()?)
+            } else {
+                None
+            };
+            let end = else_block
+                .as_ref()
+                .map(|b| b.span)
+                .unwrap_or(then_block.span);
+            return Some(Stmt {
+                id,
+                span: start.merge(end),
+                kind: StmtKind::If {
+                    cond,
+                    then_block,
+                    else_block,
+                },
+            });
+        }
+
+        if self.eat_kw("while").is_some() {
+            self.expect_punct("(")?;
+            let cond = self.parse_expr();
+            self.expect_punct(")")?;
+            let decreases = if self.eat_kw("decreases").is_some() {
+                self.expect_punct("(")?;
+                let expr = self.parse_expr();
+                self.expect_punct(")")?;
+                Some(expr)
+            } else {
+                None
+            };
+            let body = self.parse_block()?;
+            return Some(Stmt {
+                id,
+                span: start.merge(body.span),
+                kind: StmtKind::While {
+                    cond,
+                    decreases,
+                    body,
+                },
+            });
+        }
+
+        if self.eat_kw("for").is_some() {
+            let (item, _) = self.expect_ident()?;
+            if self.eat_kw("in").is_none() {
+                self.error("AX-PARSE-001", "expected `in`", self.peek().span);
+                return None;
+            }
+            self.expect_punct("(")?;
+            let iter = self.parse_expr();
+            self.expect_punct(")")?;
+            let body = self.parse_block()?;
+            return Some(Stmt {
+                id,
+                span: start.merge(body.span),
+                kind: StmtKind::For { item, iter, body },
+            });
+        }
+
+        if self.eat_kw("match").is_some() {
+            self.expect_punct("(")?;
+            let subject = self.parse_expr();
+            self.expect_punct(")")?;
+            self.expect_punct("{")?;
+            let mut arms = Vec::new();
+            while !self.check_punct("}") {
+                if self.at_eof() {
+                    self.error("AX-PARSE-001", "unterminated match", start);
+                    break;
+                }
+                arms.push(self.parse_match_arm()?);
+                if self.eat_punct(",").is_none() {
+                    break;
+                }
+            }
+            let close = self.expect_punct("}")?;
+            return Some(Stmt {
+                id,
+                span: start.merge(close.span),
+                kind: StmtKind::Match { subject, arms },
+            });
+        }
+
+        if self.eat_kw("region").is_some() {
+            let (name, _) = self.expect_ident()?;
+            let body = self.parse_block()?;
+            return Some(Stmt {
+                id,
+                span: start.merge(body.span),
+                kind: StmtKind::Region { name, body },
+            });
+        }
+
+        // Assignment: `name = expr;`
+        if let Tok::Ident(name) = self.peek_tok().clone() {
+            if matches!(self.peek_at(1), Tok::Punct("=")) {
+                self.bump();
+                self.bump();
+                let value = self.parse_expr();
+                let semi = self.expect_punct(";")?;
+                return Some(Stmt {
+                    id,
+                    span: start.merge(semi.span),
+                    kind: StmtKind::Assign { name, value },
+                });
+            }
+        }
+
+        // Expression statement.
+        let expr = self.parse_expr();
+        if self.check_punct("++") {
+            self.error(
+                "AX-PARSE-011",
+                "postfix `++` is not part of Axiom; write `x = x + 1;`",
+                self.peek().span,
+            );
+            self.bump();
+        }
+        let semi = self.expect_punct(";")?;
+        Some(Stmt {
+            id,
+            span: start.merge(semi.span),
+            kind: StmtKind::ExprStmt { expr },
+        })
+    }
+
+    fn parse_match_arm(&mut self) -> Option<MatchArm> {
+        let start = self.peek().span;
+        let pattern = self.parse_pattern()?;
+        self.expect_punct("=>")?;
+        let body = self.parse_block()?;
+        let id = self.next_id();
+        Some(MatchArm {
+            id,
+            span: start.merge(body.span),
+            pattern,
+            body,
+        })
+    }
+
+    fn parse_pattern(&mut self) -> Option<Pattern> {
+        let token = self.peek().clone();
+        match token.tok {
+            Tok::Ident(name) if name == "_" => {
+                self.bump();
+                Some(Pattern::Wildcard)
+            }
+            Tok::Int(value) => {
+                self.bump();
+                Some(Pattern::IntLit { value })
+            }
+            Tok::Str(value) => {
+                self.bump();
+                Some(Pattern::StrLit { value })
+            }
+            Tok::Kw("true") => {
+                self.bump();
+                Some(Pattern::BoolLit { value: true })
+            }
+            Tok::Kw("false") => {
+                self.bump();
+                Some(Pattern::BoolLit { value: false })
+            }
+            Tok::Ident(name) => {
+                self.bump();
+                if self.eat_punct("::").is_some() {
+                    let (variant, _) = self.expect_ident()?;
+                    let payload = if self.eat_punct("(").is_some() {
+                        let inner = self.parse_pattern()?;
+                        self.expect_punct(")")?;
+                        Some(Box::new(inner))
+                    } else {
+                        None
+                    };
+                    return Some(Pattern::Variant {
+                        enum_name: Some(name),
+                        variant,
+                        payload,
+                    });
+                }
+                if self.eat_punct("(").is_some() {
+                    let inner = self.parse_pattern()?;
+                    self.expect_punct(")")?;
+                    return Some(Pattern::Variant {
+                        enum_name: None,
+                        variant: name,
+                        payload: Some(Box::new(inner)),
+                    });
+                }
+                let first = name.chars().next().unwrap_or('_');
+                if first.is_uppercase() {
+                    Some(Pattern::Variant {
+                        enum_name: None,
+                        variant: name,
+                        payload: None,
+                    })
+                } else {
+                    Some(Pattern::Binding { name })
+                }
+            }
+            other => {
+                self.error(
+                    "AX-PARSE-001",
+                    format!("expected pattern, found {}", describe(&other)),
+                    token.span,
+                );
+                None
+            }
+        }
+    }
+
+    // -- expressions --------------------------------------------------------
+
+    fn parse_expr(&mut self) -> Expr {
+        self.parse_binary(1)
+    }
+
+    fn peek_binop(&self) -> Option<(BinOp, u8)> {
+        match self.peek_tok() {
+            Tok::Punct("+") => Some((BinOp::Add, 5)),
+            Tok::Punct("-") => Some((BinOp::Sub, 5)),
+            Tok::Punct("*") => Some((BinOp::Mul, 6)),
+            Tok::Punct("/") => Some((BinOp::Div, 6)),
+            Tok::Punct("%") => Some((BinOp::Mod, 6)),
+            Tok::Punct("==") => Some((BinOp::Eq, 3)),
+            Tok::Punct("!=") => Some((BinOp::Ne, 3)),
+            Tok::Punct("<") => Some((BinOp::Lt, 4)),
+            Tok::Punct("<=") => Some((BinOp::Le, 4)),
+            Tok::Punct(">") => Some((BinOp::Gt, 4)),
+            Tok::Punct(">=") => Some((BinOp::Ge, 4)),
+            Tok::Kw("and") => Some((BinOp::And, 2)),
+            Tok::Kw("or") => Some((BinOp::Or, 1)),
+            _ => None,
+        }
+    }
+
+    fn parse_binary(&mut self, min_prec: u8) -> Expr {
+        let mut left = self.parse_unary();
+        while let Some((op, prec)) = self.peek_binop() {
+            if prec < min_prec {
+                break;
+            }
+            self.bump();
+            let right = self.parse_binary(prec + 1);
+            let span = left.span.merge(right.span);
+            let id = self.next_id();
+            left = Expr {
+                id,
+                span,
+                kind: ExprKind::Binary {
+                    op,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                },
+            };
+        }
+        left
+    }
+
+    fn parse_unary(&mut self) -> Expr {
+        let start = self.peek().span;
+        if self.eat_punct("-").is_some() {
+            let inner = self.parse_unary();
+            let id = self.next_id();
+            return Expr {
+                id,
+                span: start.merge(inner.span),
+                kind: ExprKind::Unary {
+                    op: UnOp::Neg,
+                    expr: Box::new(inner),
+                },
+            };
+        }
+        if self.eat_kw("not").is_some() {
+            let inner = self.parse_unary();
+            let id = self.next_id();
+            return Expr {
+                id,
+                span: start.merge(inner.span),
+                kind: ExprKind::Unary {
+                    op: UnOp::Not,
+                    expr: Box::new(inner),
+                },
+            };
+        }
+        self.parse_postfix()
+    }
+
+    fn parse_postfix(&mut self) -> Expr {
+        let mut expr = self.parse_primary();
+        loop {
+            if self.check_punct(".") {
+                self.bump();
+                let (field, end) = match self.expect_ident() {
+                    Some(v) => v,
+                    None => break,
+                };
+                let id = self.next_id();
+                let span = expr.span.merge(end);
+                expr = Expr {
+                    id,
+                    span,
+                    kind: ExprKind::Field {
+                        base: Box::new(expr),
+                        field,
+                    },
+                };
+            } else if self.check_punct("[") {
+                self.bump();
+                let index = self.parse_expr();
+                let close = match self.expect_punct("]") {
+                    Some(t) => t,
+                    None => break,
+                };
+                let id = self.next_id();
+                let span = expr.span.merge(close.span);
+                expr = Expr {
+                    id,
+                    span,
+                    kind: ExprKind::Index {
+                        base: Box::new(expr),
+                        index: Box::new(index),
+                    },
+                };
+            } else if self.check_punct("(") {
+                self.bump();
+                let mut args = Vec::new();
+                if !self.check_punct(")") {
+                    loop {
+                        args.push(self.parse_expr());
+                        if self.eat_punct(",").is_none() {
+                            break;
+                        }
+                        if self.check_punct(")") {
+                            break;
+                        }
+                    }
+                }
+                let close = match self.expect_punct(")") {
+                    Some(t) => t,
+                    None => break,
+                };
+                let id = self.next_id();
+                let span = expr.span.merge(close.span);
+                expr = Expr {
+                    id,
+                    span,
+                    kind: ExprKind::Call {
+                        callee: Box::new(expr),
+                        args,
+                    },
+                };
+            } else if self.check_punct("?") {
+                let q = self.bump();
+                if matches!(
+                    self.peek_tok(),
+                    Tok::Int(_)
+                        | Tok::Float(_)
+                        | Tok::Str(_)
+                        | Tok::Bytes(_)
+                        | Tok::Ident(_)
+                        | Tok::Kw("true")
+                        | Tok::Kw("false")
+                        | Tok::Kw("not")
+                        | Tok::Punct("(")
+                ) {
+                    self.error(
+                        "AX-PARSE-003",
+                        "ternary `? :` operator is forbidden; use `if (cond) { ... } else { ... }`",
+                        q.span,
+                    );
+                    break;
+                }
+                let id = self.next_id();
+                let span = expr.span.merge(q.span);
+                expr = Expr {
+                    id,
+                    span,
+                    kind: ExprKind::Try {
+                        expr: Box::new(expr),
+                    },
+                };
+            } else {
+                break;
+            }
+        }
+        expr
+    }
+
+    fn parse_primary(&mut self) -> Expr {
+        let token = self.peek().clone();
+        let id = self.next_id();
+        match token.tok {
+            Tok::Int(value) => {
+                self.bump();
+                Expr {
+                    id,
+                    span: token.span,
+                    kind: ExprKind::IntLit { value },
+                }
+            }
+            Tok::Float(value) => {
+                self.bump();
+                Expr {
+                    id,
+                    span: token.span,
+                    kind: ExprKind::FloatLit { value },
+                }
+            }
+            Tok::Str(value) => {
+                self.bump();
+                Expr {
+                    id,
+                    span: token.span,
+                    kind: ExprKind::StrLit { value },
+                }
+            }
+            Tok::Bytes(value) => {
+                self.bump();
+                Expr {
+                    id,
+                    span: token.span,
+                    kind: ExprKind::BytesLit { value },
+                }
+            }
+            Tok::Kw("true") => {
+                self.bump();
+                Expr {
+                    id,
+                    span: token.span,
+                    kind: ExprKind::BoolLit { value: true },
+                }
+            }
+            Tok::Kw("false") => {
+                self.bump();
+                Expr {
+                    id,
+                    span: token.span,
+                    kind: ExprKind::BoolLit { value: false },
+                }
+            }
+            Tok::Punct("(") => {
+                self.bump();
+                if let Some(close) = self.eat_punct(")") {
+                    return Expr {
+                        id,
+                        span: token.span.merge(close.span),
+                        kind: ExprKind::Unit,
+                    };
+                }
+                let inner = self.parse_expr();
+                let close_span = self.expect_punct(")").map(|t| t.span).unwrap_or(token.span);
+                Expr {
+                    id,
+                    span: token.span.merge(close_span),
+                    kind: ExprKind::Paren {
+                        inner: Box::new(inner),
+                    },
+                }
+            }
+            Tok::Kw("self") => {
+                self.bump();
+                Expr {
+                    id,
+                    span: token.span,
+                    kind: ExprKind::Ident {
+                        name: "self".to_string(),
+                    },
+                }
+            }
+            Tok::Ident(name) => {
+                self.bump();
+                if self.check_punct("{") {
+                    return self.parse_struct_literal(name, token.span, id);
+                }
+                if self.check_punct("::") {
+                    self.bump();
+                    let (variant, _end) = match self.expect_ident() {
+                        Some(v) => v,
+                        None => return self.error_expr(token.span, id),
+                    };
+                    let payload = if self.eat_punct("(").is_some() {
+                        let inner = self.parse_expr();
+                        self.expect_punct(")");
+                        Some(Box::new(inner))
+                    } else {
+                        None
+                    };
+                    let end = self.tokens[self.pos.saturating_sub(1)].span;
+                    return Expr {
+                        id,
+                        span: token.span.merge(end),
+                        kind: ExprKind::EnumCtor {
+                            enum_name: Some(name),
+                            variant,
+                            payload,
+                        },
+                    };
+                }
+                if matches!(name.as_str(), "Some" | "Ok" | "Err") && self.check_punct("(") {
+                    self.bump();
+                    let inner = self.parse_expr();
+                    let close_span = self.expect_punct(")").map(|t| t.span).unwrap_or(token.span);
+                    return Expr {
+                        id,
+                        span: token.span.merge(close_span),
+                        kind: ExprKind::EnumCtor {
+                            enum_name: None,
+                            variant: name,
+                            payload: Some(Box::new(inner)),
+                        },
+                    };
+                }
+                if name == "None" {
+                    return Expr {
+                        id,
+                        span: token.span,
+                        kind: ExprKind::EnumCtor {
+                            enum_name: None,
+                            variant: name,
+                            payload: None,
+                        },
+                    };
+                }
+                Expr {
+                    id,
+                    span: token.span,
+                    kind: ExprKind::Ident { name },
+                }
+            }
+            other => {
+                self.error(
+                    "AX-PARSE-001",
+                    format!("expected expression, found {}", describe(&other)),
+                    token.span,
+                );
+                if !matches!(other, Tok::Eof) {
+                    self.bump();
+                }
+                Expr {
+                    id,
+                    span: token.span,
+                    kind: ExprKind::Unit,
+                }
+            }
+        }
+    }
+
+    fn error_expr(&mut self, span: Span, id: NodeId) -> Expr {
+        Expr {
+            id,
+            span,
+            kind: ExprKind::Unit,
+        }
+    }
+
+    fn parse_struct_literal(&mut self, name: String, start: Span, id: NodeId) -> Expr {
+        self.expect_punct("{");
+        let mut fields = Vec::new();
+        while !self.check_punct("}") {
+            if self.at_eof() {
+                self.error("AX-PARSE-001", "unterminated struct literal", start);
+                break;
+            }
+            let (fname, _) = match self.expect_ident() {
+                Some(v) => v,
+                None => break,
+            };
+            self.expect_punct(":");
+            let value = self.parse_expr();
+            fields.push(FieldInit { name: fname, value });
+            if self.eat_punct(",").is_none() {
+                break;
+            }
+        }
+        let close = self.expect_punct("}").unwrap_or(Token {
+            tok: Tok::Punct("}"),
+            span: start,
+        });
+        Expr {
+            id,
+            span: start.merge(close.span),
+            kind: ExprKind::StructLit { name, fields },
+        }
+    }
+}
+
+fn describe(tok: &Tok) -> String {
+    match tok {
+        Tok::Ident(name) => format!("identifier `{name}`"),
+        Tok::Int(v) => format!("integer `{v}`"),
+        Tok::Float(v) => format!("float `{v}`"),
+        Tok::Str(_) => "string literal".to_string(),
+        Tok::Bytes(_) => "bytes literal".to_string(),
+        Tok::Kw(k) => format!("keyword `{k}`"),
+        Tok::Punct(p) => format!("`{p}`"),
+        Tok::Eof => "end of input".to_string(),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ok(source: &str) -> Program {
+        let out = parse(source);
+        assert!(
+            out.diagnostics.is_empty(),
+            "unexpected diagnostics: {:?}",
+            out.diagnostics
+        );
+        out.program
+    }
+
+    #[test]
+    fn parses_minimal_function() {
+        let program = ok("fn add(a: U64, b: U64) -> U64 { return a + b; }");
+        assert_eq!(program.items.len(), 1);
+        match &program.items[0] {
+            Item::Fn(f) => {
+                assert_eq!(f.name, "add");
+                assert_eq!(f.params.len(), 2);
+            }
+            other => panic!("expected fn, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn rejects_let_without_type() {
+        let out = parse("fn f() -> U64 { let x = 5; return x; }");
+        assert!(out.diagnostics.iter().any(|d| d.id == "AX-PARSE-010"));
+    }
+
+    #[test]
+    fn rejects_increment_operator() {
+        let out = parse("fn f() -> U64 { let x: U64 = 0; x++; return x; }");
+        assert!(out.diagnostics.iter().any(|d| d.id == "AX-PARSE-011"));
+    }
+
+    #[test]
+    fn rejects_ternary() {
+        let out = parse("fn f(b: Bool) -> U64 { return b ? 1 : 0; }");
+        assert!(out.diagnostics.iter().any(|d| d.id == "AX-PARSE-003"));
+    }
+
+    #[test]
+    fn parses_refinement_type() {
+        let program = ok("type Title = Str where (utf8_len(self) >= 1);");
+        match &program.items[0] {
+            Item::TypeAlias(t) => {
+                assert_eq!(t.name, "Title");
+                assert!(t.predicate.is_some());
+            }
+            other => panic!("expected type alias, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_capability_and_region_params() {
+        let program =
+            ok("fn handle(region r, cap log: Logger, x: borrow[r] Str) -> Unit { return (); }");
+        match &program.items[0] {
+            Item::Fn(f) => {
+                assert!(matches!(f.params[0], Param::Region { .. }));
+                assert!(matches!(f.params[1], Param::Cap { .. }));
+                assert!(matches!(f.params[2], Param::Value { .. }));
+            }
+            other => panic!("expected fn, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_match_and_enums() {
+        let source = r#"
+enum Shape { Circle(F64), Square(F64), Point }
+
+fn area(s: Shape) -> F64 {
+    match (s) {
+        Shape::Circle(radius) => { return 3.14 * radius * radius; },
+        Shape::Square(side) => { return side * side; },
+        Shape::Point => { return 0.0; },
+    }
+}
+"#;
+        let program = ok(source);
+        assert_eq!(program.items.len(), 2);
+    }
+
+    #[test]
+    fn parses_boundary_attr_and_struct_literal() {
+        let program = ok(r#"
+@boundary(json)
+struct Article { id: U64, title: Str }
+
+fn make() -> Article {
+    return Article { id: 1, title: "hello" };
+}
+"#);
+        match &program.items[0] {
+            Item::Struct(s) => assert_eq!(s.boundary.as_deref(), Some("boundary")),
+            other => panic!("expected struct, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_contracts() {
+        let program = ok(
+            "fn safe_divide(a: I64, b: I64) -> I64 requires (b != 0) ensures (result * b <= a) { return a / b; }",
+        );
+        match &program.items[0] {
+            Item::Fn(f) => {
+                assert_eq!(f.requires.len(), 1);
+                assert_eq!(f.ensures.len(), 1);
+            }
+            other => panic!("expected fn, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn never_panics_on_malformed_input() {
+        // Deterministic pseudo-random fuzzing: the parser must always return,
+        // with diagnostics, and never panic.
+        let alphabet = b"fn let struct enum type where self region cap own borrow requires ensures if else while decreases for in match return true false and or not (){}[],;:.-=+*/%<>\"\\0123456789abcXYZ_@\n\t";
+        let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for _ in 0..2_000 {
+            let len = (next() % 160) as usize;
+            let mut source = String::new();
+            for _ in 0..len {
+                let index = (next() as usize) % alphabet.len();
+                source.push(alphabet[index] as char);
+            }
+            let _ = parse(&source);
+        }
+    }
+
+    #[test]
+    fn json_round_trip_is_lossless() {
+        let program = ok("fn f(x: U64) -> U64 { if (x > 0) { return x; } else { return 0; } }");
+        let json = serde_json::to_string(&program).expect("serialize");
+        let decoded: Program = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(program, decoded);
+    }
+}

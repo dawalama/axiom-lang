@@ -1,0 +1,57 @@
+type Positive = I64 where (self > 0);
+type Title = Str where (utf8_len(self) >= 1 and utf8_len(self) <= 200);
+
+enum Shape {
+    Circle(F64),
+    Square(F64),
+    Point,
+}
+
+fn area(shape: Shape) -> F64 {
+    match (shape) {
+        Shape::Circle(radius) => { return 3.14159 * radius * radius; },
+        Shape::Square(side) => { return side * side; },
+        Shape::Point => { return 0.0; },
+    }
+}
+
+fn safe_divide(a: I64, b: I64) -> I64
+    requires (b != 0)
+    ensures (result * b <= a)
+{
+    return a / b;
+}
+
+fn clamp(x: I64) -> I64
+    ensures (result >= 0)
+    ensures (result <= 10)
+{
+    if (x < 0) {
+        return 0;
+    } else {
+        if (x > 10) {
+            return 10;
+        } else {
+            return x;
+        }
+    }
+}
+
+fn title_len(title: Title) -> U64 {
+    return utf8_len(title);
+}
+
+fn positive_or_zero(value: Positive) -> I64
+    ensures (result >= 0)
+{
+    return value;
+}
+
+fn main(cap log: Logger) -> Unit {
+    let circle: F64 = area(Shape::Circle(2.0));
+    let quotient: I64 = safe_divide(10, 2);
+    let bounded: I64 = clamp(42);
+    let len: U64 = title_len("hello");
+    log("axiom: safe math ok");
+    return ();
+}

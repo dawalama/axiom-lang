@@ -1,0 +1,166 @@
+# Axiom
+
+**An AI-native, formally verified, resource-efficient programming language.**
+
+Axiom pairs a **probabilistic generator (an LLM agent)** with an **unforgiving deterministic verifier (compiler + Z3 SMT solver)**. Domain invariants, error handling, index bounds, loop termination, and capability boundaries are verified before anything runs, and programs compile to `#![forbid(unsafe_code)]` native binaries or WebAssembly modules via safe Rust.
+
+> **Interactive Visual Explainer:** Open [`docs/index.html`](docs/index.html) in a browser for an interactive walkthrough of the compiler pipeline, an AI self-healing loop simulator, benchmark results, and the software readiness roadmap.
+
+---
+
+## Core Principles
+
+- **Zero silent failures** — no `null`, no unchecked exceptions, no implicit coercions, no variable shadowing, no discarded non-`Unit` expressions. Every `Option` / `Result` / `enum` match is exhaustive; `?` provides one canonical error-propagation operator.
+- **Capability-based purity** — a function without `cap` parameters is provably pure and cannot log, read the clock, touch the filesystem, generate randomness, or access the network/database.
+- **SMT-verified contracts & refinements** — `where` refinement types, `requires`/`ensures` contracts, division-by-zero, index bounds, and `while ... decreases(...)` termination are discharged by a persistent Z3 session (`(push 1)`/`(pop 1)`) with `(ite ...)` branch joins.
+- **`@boundary(json)` trust edges** — annotate a struct with `@boundary(json)` and Axiom generates `<Struct>_parse_json(raw: Bytes) -> Result[Struct, Str]` that recursively validates JSON shape, nested structs, `List[T]`, `Option[T]`, integer ranges, and every refinement predicate at ingress.
+- **Machine-readable repair loops** — `axiomc check --format=json` emits stable `AX-*` codes, exact AST node IDs, expected predicates, concrete Z3 counterexamples, and `suggested_fix_kind` hints.
+- **One canonical form** — explicit types on bindings, parenthesized conditions, explicit `return`s, no ternary, no `++`, no methods — minimizing LLM generation entropy.
+
+---
+
+## Empirical LLM Eval (Axiom vs. TypeScript vs. Rust)
+
+We evaluated 3 isolated LLM workers on the exact same 5 production-style tasks (ledger transfer with conservation of funds, JSON article boundary parsing, pure rate-limit quota, bounds-checked byte tokenization, and invoice discount/tax) in [`benchmarks/llm-eval/`](benchmarks/llm-eval/):
+
+| Metric (5 Tasks) | TypeScript (`tsc --strict`) | Rust (`rustc` std-only) | Axiom (`axiomc + Z3`) |
+| --- | --- | --- | --- |
+| **Lines of code** | 195 LOC | 427 LOC *(manual JSON parser)* | **178 LOC** *(auto `@boundary(json)` + `?`)* |
+| **Check latency (median, 3 runs)** | 467.9 ms | 78.8 ms | **17.9 ms** *(21 Z3 proofs, persistent session)* |
+| **Turns to pass checker** | 1 | 1 | 2 *(Z3 caught `AX-PROOF-001` on Turn 1)* |
+| **Static invariants proved** | Types only | Types + memory safety | **21 Z3 proofs** *(funds, bounds, refinements, purity, termination)* |
+| **Adversarial bugs surviving check** | **4 / 14 failed** *(fractional cents/window/subtotal, unsafe int overflow)* | **0 / 12 failed** | **0 logic/bounds/purity bugs** *(overflow runtime-checked)* |
+
+---
+
+## Quickstart
+
+```bash
+# Z3 is required for SMT proofs (type/effect checks still run without it).
+brew install z3            # macOS
+# sudo apt-get install z3  # Debian/Ubuntu
+
+# Run the test suite (69 tests across 7 crates + runtime)
+cargo test
+
+# Build the compiler
+cargo build -p axiom-cli
+
+# Verify with machine-readable JSON diagnostics (~18ms)
+./target/debug/axiomc check examples/01_safe_math.ax --format=json
+
+# Compile to safe Rust (offline-capable) and execute natively
+./target/debug/axiomc run examples/02_realworld_articles.ax
+./target/debug/axiomc run examples/03_resp_parser.ax
+```
+
+---
+
+## CLI
+
+```text
+axiomc check <file.ax|file.ax.json> [--format=json] [--no-proofs] [--strict-termination] [--timeout-ms N]
+axiomc ast   <file.ax|file.ax.json>
+axiomc build <file> [--target=native|wasm] [--out-dir DIR] [--skip-proofs]
+axiomc run   <file>
+```
+
+Example JSON diagnostic:
+
+```json
+{
+  "status": "error",
+  "diagnostics": [
+    {
+      "id": "AX-PROOF-004",
+      "category": "refinement_violation",
+      "severity": "error",
+      "location": { "file": "examples/x.ax", "ast_node_id": 12, "line": 3, "column": 43 },
+      "message": "Cannot prove refinement predicate `utf8_len(self) >= 1`.",
+      "expected_predicate": "utf8_len(self) >= 1",
+      "solver_counterexample": { "raw": "Str!val!0", "utf8_len": 0 },
+      "suggested_fix_kind": "add_guard_or_narrow_input_type"
+    }
+  ],
+  "verification": { "proved": 0, "failed": 1, "unknown": 0, "solver": "Z3" }
+}
+```
+
+---
+
+## Language Tour
+
+```axiom
+type Title = Str where (utf8_len(self) >= 1 and utf8_len(self) <= 200);
+type UserId = U64 where (self > 0);
+type Slug = Str where (utf8_len(self) >= 1);
+
+@boundary(json)
+struct ArticleInput {
+    title: Title,
+    body: Str,
+    author_id: UserId,
+}
+
+fn parse_and_slug(raw: Bytes) -> Result[Slug, Str] {
+    let input: ArticleInput = ArticleInput_parse_json(raw)?;
+    let suffix: Str = u64_to_str(input.author_id);
+    return Ok(str_append(input.title, suffix));
+}
+
+fn main(cap log: Logger, cap clk: Clock) -> Unit {
+    let now: I64 = clock_now();
+    let counts: Map[Str, U64] = map_new();
+    counts = map_insert(counts, "ok", 1);
+    log(int_to_str(now));
+    return ();
+}
+```
+
+- **Types**: `U8`, `U32`, `U64`, `I64`, `F64`, `Bool`, `Str`, `Bytes`, `Unit`, `List[T]`, `Map[K, V]`, `Option[T]`, `Result[T, E]`, `struct`, `enum`, and refined `type Alias = Base where (predicate);`.
+- **Control flow**: `if (cond) { ... } else { ... }`, `while (cond) decreases (metric) { ... }`, `for item in (items) { ... }`, exhaustive `match (value) { ... }`, `?` error propagation, explicit `return`.
+- **Capabilities**: `Logger` (`log`, `log_warn`), `Clock` (`clock_now`), `FsRead` (`fs_read`), `FsWrite` (`fs_write`), `Random` (`random_u64`), plus capability tokens for `DbRead`, `DbWrite`, `NetHttp`, `NetListen`.
+- **Regions**: `region r` parameters, `region r { ... }` blocks, `own[r] T` / `borrow[r] T` with static escape checks on returns and outer-variable assignments (`AX-REGION-002`).
+
+---
+
+## Software Readiness Matrix
+
+| Status | Categories |
+| --- | --- |
+| **Ready Today** | Domain & business logic engines (billing/ledger math, quotas, state machines, authz policies), nested `@boundary(json)` validators, pure byte/text parsers with proven loop termination, local CLI & file-processing tools (`FsRead`/`FsWrite`/`Clock`/`Random`/`Map`), AI agent verification sandboxes. |
+| **Almost Ready (Next Up)** | Verified core libraries for web & desktop apps (needs multi-file modules + `--target=lib\|wasm-pkg`), multi-file ETL pipelines (needs user generics, `break`/`continue`, loop `invariant(...)`), hardened crypto/finance kernels (needs optional SMT overflow proofs). |
+| **Not Ready Yet** | Full-stack web servers & DB services (`Net*`/`Db*` builtins + async I/O), browser frontend UI apps (JS/DOM interop), native desktop GUI apps (widget/GPU bindings + OS integration), high-throughput zero-copy infra (true bumpalo arena codegen + concurrency), ML/numerical computing. |
+
+---
+
+## Repository Layout
+
+```text
+crates/
+  axiom-ast/          canonical AST + lossless JSON round-trip + diagnostics
+  axiom-parser/       strict canonical-form parser (.ax)
+  axiom-types/        name resolution, type & exhaustiveness checking
+  axiom-effects/      capability purity + region scope & escape checking
+  axiom-smt/          SMT-LIB2 lowering, (ite) joins, persistent Z3 session
+  axiom-codegen-rust/ transpiler to #![forbid(unsafe_code)] safe Rust
+  axiom-cli/          `axiomc` CLI (check, ast, build, run with offline Cargo)
+runtime/axiom-rt/     bumpalo arenas, capability tokens, checked math, JSON boundary
+examples/             verified, compiled, and runnable Axiom programs
+benchmarks/           LLM eval (Axiom vs TS vs Rust) & measurement scripts
+docs/                 interactive HTML explainer (docs/index.html)
+```
+
+---
+
+## Current Limitations
+
+- Single-file programs only (no modules/imports or user-defined generics yet).
+- Integer arithmetic is modelled as mathematical integers in Z3; generated Rust uses checked helpers that abort on overflow rather than proving overflow-freedom in SMT.
+- Region types are enforced statically (scope + return/assignment escape) but erased to heap `.clone()` in generated Rust.
+- `NetHttp`, `NetListen`, `DbRead`, and `DbWrite` capability tokens do not yet have runtime builtins.
+- `--target=wasm` requires the `wasm32-unknown-unknown` Rust target (`rustup target add wasm32-unknown-unknown`).
+
+## License
+
+Apache-2.0.

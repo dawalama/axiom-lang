@@ -1,0 +1,11 @@
+[package]
+name = "axiom-parser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+axiom-ast = { path = "../axiom-ast" }
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -1,0 +1,4 @@
+target/
+.axiom-build/
+*.ax.json
+.DS_Store

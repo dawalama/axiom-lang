@@ -1,0 +1,18 @@
+[package]
+name = "axiom-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "axiomc"
+path = "src/main.rs"
+
+[dependencies]
+axiom-ast = { path = "../axiom-ast" }
+axiom-parser = { path = "../axiom-parser" }
+axiom-types = { path = "../axiom-types" }
+axiom-effects = { path = "../axiom-effects" }
+axiom-smt = { path = "../axiom-smt" }
+axiom-codegen-rust = { path = "../axiom-codegen-rust" }
+serde_json.workspace = true

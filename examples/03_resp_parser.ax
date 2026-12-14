@@ -1,0 +1,60 @@
+struct RespCommand {
+    verb: Str,
+    key: Str,
+}
+
+fn find_space(input: Bytes, start: U64) -> Option[U64] {
+    let index: U64 = start;
+    while (index < bytes_len(input)) decreases (bytes_len(input) - index) {
+        match (bytes_get(input, index)) {
+            Some(byte) => {
+                if (byte == 32) {
+                    return Some(index);
+                }
+            },
+            None => { return None; },
+        }
+        index = index + 1;
+    }
+    return None;
+}
+
+fn slice_to_str(input: Bytes, start: U64, end: U64) -> Result[Str, Str] {
+    match (bytes_slice(input, start, end)) {
+        Some(part) => { return bytes_to_str(part); },
+        None => { return Err("slice out of bounds"); },
+    }
+}
+
+fn parse_command(line: Str) -> Result[RespCommand, Str] {
+    let input: Bytes = str_to_bytes(line);
+    match (find_space(input, 0)) {
+        Some(space) => {
+            let parsed_verb: Str = slice_to_str(input, 0, space)?;
+            let parsed_key: Str = slice_to_str(input, space + 1, bytes_len(input))?;
+            return Ok(RespCommand { verb: parsed_verb, key: parsed_key });
+        },
+        None => { return Err("missing space"); },
+    }
+}
+
+fn process(commands: List[Str], cap log: Logger) -> Unit {
+    for command in (commands) {
+        match (parse_command(command)) {
+            Ok(parsed) => {
+                log(parsed.verb);
+                log(parsed.key);
+            },
+            Err(reason) => { log(reason); },
+        }
+    }
+    return ();
+}
+
+fn main(cap log: Logger) -> Unit {
+    let commands: List[Str] = list_new();
+    commands = list_push(commands, "GET user:42");
+    commands = list_push(commands, "SET user:42 dawa");
+    process(commands);
+    return ();
+}

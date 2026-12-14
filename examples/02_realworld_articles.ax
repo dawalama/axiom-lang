@@ -1,0 +1,50 @@
+type Title = Str where (utf8_len(self) >= 1 and utf8_len(self) <= 200);
+type Slug = Str where (utf8_len(self) >= 1);
+type UserId = U64 where (self > 0);
+
+@boundary(json)
+struct ArticleInput {
+    title: Title,
+    body: Str,
+    author_id: UserId,
+}
+
+struct Article {
+    id: U64,
+    slug: Slug,
+    title: Title,
+    body: Str,
+    author_id: UserId,
+}
+
+fn make_slug(title: Title, id: U64) -> Slug
+    ensures (utf8_len(result) >= 1)
+{
+    let suffix: Str = u64_to_str(id);
+    return str_append(title, suffix);
+}
+
+fn create_article(input: ArticleInput, next_id: U64) -> Article
+    requires (next_id > 0)
+{
+    let slug: Slug = make_slug(input.title, next_id);
+    return Article {
+        id: next_id,
+        slug: slug,
+        title: input.title,
+        body: input.body,
+        author_id: input.author_id,
+    };
+}
+
+fn main(cap log: Logger) -> Unit {
+    let raw: Bytes = str_to_bytes("{\"title\": \"Hello Axiom\", \"body\": \"A verified article body.\", \"author_id\": 7}");
+    match (ArticleInput_parse_json(raw)) {
+        Ok(input) => {
+            let article: Article = create_article(input, 42);
+            log(article.slug);
+        },
+        Err(reason) => { log(reason); },
+    }
+    return ();
+}

@@ -1,0 +1,13 @@
+[package]
+name = "axiom-smt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+axiom-ast = { path = "../axiom-ast" }
+axiom-types = { path = "../axiom-types" }
+serde_json.workspace = true
+
+[dev-dependencies]
+axiom-parser = { path = "../axiom-parser" }

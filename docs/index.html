@@ -1,0 +1,1352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Axiom — An AI-Native Verified Programming Language</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --bg-elevated: #121722;
+      --bg-card: #161c2a;
+      --bg-code: #0d111a;
+      --border: #252f44;
+      --border-bright: #364566;
+      --text: #e6ecf5;
+      --muted: #93a1bc;
+      --accent: #6ee7b7;      /* emerald / proved */
+      --accent-2: #60a5fa;    /* sky / compiler */
+      --accent-3: #c084fc;    /* violet / LLM */
+      --warn: #fbbf24;        /* amber / caution */
+      --danger: #f87171;      /* coral / counterexample */
+      --radius: 14px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    html {
+      scroll-behavior: smooth;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.6;
+    }
+
+    body {
+      margin: 0;
+      background-image:
+        radial-gradient(circle at 15% 10%, rgba(192, 132, 252, 0.12), transparent 38%),
+        radial-gradient(circle at 85% 18%, rgba(110, 231, 183, 0.10), transparent 40%),
+        linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+    }
+
+    a { color: var(--accent-2); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    /* Top Nav */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(12px);
+      background: rgba(11, 14, 20, 0.82);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1.05rem;
+      letter-spacing: -0.01em;
+      color: var(--text);
+    }
+
+    .brand-badge {
+      display: inline-grid;
+      place-items: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, var(--accent-3), var(--accent));
+      color: #0b0e14;
+      font-family: var(--mono);
+      font-weight: 800;
+      font-size: 0.9rem;
+    }
+
+    nav {
+      display: flex;
+      gap: 18px;
+      flex-wrap: wrap;
+      font-size: 0.9rem;
+    }
+
+    nav a {
+      color: var(--muted);
+      transition: color 0.15s ease;
+    }
+    nav a:hover {
+      color: var(--text);
+      text-decoration: none;
+    }
+
+    /* Layout */
+    main {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 40px 24px 96px;
+    }
+
+    section {
+      margin-top: 76px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      background: rgba(110, 231, 183, 0.09);
+      border: 1px solid rgba(110, 231, 183, 0.25);
+      padding: 5px 11px;
+      border-radius: 999px;
+      margin-bottom: 14px;
+    }
+
+    h1 {
+      font-size: clamp(2.1rem, 4.6vw, 3.5rem);
+      line-height: 1.1;
+      letter-spacing: -0.03em;
+      margin: 0 0 18px;
+    }
+
+    .gradient-text {
+      background: linear-gradient(95deg, #ffffff 0%, #c084fc 45%, #6ee7b7 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    h2 {
+      font-size: clamp(1.5rem, 2.8vw, 2.1rem);
+      letter-spacing: -0.02em;
+      margin: 0 0 10px;
+    }
+
+    h3 {
+      font-size: 1.08rem;
+      margin: 0 0 8px;
+      letter-spacing: -0.01em;
+    }
+
+    .lead {
+      font-size: 1.12rem;
+      color: var(--muted);
+      max-width: 720px;
+      margin: 0 0 28px;
+    }
+
+    /* Hero */
+    .hero {
+      margin-top: 20px;
+      padding: 36px;
+      border-radius: 20px;
+      background: linear-gradient(180deg, rgba(22, 28, 42, 0.85), rgba(13, 17, 26, 0.92));
+      border: 1px solid var(--border);
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+    }
+
+    .equation {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr auto 1fr;
+      gap: 14px;
+      align-items: center;
+      margin: 28px 0 8px;
+    }
+
+    @media (max-width: 820px) {
+      .equation {
+        grid-template-columns: 1fr;
+      }
+      .eq-op {
+        text-align: center;
+        transform: rotate(90deg);
+      }
+    }
+
+    .eq-box {
+      padding: 18px;
+      border-radius: var(--radius);
+      background: var(--bg-code);
+      border: 1px solid var(--border);
+    }
+
+    .eq-box.llm { border-color: rgba(192, 132, 252, 0.45); }
+    .eq-box.verifier { border-color: rgba(96, 165, 250, 0.45); }
+    .eq-box.result { border-color: rgba(110, 231, 183, 0.45); }
+
+    .eq-tag {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 6px;
+      display: block;
+    }
+
+    .eq-box.llm .eq-tag { color: var(--accent-3); }
+    .eq-box.verifier .eq-tag { color: var(--accent-2); }
+    .eq-box.result .eq-tag { color: var(--accent); }
+
+    .eq-op {
+      font-family: var(--mono);
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: var(--muted);
+    }
+
+    /* Pipeline */
+    .pipeline {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 10px;
+      margin-top: 22px;
+    }
+
+    .stage {
+      padding: 14px;
+      border-radius: 12px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .stage:hover, .stage.active {
+      transform: translateY(-2px);
+      border-color: var(--accent-2);
+      background: #1a2234;
+    }
+
+    .stage-num {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      color: var(--accent-2);
+    }
+
+    .stage-title {
+      font-weight: 600;
+      font-size: 0.94rem;
+      margin-top: 2px;
+    }
+
+    .stage-detail {
+      margin-top: 12px;
+      padding: 16px 18px;
+      border-radius: 12px;
+      background: var(--bg-code);
+      border: 1px solid var(--border);
+      font-size: 0.94rem;
+      color: var(--muted);
+    }
+
+    .stage-detail strong { color: var(--text); }
+
+    /* Interactive Repair Loop */
+    .lab {
+      border-radius: 18px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+
+    .lab-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 14px 18px;
+      background: var(--bg-card);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .tab-btn {
+      background: var(--bg-code);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 7px 13px;
+      border-radius: 9px;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .tab-btn:hover { color: var(--text); border-color: var(--border-bright); }
+    .tab-btn.active {
+      color: #0b0e14;
+      background: var(--accent);
+      border-color: var(--accent);
+      font-weight: 700;
+    }
+
+    .toggle-btn {
+      background: rgba(192, 132, 252, 0.14);
+      color: var(--accent-3);
+      border: 1px solid rgba(192, 132, 252, 0.45);
+      padding: 8px 14px;
+      border-radius: 9px;
+      font-family: var(--mono);
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .toggle-btn:hover {
+      background: rgba(192, 132, 252, 0.24);
+    }
+
+    .toggle-btn.repaired {
+      background: rgba(110, 231, 183, 0.15);
+      color: var(--accent);
+      border-color: rgba(110, 231, 183, 0.5);
+    }
+
+    .lab-grid {
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 0;
+    }
+
+    @media (max-width: 860px) {
+      .lab-grid { grid-template-columns: 1fr; }
+    }
+
+    .pane {
+      padding: 18px;
+      border-right: 1px solid var(--border);
+    }
+    .pane:last-child { border-right: none; }
+
+    @media (max-width: 860px) {
+      .pane { border-right: none; border-bottom: 1px solid var(--border); }
+      .pane:last-child { border-bottom: none; }
+    }
+
+    .pane-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+
+    .pill.err { background: rgba(248, 113, 113, 0.15); color: var(--danger); border: 1px solid rgba(248, 113, 113, 0.4); }
+    .pill.ok { background: rgba(110, 231, 183, 0.15); color: var(--accent); border: 1px solid rgba(110, 231, 183, 0.4); }
+    .pill.warn { background: rgba(251, 191, 36, 0.14); color: var(--warn); border: 1px solid rgba(251, 191, 36, 0.35); }
+
+    pre {
+      margin: 0;
+      padding: 14px;
+      border-radius: 10px;
+      background: var(--bg-code);
+      border: 1px solid var(--border);
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 0.83rem;
+      line-height: 1.55;
+      color: #dbe6f7;
+    }
+
+    code {
+      font-family: var(--mono);
+      font-size: 0.88em;
+      background: rgba(255, 255, 255, 0.06);
+      padding: 2px 6px;
+      border-radius: 5px;
+      color: #e2e8f0;
+    }
+
+    pre code {
+      background: none;
+      padding: 0;
+      font-size: inherit;
+    }
+
+    .lab-caption {
+      padding: 14px 18px;
+      background: rgba(13, 17, 26, 0.65);
+      border-top: 1px solid var(--border);
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+
+    .lab-caption strong { color: var(--text); }
+
+    /* Cards Grid */
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+      margin-top: 20px;
+    }
+
+    .card {
+      padding: 20px;
+      border-radius: var(--radius);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+    }
+
+    .card-icon {
+      font-family: var(--mono);
+      font-size: 0.82rem;
+      font-weight: 700;
+      display: inline-block;
+      padding: 4px 9px;
+      border-radius: 8px;
+      margin-bottom: 12px;
+      background: rgba(96, 165, 250, 0.14);
+      color: var(--accent-2);
+    }
+
+    .card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.93rem;
+    }
+
+    /* Comparison Table */
+    .table-wrap {
+      overflow-x: auto;
+      margin-top: 22px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 13px 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    th {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      background: var(--bg-elevated);
+    }
+
+    tr:last-child td { border-bottom: none; }
+
+    /* Productivity / Workflow */
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+      margin-top: 18px;
+    }
+
+    @media (max-width: 820px) {
+      .two-col { grid-template-columns: 1fr; }
+    }
+
+    .steps {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: grid;
+      gap: 12px;
+    }
+
+    .steps li {
+      display: flex;
+      gap: 12px;
+      padding: 14px;
+      border-radius: 12px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+    }
+
+    .step-num {
+      flex-shrink: 0;
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      display: grid;
+      place-items: center;
+      font-family: var(--mono);
+      font-weight: 700;
+      font-size: 0.8rem;
+      background: rgba(110, 231, 183, 0.15);
+      color: var(--accent);
+    }
+
+    .copy-wrap {
+      position: relative;
+    }
+
+    .copy-btn {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      background: var(--bg-card);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 4px 10px;
+      border-radius: 7px;
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      cursor: pointer;
+    }
+    .copy-btn:hover { color: var(--text); border-color: var(--accent-2); }
+
+    /* Limitations */
+    .lim-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 16px;
+      margin-top: 18px;
+    }
+
+    .lim-card {
+      padding: 18px;
+      border-radius: var(--radius);
+      background: var(--bg-card);
+      border: 1px solid rgba(251, 191, 36, 0.25);
+    }
+
+    .lim-card h3 {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .lim-card ul {
+      margin: 10px 0 0;
+      padding-left: 18px;
+      color: var(--muted);
+      font-size: 0.91rem;
+    }
+
+    .lim-card li { margin-bottom: 6px; }
+
+    /* Roadmap */
+    .roadmap {
+      display: grid;
+      gap: 14px;
+      margin-top: 20px;
+    }
+
+    .phase {
+      display: grid;
+      grid-template-columns: 150px 1fr;
+      gap: 18px;
+      padding: 20px;
+      border-radius: var(--radius);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+    }
+
+    @media (max-width: 680px) {
+      .phase { grid-template-columns: 1fr; gap: 8px; }
+    }
+
+    .phase-label {
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: var(--accent-3);
+    }
+
+    .callout {
+      margin-top: 22px;
+      padding: 22px;
+      border-radius: var(--radius);
+      background: linear-gradient(135deg, rgba(110, 231, 183, 0.08), rgba(96, 165, 250, 0.08));
+      border: 1px solid rgba(110, 231, 183, 0.3);
+    }
+
+    footer {
+      margin-top: 84px;
+      padding-top: 24px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.86rem;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="nav-inner">
+      <div class="brand">
+        <span class="brand-badge">Ax</span>
+        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.2-dev</span></span>
+      </div>
+      <nav>
+        <a href="#what">What is it?</a>
+        <a href="#demo">Repair Loop Demo</a>
+        <a href="#eval">LLM Eval Results</a>
+        <a href="#why">Why Useful</a>
+        <a href="#productive">Be Productive</a>
+        <a href="#readiness">Readiness Matrix</a>
+        <a href="#limitations">Limitations Today</a>
+        <a href="#next">Next Steps</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <!-- HERO -->
+    <div class="hero" id="what">
+      <span class="eyebrow">Experiment: Designing a Language for LLM Agents</span>
+      <h1>What if a programming language were built for <span class="gradient-text">AI writers &amp; mathematical verifiers</span>?</h1>
+      <p class="lead">
+        Most languages were designed for human fingers: lots of syntactic sugar, implicit coercions, and runtime surprises.
+        <strong>Axiom</strong> flips the script — it pairs a <strong>probabilistic generator (an LLM)</strong> with an
+        <strong>unforgiving deterministic verifier (compiler + Z3 SMT solver)</strong> so bugs are caught with concrete counterexamples before code ever runs.
+      </p>
+
+      <div class="equation">
+        <div class="eq-box llm">
+          <span class="eq-tag">Probabilistic Generator</span>
+          <strong>LLM Agent</strong>
+          <div style="color: var(--muted); font-size: 0.88rem; margin-top: 4px;">
+            Fast at proposing code and iterating on structured feedback; bad at holding global invariants in its head.
+          </div>
+        </div>
+        <div class="eq-op">+</div>
+        <div class="eq-box verifier">
+          <span class="eq-tag">Deterministic Verifier</span>
+          <strong>axiomc + Z3 SMT</strong>
+          <div style="color: var(--muted); font-size: 0.88rem; margin-top: 4px;">
+            Checks types, exhaustiveness, capabilities, bounds, contracts, and refinements — emits JSON counterexamples.
+          </div>
+        </div>
+        <div class="eq-op">=</div>
+        <div class="eq-box result">
+          <span class="eq-tag">Output</span>
+          <strong>Verified Safe Rust</strong>
+          <div style="color: var(--muted); font-size: 0.88rem; margin-top: 4px;">
+            Compiles to <code>#![forbid(unsafe_code)]</code> native binaries or WebAssembly modules.
+          </div>
+        </div>
+      </div>
+
+      <h3 style="margin-top: 28px; color: var(--muted); font-size: 0.88rem; font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.06em;">
+        Click a compiler stage to inspect how Axiom verifies code:
+      </h3>
+      <div class="pipeline" id="pipeline">
+        <div class="stage active" data-stage="0">
+          <div class="stage-num">01 / PARSE</div>
+          <div class="stage-title">Strict Canonical AST</div>
+        </div>
+        <div class="stage" data-stage="1">
+          <div class="stage-num">02 / TYPES</div>
+          <div class="stage-title">Types &amp; Exhaustiveness</div>
+        </div>
+        <div class="stage" data-stage="2">
+          <div class="stage-num">03 / EFFECTS</div>
+          <div class="stage-title">Capabilities &amp; Regions</div>
+        </div>
+        <div class="stage" data-stage="3">
+          <div class="stage-num">04 / PROOFS</div>
+          <div class="stage-title">Z3 SMT Obligations</div>
+        </div>
+        <div class="stage" data-stage="4">
+          <div class="stage-num">05 / CODEGEN</div>
+          <div class="stage-title">Safe Rust &rarr; Native / Wasm</div>
+        </div>
+      </div>
+      <div class="stage-detail" id="stage-detail">
+        <strong>Strict Canonical AST (<code>axiom-parser</code>):</strong> One syntax per construct. No type inference on bindings, no ternary, no <code>++</code>, no implicit returns. Every AST node carries a stable <code>NodeId</code> and lossless JSON round-trip.
+      </div>
+    </div>
+
+    <!-- INTERACTIVE DEMO -->
+    <section id="demo">
+      <span class="eyebrow">Interactive Simulator</span>
+      <h2>Watch the AI Self-Healing Loop</h2>
+      <p class="lead">
+        Instead of shipping silent runtime bugs, an agent runs <code>axiomc check --format=json</code>, reads the exact Z3 counterexample, and repairs the code in one turn. Try each scenario below:
+      </p>
+
+      <div class="lab">
+        <div class="lab-bar">
+          <div class="tabs" id="demo-tabs">
+            <button class="tab-btn active" data-case="refinement">1. Refinement Bug</button>
+            <button class="tab-btn" data-case="capability">2. Hidden Side Effect</button>
+            <button class="tab-btn" data-case="bounds">3. Array Out-of-Bounds</button>
+          </div>
+          <button class="toggle-btn" id="repair-toggle">⚡ Apply Agent Repair (Turn 2)</button>
+        </div>
+
+        <div class="lab-grid">
+          <div class="pane">
+            <div class="pane-head">
+              <span id="demo-filename">article.ax</span>
+              <span class="pill err" id="code-pill">Turn 1: Buggy LLM Draft</span>
+            </div>
+            <pre><code id="demo-code"></code></pre>
+          </div>
+
+          <div class="pane">
+            <div class="pane-head">
+              <span>axiomc check --format=json</span>
+              <span class="pill err" id="diag-pill">FAILED</span>
+            </div>
+            <pre><code id="demo-diag"></code></pre>
+          </div>
+        </div>
+
+        <div class="lab-caption" id="demo-caption"></div>
+      </div>
+    </section>
+
+    <!-- EMPIRICAL LLM EVAL RESULTS -->
+    <section id="eval">
+      <span class="eyebrow">Real Benchmark Data &bull; benchmarks/llm-eval/</span>
+      <h2>Empirical LLM Eval: Axiom vs. TypeScript vs. Rust</h2>
+      <p class="lead">
+        We gave 3 isolated LLM workers the exact same 5 production-style tasks (ledger transfer with conservation of funds, JSON article boundary parsing, pure rate-limit quota, bounds-checked byte tokenization, and invoice discount/tax) with a 5-turn compile/verify loop, then ran an adversarial test suite against the outputs.
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Metric (5 Tasks)</th>
+              <th>TypeScript (<code>tsc --strict</code>)</th>
+              <th>Rust (<code>rustc</code> std-only)</th>
+              <th>Axiom (<code>axiomc + Z3</code>)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Lines of code</strong></td>
+              <td>195 LOC</td>
+              <td>427 LOC <span style="color: var(--muted); font-size: 0.82rem;">(manual JSON parser)</span></td>
+              <td><span class="pill ok">178 LOC</span> <span style="color: var(--muted); font-size: 0.82rem;">(auto <code>@boundary(json)</code> + <code>?</code>)</span></td>
+            </tr>
+            <tr>
+              <td><strong>Check latency (median, 3 runs)</strong></td>
+              <td>467.9 ms</td>
+              <td>78.8 ms</td>
+              <td><span class="pill ok">17.9 ms</span> <span style="color: var(--muted); font-size: 0.82rem;">(21 Z3 proofs, persistent session)</span></td>
+            </tr>
+            <tr>
+              <td><strong>Turns to pass checker</strong></td>
+              <td>1 turn</td>
+              <td>1 turn</td>
+              <td>2 turns <span style="color: var(--muted); font-size: 0.82rem;">(Z3 caught <code>AX-PROOF-001</code> on Turn 1)</span></td>
+            </tr>
+            <tr>
+              <td><strong>Static guarantees proved</strong></td>
+              <td>Types only</td>
+              <td>Types + memory safety</td>
+              <td><span class="pill ok">21 Z3 proofs</span> <span style="color: var(--muted); font-size: 0.82rem;">(funds, bounds, refinements, purity, termination)</span></td>
+            </tr>
+            <tr>
+              <td><strong>Adversarial bugs surviving check</strong></td>
+              <td><span class="pill err">4 / 14 failed</span> <span style="color: var(--muted); font-size: 0.82rem;">(fractional cents, unsafe int overflow, fractional window/subtotal)</span></td>
+              <td><span class="pill ok">0 / 12 failed</span> <span style="color: var(--muted); font-size: 0.82rem;">(manual <code>u128</code> + <code>checked_add</code>)</span></td>
+              <td><span class="pill ok">0 logic/bounds/purity bugs</span> <span style="color: var(--muted); font-size: 0.82rem;">(overflow checked at runtime)</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="cards" style="margin-top: 16px;">
+        <div class="card">
+          <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">WIN #1: SPEED</span>
+          <h3>26&times; faster than <code>tsc</code></h3>
+          <p>With a persistent <code>(push 1)/(pop 1)</code> Z3 session, <code>axiomc check</code> discharges 21 SMT proofs in <strong>17.9 ms</strong> (vs. 467.9 ms for <code>tsc</code> and 78.8 ms for <code>rustc</code>).</p>
+        </div>
+        <div class="card">
+          <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">WIN #2: CONCISENESS</span>
+          <h3>Fewer lines than TypeScript</h3>
+          <p><code>@boundary(json)</code> + <code>?</code> error propagation let Axiom implement all 5 verified tasks in <strong>178 LOC</strong> — 2.4&times; shorter than std-only Rust (427 LOC) and shorter than TypeScript (195 LOC).</p>
+        </div>
+        <div class="card">
+          <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">INSIGHT &rarr; FIXED</span>
+          <h3>What Turn 1 taught us (and we fixed!)</h3>
+          <p>During the eval, Z3 flagged <code>compute_quota</code> on Turn 1 because <code>join_envs</code> havoced variables reassigned in <code>if/else</code>. We upgraded <code>join_if_envs</code> to emit SMT <code>(ite cond then else)</code> — that pattern now proves on Turn 1.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- WHY USEFUL -->
+    <section id="why">
+      <span class="eyebrow">Why It Matters</span>
+      <h2>Why an AI-Native Language Is Actually Useful</h2>
+      <p class="lead">
+        LLMs fail in predictable ways: happy-path bias, forgotten edge cases, silent <code>null</code>/<code>undefined</code>, and sneaky side effects. Axiom turns those failure modes into compile-time proofs.
+      </p>
+
+      <div class="cards">
+        <div class="card">
+          <span class="card-icon">ZERO SILENT FAILURES</span>
+          <h3>No <code>null</code>, no exceptions, no dropped values</h3>
+          <p>Every <code>Option</code> and <code>Result</code> must be exhaustively matched. Discarding a non-<code>Unit</code> expression is a compile error (<code>AX-TYPE-009</code>).</p>
+        </div>
+        <div class="card">
+          <span class="card-icon">CAPABILITY SECURITY</span>
+          <h3>Provable purity from the signature</h3>
+          <p>A function without <code>cap</code> parameters literally cannot log, read disk, touch the network, or read the clock. Reviewing agent code becomes dramatically safer.</p>
+        </div>
+        <div class="card">
+          <span class="card-icon">MATH CONTRACTS</span>
+          <h3>Z3 proves invariants &amp; termination</h3>
+          <p><code>where</code> refinements, <code>requires</code>/<code>ensures</code> contracts, division-by-zero, index bounds, and <code>while ... decreases(...)</code> termination are checked statically.</p>
+        </div>
+        <div class="card">
+          <span class="card-icon">@boundary(json)</span>
+          <h3>Auto-generated trust boundaries</h3>
+          <p>Annotate a struct with <code>@boundary(json)</code> and Axiom generates a strict parser that validates JSON shape, integer ranges, and every refinement predicate at the edge.</p>
+        </div>
+        <div class="card">
+          <span class="card-icon">JSON DIAGNOSTICS</span>
+          <h3>Built for automated repair loops</h3>
+          <p>Stable <code>AX-*</code> error codes, AST node IDs, expected predicates, concrete Z3 counterexamples, and <code>suggested_fix_kind</code> hints guide agents straight to the fix.</p>
+        </div>
+        <div class="card">
+          <span class="card-icon">SAFE RUST BACKEND</span>
+          <h3>Native speed without unsafe code</h3>
+          <p>Generated code starts with <code>#![forbid(unsafe_code)]</code> and compiles via Cargo to native binaries or WebAssembly.</p>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Failure Mode (Common in LLM Code)</th>
+              <th>TypeScript</th>
+              <th>Rust</th>
+              <th>Axiom</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Hidden network / file / log side effects</td>
+              <td>Allowed anywhere</td>
+              <td>Allowed anywhere</td>
+              <td><span class="pill ok">Blocked (AX-CAP)</span></td>
+            </tr>
+            <tr>
+              <td>Empty string / negative ID slips past types</td>
+              <td>Runtime bug</td>
+              <td>Manual newtypes</td>
+              <td><span class="pill ok">Z3 Counterexample</span></td>
+            </tr>
+            <tr>
+              <td>Division by zero or out-of-bounds index</td>
+              <td><code>Infinity</code> / <code>undefined</code></td>
+              <td>Runtime panic</td>
+              <td><span class="pill ok">Proven at compile time</span></td>
+            </tr>
+            <tr>
+              <td>Infinite <code>while</code> loop</td>
+              <td>Hangs at runtime</td>
+              <td>Hangs at runtime</td>
+              <td><span class="pill ok"><code>decreases</code> check</span></td>
+            </tr>
+            <tr>
+              <td>Ignored return value / unhandled error</td>
+              <td>Easy to miss</td>
+              <td>Warning / <code>unwrap()</code></td>
+              <td><span class="pill ok">Hard compile error</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- HOW TO BE PRODUCTIVE -->
+    <section id="productive">
+      <span class="eyebrow">Hands-On Guide</span>
+      <h2>How to Be Productive With Axiom Today</h2>
+      <p class="lead">
+        Axiom shines when you treat <strong>types and contracts as the spec</strong> and let an LLM agent iterate against <code>axiomc check --format=json</code> until Z3 signs off.
+      </p>
+
+      <div class="two-col">
+        <div>
+          <h3>1. Quickstart CLI</h3>
+          <div class="copy-wrap">
+            <button class="copy-btn" data-copy="cli-code">Copy</button>
+            <pre><code id="cli-code"># Install Z3 (macOS)
+brew install z3
+
+# Build the compiler
+cargo build -p axiom-cli
+
+# Verify with machine-readable JSON diagnostics
+./target/debug/axiomc check examples/01_safe_math.ax --format=json
+
+# Compile to safe Rust and run natively
+./target/debug/axiomc run examples/01_safe_math.ax
+
+# Compile to WebAssembly
+./target/debug/axiomc build examples/01_safe_math.ax --target=wasm</code></pre>
+          </div>
+
+          <h3 style="margin-top: 20px;">2. The 4-Step Agent Workflow</h3>
+          <ol class="steps">
+            <li>
+              <span class="step-num">1</span>
+              <div><strong>Human writes the spec:</strong> Define refined types (<code>Title</code>, <code>UserId</code>), capability signatures, and <code>requires</code>/<code>ensures</code> contracts.</div>
+            </li>
+            <li>
+              <span class="step-num">2</span>
+              <div><strong>Agent drafts the body:</strong> Keep functions small and pure; push I/O to the outer shell via <code>cap</code> parameters.</div>
+            </li>
+            <li>
+              <span class="step-num">3</span>
+              <div><strong>Run <code>axiomc check --format=json</code>:</strong> Any Z3 failure returns the exact predicate and counterexample that broke it.</div>
+            </li>
+            <li>
+              <span class="step-num">4</span>
+              <div><strong>Loop until <code>status: "ok"</code>:</strong> Once verified, run <code>axiomc build</code> to emit a standalone native or Wasm artifact.</div>
+            </li>
+          </ol>
+        </div>
+
+        <div>
+          <h3>3. Starter System Prompt for Your LLM Agent</h3>
+          <p style="color: var(--muted); font-size: 0.9rem; margin-top: 0;">
+            Paste this into an agent prompt so it emits valid canonical Axiom on Turn 1:
+          </p>
+          <div class="copy-wrap">
+            <button class="copy-btn" data-copy="prompt-code">Copy</button>
+            <pre><code id="prompt-code">You are writing Axiom (.ax) code. Follow these strict rules:
+1. Every `let` MUST have an explicit type: `let n: U64 = 0;`
+2. Every function MUST end with an explicit `return <expr>;`
+   (use `return ();` for `Unit`).
+3. Parenthesize all conditions: `if (x > 0) { ... } else { ... }`
+   and `while (i < n) decreases (n - i) { ... }`.
+4. No `null`, no ternary, no `++`, no variable shadowing,
+   no methods (use builtins like `utf8_len(s)`, `bytes_get(b, i)`).
+5. Use `?` for canonical `Result`/`Option` error propagation:
+   `let x: U64 = parse_u64_bytes(raw)?;`
+6. Every `match` on `Option`, `Result`, `Bool`, or `enum` must be
+   100% exhaustive.
+7. `@boundary(json)` on `struct Foo` exposes
+   `Foo_parse_json(raw: Bytes) -> Result[Foo, Str]`.
+8. Capabilities: `Logger` (`log`, `log_warn`), `Clock` (`clock_now`),
+   `FsRead` (`fs_read`), `FsWrite` (`fs_write`), `Random` (`random_u64`).
+9. Collections: `List[T]` (`list_new`, `list_push`, `list_get`, `list_len`)
+   and `Map[K, V]` (`map_new`, `map_insert`, `map_get`, `map_contains`,
+   `map_remove`, `map_len`).
+10. After writing code, run `axiomc check &lt;file&gt; --format=json`.
+   If Z3 reports a counterexample, add a guard or tighten
+   `requires(...)` rather than weakening `ensures(...)`.</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SOFTWARE READINESS MATRIX -->
+    <section id="readiness">
+      <span class="eyebrow">Roadmap &amp; Prioritization</span>
+      <h2>What Software Is Axiom Ready For — and Not Ready For Yet?</h2>
+      <p class="lead">
+        A clear map of software categories so we prioritize high-leverage work first instead of boiling the ocean.
+      </p>
+
+      <div class="lim-grid">
+        <div class="card" style="border-color: rgba(110, 231, 183, 0.4);">
+          <h3 style="display: flex; justify-content: space-between; align-items: center;">
+            Ready Today <span class="pill ok">READY NOW</span>
+          </h3>
+          <ul style="margin: 10px 0 0; padding-left: 18px; color: var(--muted); font-size: 0.91rem;">
+            <li style="margin-bottom: 7px;"><strong style="color: var(--text);">Domain &amp; Business Logic Engines:</strong> Billing/ledger math, pricing rules, quota calculators, authz policies, and finite state machines.</li>
+            <li style="margin-bottom: 7px;"><strong style="color: var(--text);">JSON Trust-Boundary Validators:</strong> Nested <code>@boundary(json)</code> structs, <code>List[T]</code>, <code>Option[T]</code>, and refined domain types validated at ingress.</li>
+            <li style="margin-bottom: 7px;"><strong style="color: var(--text);">Pure Byte &amp; Text Parsers:</strong> Bounds-checked scanners, config parsers, and command tokenizers with proven loop termination (<code>decreases</code>).</li>
+            <li style="margin-bottom: 7px;"><strong style="color: var(--text);">Local CLI Tools &amp; File Processors:</strong> Single-binary utilities using <code>FsRead</code>, <code>FsWrite</code>, <code>Clock</code>, <code>Random</code>, <code>Logger</code>, <code>Map[K, V]</code>, and <code>List[T]</code>.</li>
+            <li><strong style="color: var(--text);">AI Agent Verification Sandboxes:</strong> Automated repair-loop benchmarks where Z3 acts as an ~18 ms deterministic oracle.</li>
+          </ul>
+        </div>
+
+        <div class="card" style="border-color: rgba(251, 191, 36, 0.38);">
+          <h3 style="display: flex; justify-content: space-between; align-items: center;">
+            Almost Ready <span class="pill warn">NEXT UP</span>
+          </h3>
+          <ul style="margin: 10px 0 0; padding-left: 18px; color: var(--muted); font-size: 0.91rem;">
+            <li style="margin-bottom: 7px;"><strong style="color: var(--text);">Verified Core Libraries (Web &amp; Desktop):</strong> Needs multi-file modules and <code>--target=lib|wasm-pkg</code> so Next.js, Axum, and Tauri shells can import Axiom directly.</li>
+            <li style="margin-bottom: 7px;"><strong style="color: var(--text);">Multi-File Data &amp; ETL Pipelines:</strong> Needs modules/imports, user-defined generics, <code>break</code>/<code>continue</code>, and explicit loop <code>invariant(...)</code> clauses.</li>
+            <li><strong style="color: var(--text);">Hardened Crypto/Finance Kernels:</strong> Needs optional fixed-width SMT overflow proofs (instead of runtime-checked overflow aborts).</li>
+          </ul>
+        </div>
+
+        <div class="card" style="border-color: rgba(248, 113, 113, 0.38);">
+          <h3 style="display: flex; justify-content: space-between; align-items: center;">
+            Not Ready Yet <span class="pill err">NOT YET</span>
+          </h3>
+          <ul style="margin: 10px 0 0; padding-left: 18px; color: var(--muted); font-size: 0.91rem;">
+            <li style="margin-bottom: 7px;"><strong style="color: var(--text);">Full-Stack Web Servers &amp; APIs:</strong> Needs <code>NetListen</code>/<code>NetHttp</code>/<code>DbRead</code>/<code>DbWrite</code> builtins, async I/O, HTTP routing, and connection pooling.</li>
+            <li style="margin-bottom: 7px;"><strong style="color: var(--text);">Browser Frontend UI Apps:</strong> Needs JS/DOM interop (<code>wasm-bindgen</code>), reactive UI model, and Wasm bundle optimization.</li>
+            <li style="margin-bottom: 7px;"><strong style="color: var(--text);">Native Desktop GUI Apps:</strong> Needs GPU/native widget bindings (or Tauri host bridge), OS integration (dialogs, keychain, tray), and SQLite.</li>
+            <li style="margin-bottom: 7px;"><strong style="color: var(--text);">High-Throughput Systems / Infra:</strong> Needs real bumpalo arena codegen (replacing <code>.clone()</code>), threads/concurrency, and zero-copy I/O.</li>
+            <li><strong style="color: var(--text);">ML / Numerical / Scientific Computing:</strong> Needs SIMD/GPU FFI and IEEE-754 floating-point verification.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- LIMITATIONS TODAY -->
+    <section id="limitations">
+      <span class="eyebrow" style="color: var(--warn); background: rgba(251,191,36,0.1); border-color: rgba(251,191,36,0.3);">Current State &amp; Remaining Gaps</span>
+      <h2>Where Axiom's Limitations Are Today</h2>
+      <p class="lead">
+        Axiom now passes <strong>69 unit tests</strong> with persistent Z3 sessions (17.9 ms check loops), SMT <code>(ite ...)</code> branch joins, offline Cargo builds (~0.35s incremental), <code>?</code> propagation, <code>Map[K, V]</code>, nested <code>@boundary(json)</code> structs/lists/options, and 5 wired capabilities (<code>Logger</code>, <code>Clock</code>, <code>FsRead</code>, <code>FsWrite</code>, <code>Random</code>). Here is what is <em>still</em> missing before production use:
+      </p>
+
+      <div class="lim-grid">
+        <div class="lim-card">
+          <h3>Language &amp; Stdlib <span class="pill warn">Missing</span></h3>
+          <ul>
+            <li><strong>Single-file only:</strong> No modules, imports, visibility, or package manager.</li>
+            <li><strong>No user generics, traits, or closures:</strong> Only built-in <code>List[T]</code>, <code>Map[K, V]</code>, <code>Option[T]</code>, <code>Result[T, E]</code>.</li>
+            <li><strong>Control flow &amp; strings:</strong> No <code>break</code>/<code>continue</code>, regex, or full UTF-8 slicing yet.</li>
+          </ul>
+        </div>
+
+        <div class="lim-card">
+          <h3>Runtime &amp; Ecosystem <span class="pill warn">Stubbed</span></h3>
+          <ul>
+            <li><strong>Network &amp; DB capabilities:</strong> <code>NetHttp</code>, <code>NetListen</code>, <code>DbRead</code>, and <code>DbWrite</code> still need runtime builtins.</li>
+            <li><strong>No async I/O, HTTP server, DB drivers, or GUI/DOM bindings</strong> for full web or desktop apps.</li>
+            <li><strong>Library-mode FFI:</strong> <code>axiomc build</code> currently emits a binary crate rather than a reusable Rust library or Wasm+TS package.</li>
+          </ul>
+        </div>
+
+        <div class="lim-card">
+          <h3>Verification &amp; Codegen <span class="pill warn">v0.2</span></h3>
+          <ul>
+            <li><strong>Overflow is runtime-checked, not SMT-proved:</strong> Arithmetic uses mathematical ints in Z3 and checked panicking helpers in Rust.</li>
+            <li><strong>Regions erased in codegen:</strong> Static escape checks are enforced on returns and assignments, but generated Rust still uses heap <code>.clone()</code> instead of bumpalo slices.</li>
+            <li><strong>Loop invariants:</strong> Loops support <code>decreases</code> termination and arbitrary-iteration havoc, but not explicit <code>invariant(...)</code> clauses yet.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- NEXT STEPS -->
+    <section id="next">
+      <span class="eyebrow">Roadmap</span>
+      <h2>Recommended Next Steps</h2>
+      <p class="lead">
+        With Phase 2 ergonomics, SMT <code>(ite ...)</code> precision, offline builds, <code>Map[K, V]</code>, and nested JSON boundaries in place, Axiom is ready to test on a substantial real application and move into Phase 3.
+      </p>
+
+      <div class="roadmap">
+        <div class="phase">
+          <div class="phase-label">PHASE 3 &bull; NEXT</div>
+          <div>
+            <h3>Build a Significant End-to-End Test App</h3>
+            <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.93rem;">
+              Stress-test Axiom on a real multi-feature program (e.g., a verified JSON-backed ledger/task engine, a stateful protocol server core, or a local-first CLI tool using <code>FsRead</code>/<code>FsWrite</code>, <code>Map</code>, <code>@boundary(json)</code>, and Z3 contracts) to discover real-world friction points.
+            </p>
+          </div>
+        </div>
+
+        <div class="phase">
+          <div class="phase-label">PHASE 4 &bull; v0.3</div>
+          <div>
+            <h3>Modules, Library Target &amp; Hybrid Verification</h3>
+            <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.93rem;">
+              Add multi-file modules, <code>axiomc build --target=lib|wasm-pkg</code> (so Axiom compiles into a Rust crate or typed Wasm+TS package), explicit loop <code>invariant(...)</code> clauses, and automatic property-based fuzzing for properties outside decidable SMT.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout">
+        <h3 style="margin-bottom: 6px; color: var(--accent);">The Pragmatic Shortcut to Production Web &amp; Desktop Apps</h3>
+        <p style="margin: 0; color: var(--text); font-size: 0.95rem;">
+          Compile Axiom into a <strong>safe Rust library crate</strong> (for Axum backends &amp; Tauri/native desktop apps) and a <strong>Wasm + TypeScript-typed package</strong> (for web frontends). Keep UI, HTTP, and OS glue in battle-tested ecosystems — and write your <strong>business logic, state machines, authz rules, financial math, parsers, and JSON boundaries</strong> in Axiom where LLM bugs actually cause outages.
+        </p>
+      </div>
+    </section>
+
+    <footer>
+      <span>Axiom Language Experiment &bull; Apache-2.0</span>
+      <span>Built from <code>crates/axiom-*</code> &amp; <code>runtime/axiom-rt</code></span>
+    </footer>
+  </main>
+
+  <script>
+    // 1. Pipeline Stage Inspector
+    const stageDetails = [
+      '<strong>Strict Canonical AST (<code>axiom-parser</code>):</strong> One syntax per construct. No type inference on bindings, no ternary, no <code>++</code>, no implicit returns. Every AST node carries a stable <code>NodeId</code> and lossless JSON round-trip.',
+      '<strong>Types &amp; Exhaustiveness (<code>axiom-types</code>):</strong> Enforces explicit types, forbids variable shadowing and discarded non-Unit expressions (<code>AX-TYPE-009</code>), and guarantees 100% exhaustive <code>match</code> on enums, <code>Option</code>, <code>Result</code>, and <code>Bool</code>.',
+      '<strong>Capabilities &amp; Regions (<code>axiom-effects</code>):</strong> Verifies that pure functions never call impure builtins or functions without holding the matching <code>cap</code> parameter, and blocks returning local <code>borrow[r]</code> references (<code>AX-REGION-002</code>).',
+      '<strong>Z3 SMT Obligations (<code>axiom-smt</code>):</strong> Lowers contracts (<code>requires</code>/<code>ensures</code>), refinement types, division-by-zero, index bounds, and loop <code>decreases</code> termination into SMT-LIB2. Any failure or <code>unknown</code> blocks the build and returns a JSON counterexample.',
+      '<strong>Safe Rust Codegen (<code>axiom-codegen-rust</code>):</strong> Emits <code>#![forbid(unsafe_code)]</code> Rust using checked arithmetic helpers and generated <code>@boundary(json)</code> parsers, then builds a native binary or <code>wasm32</code> module via Cargo.'
+    ];
+
+    const stages = document.querySelectorAll('.stage');
+    const stageDetail = document.getElementById('stage-detail');
+    stages.forEach(el => {
+      el.addEventListener('click', () => {
+        stages.forEach(s => s.classList.remove('active'));
+        el.classList.add('active');
+        stageDetail.innerHTML = stageDetails[Number(el.dataset.stage)];
+      });
+    });
+
+    // 2. Interactive AI Repair Loop Demo
+    const cases = {
+      refinement: {
+        file: 'article.ax',
+        buggyCode: `type Title = Str where (utf8_len(self) >= 1 and utf8_len(self) <= 200);
+
+fn normalize_title(raw: Str) -> Title {
+    // Bug: LLM forgot that \`raw\` could be empty or > 200 bytes!
+    return raw;
+}`,
+        buggyDiag: `{
+  "status": "error",
+  "diagnostics": [
+    {
+      "id": "AX-PROOF-004",
+      "category": "refinement_violation",
+      "severity": "error",
+      "location": { "file": "article.ax", "ast_node_id": 14, "line": 5, "column": 12 },
+      "message": "Cannot prove refinement predicate \`utf8_len(self) >= 1 and utf8_len(self) <= 200\`.",
+      "expected_predicate": "utf8_len(self) >= 1 and utf8_len(self) <= 200",
+      "solver_counterexample": { "raw": "Str!val!0", "utf8_len": 0 },
+      "suggested_fix_kind": "add_guard_or_narrow_input_type"
+    }
+  ],
+  "verification": { "proved": 0, "failed": 1, "unknown": 0 }
+}`,
+        buggyCaption: '<strong>What happened:</strong> Z3 found a concrete counterexample (<code>utf8_len == 0</code>) proving an empty string violates <code>Title</code>. Click <em>Apply Agent Repair</em> to see how the agent fixes it.',
+        fixedCode: `type Title = Str where (utf8_len(self) >= 1 and utf8_len(self) <= 200);
+
+fn normalize_title(raw: Str) -> Result[Title, Str] {
+    let n: U64 = utf8_len(raw);
+    if (n >= 1 and n <= 200) {
+        return Ok(raw);
+    } else {
+        return Err("title must be 1..=200 UTF-8 bytes");
+    }
+}`,
+        fixedDiag: `{
+  "status": "ok",
+  "diagnostics": [],
+  "verification": {
+    "proved": 1,
+    "failed": 0,
+    "unknown": 0,
+    "solver": "Z3"
+  }
+}`,
+        fixedCaption: '<strong>Repaired in 1 turn:</strong> The agent added an explicit bounds guard and returned <code>Result[Title, Str]</code>. Z3 now proves <code>Ok(raw)</code> always satisfies <code>Title</code>.'
+      },
+      capability: {
+        file: 'pricing.ax',
+        buggyCode: `fn discount_price(price: U64, pct: U64) -> U64
+    requires (pct <= 100)
+{
+    // Bug: LLM slipped a debug log into a supposedly pure function
+    log("computing discount");
+    return (price * (100 - pct)) / 100;
+}`,
+        buggyDiag: `{
+  "status": "error",
+  "diagnostics": [
+    {
+      "id": "AX-CAP-002",
+      "category": "effect_error",
+      "severity": "error",
+      "location": { "file": "pricing.ax", "line": 5, "column": 5 },
+      "message": "builtin \`log\` requires capability \`Logger\`, but \`discount_price\` does not hold it"
+    }
+  ]
+}`,
+        buggyCaption: '<strong>What happened:</strong> <code>discount_price</code> has no <code>cap</code> parameters, so Axiom enforces that it is 100% pure — even a stray debug <code>log()</code> is rejected.',
+        fixedCode: `fn discount_price(price: U64, pct: U64) -> U64
+    requires (pct <= 100)
+    ensures (result <= price)
+{
+    return (price * (100 - pct)) / 100;
+}`,
+        fixedDiag: `{
+  "status": "ok",
+  "diagnostics": [],
+  "verification": {
+    "proved": 2,
+    "failed": 0,
+    "unknown": 0,
+    "solver": "Z3"
+  }
+}`,
+        fixedCaption: '<strong>Repaired in 1 turn:</strong> Removed the hidden side effect. The function is provably pure, non-zero division is verified, and <code>result &lt;= price</code> is proven.'
+      },
+      bounds: {
+        file: 'parser.ax',
+        buggyCode: `fn first_byte(buf: Bytes) -> U8 {
+    // Bug: LLM indexed buf[0] without proving buf is non-empty!
+    return buf[0];
+}`,
+        buggyDiag: `{
+  "status": "error",
+  "diagnostics": [
+    {
+      "id": "AX-PROOF-005",
+      "category": "index_out_of_bounds",
+      "severity": "error",
+      "location": { "file": "parser.ax", "ast_node_id": 9, "line": 3, "column": 16 },
+      "message": "Cannot prove index is within bounds: \`0 < len(buf)\`.",
+      "expected_predicate": "0 < len(buf)",
+      "solver_counterexample": { "buf": "Bytes!val!0", "bytes_len": 0 },
+      "suggested_fix_kind": "add_bounds_guard"
+    }
+  ],
+  "verification": { "proved": 0, "failed": 1, "unknown": 0 }
+}`,
+        buggyCaption: '<strong>What happened:</strong> Indexing <code>buf[0]</code> would panic on an empty buffer. Z3 catches it statically with <code>bytes_len == 0</code>.',
+        fixedCode: `fn first_byte(buf: Bytes) -> Option[U8] {
+    if (bytes_len(buf) > 0) {
+        return Some(buf[0]);
+    } else {
+        return None;
+    }
+}`,
+        fixedDiag: `{
+  "status": "ok",
+  "diagnostics": [],
+  "verification": {
+    "proved": 1,
+    "failed": 0,
+    "unknown": 0,
+    "solver": "Z3"
+  }
+}`,
+        fixedCaption: '<strong>Repaired in 1 turn:</strong> Under the <code>bytes_len(buf) &gt; 0</code> guard, Z3 proves <code>0 &lt; bytes_len(buf)</code>, eliminating the out-of-bounds panic.'
+      }
+    };
+
+    let currentCase = 'refinement';
+    let repaired = false;
+
+    function renderDemo() {
+      const c = cases[currentCase];
+      document.getElementById('demo-filename').textContent = c.file;
+      document.getElementById('demo-code').textContent = repaired ? c.fixedCode : c.buggyCode;
+      document.getElementById('demo-diag').textContent = repaired ? c.fixedDiag : c.buggyDiag;
+      document.getElementById('demo-caption').innerHTML = repaired ? c.fixedCaption : c.buggyCaption;
+
+      const codePill = document.getElementById('code-pill');
+      const diagPill = document.getElementById('diag-pill');
+      const toggleBtn = document.getElementById('repair-toggle');
+
+      if (repaired) {
+        codePill.textContent = 'Turn 2: Agent Repaired';
+        codePill.className = 'pill ok';
+        diagPill.textContent = 'PROVED';
+        diagPill.className = 'pill ok';
+        toggleBtn.textContent = '↩ Show Buggy Turn 1';
+        toggleBtn.classList.add('repaired');
+      } else {
+        codePill.textContent = 'Turn 1: Buggy LLM Draft';
+        codePill.className = 'pill err';
+        diagPill.textContent = 'FAILED';
+        diagPill.className = 'pill err';
+        toggleBtn.textContent = '⚡ Apply Agent Repair (Turn 2)';
+        toggleBtn.classList.remove('repaired');
+      }
+    }
+
+    document.querySelectorAll('#demo-tabs .tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#demo-tabs .tab-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentCase = btn.dataset.case;
+        repaired = false;
+        renderDemo();
+      });
+    });
+
+    document.getElementById('repair-toggle').addEventListener('click', () => {
+      repaired = !repaired;
+      renderDemo();
+    });
+
+    renderDemo();
+
+    // 3. Copy buttons
+    document.querySelectorAll('.copy-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const target = document.getElementById(btn.dataset.copy);
+        if (!target) return;
+        try {
+          await navigator.clipboard.writeText(target.textContent);
+          const old = btn.textContent;
+          btn.textContent = 'Copied!';
+          setTimeout(() => (btn.textContent = old), 1400);
+        } catch {
+          btn.textContent = 'Select & Copy';
+        }
+      });
+    });
+  </script>
+</body>
+</html>
