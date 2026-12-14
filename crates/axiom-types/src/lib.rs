@@ -180,10 +180,9 @@ impl CheckedProgram {
     pub fn normalize(&self, ty: &Type) -> Type {
         match self.resolve_named(ty) {
             Type::List(inner) => Type::List(Box::new(self.normalize(&inner))),
-            Type::Map(k, v) => Type::Map(
-                Box::new(self.normalize(&k)),
-                Box::new(self.normalize(&v)),
-            ),
+            Type::Map(k, v) => {
+                Type::Map(Box::new(self.normalize(&k)), Box::new(self.normalize(&v)))
+            }
             Type::Option(inner) => Type::Option(Box::new(self.normalize(&inner))),
             Type::Result(ok, err) => Type::Result(
                 Box::new(self.normalize(&ok)),

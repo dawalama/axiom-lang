@@ -636,17 +636,18 @@
     <div class="nav-inner">
       <div class="brand">
         <span class="brand-badge">Ax</span>
-        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.2-dev</span></span>
+        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.2</span></span>
       </div>
       <nav>
         <a href="#what">What is it?</a>
         <a href="#demo">Repair Loop Demo</a>
-        <a href="#eval">LLM Eval Results</a>
+        <a href="#eval">LLM Eval</a>
         <a href="#why">Why Useful</a>
         <a href="#productive">Be Productive</a>
-        <a href="#readiness">Readiness Matrix</a>
-        <a href="#limitations">Limitations Today</a>
-        <a href="#next">Next Steps</a>
+        <a href="#readiness">Readiness</a>
+        <a href="#limitations">Limitations</a>
+        <a href="#next">Roadmap</a>
+        <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener" style="color: var(--accent);">GitHub &nearr;</a>
       </nav>
     </div>
   </header>
@@ -1089,29 +1090,93 @@ cargo build -p axiom-cli
 
     <!-- NEXT STEPS -->
     <section id="next">
-      <span class="eyebrow">Roadmap</span>
-      <h2>Recommended Next Steps</h2>
+      <span class="eyebrow">Progress, Test Suite &amp; Roadmap</span>
+      <h2>Where We Are &amp; What's Next</h2>
       <p class="lead">
-        With Phase 2 ergonomics, SMT <code>(ite ...)</code> precision, offline builds, <code>Map[K, V]</code>, and nested JSON boundaries in place, Axiom is ready to test on a substantial real application and move into Phase 3.
+        <strong>Phase 1</strong> and <strong>Phase 2</strong> are complete and verified by <strong>69 passing unit tests</strong> across the workspace plus 3 end-to-end runnable examples (21 Z3 proofs).
       </p>
 
+      <div class="table-wrap" style="margin-bottom: 22px;">
+        <table>
+          <thead>
+            <tr>
+              <th>Crate / Suite</th>
+              <th>Tests</th>
+              <th>What It Verifies</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>axiom-smt</code></td>
+              <td><span class="pill ok">21 passed</span></td>
+              <td>Refinements (let, assign, call-site), <code>requires</code>/<code>ensures</code>, <code>(ite ...)</code> branch joins, index bounds, division-by-zero, loop havoc &amp; <code>decreases</code> termination, persistent Z3 session</td>
+            </tr>
+            <tr>
+              <td><code>axiom-effects</code></td>
+              <td><span class="pill ok">13 passed</span></td>
+              <td>Capability purity (<code>Logger</code>, <code>Clock</code>, <code>FsRead</code>, <code>FsWrite</code>, <code>Random</code>), region scoping, and local-region escape checks on both returns and outer assignments</td>
+            </tr>
+            <tr>
+              <td><code>axiom-types</code></td>
+              <td><span class="pill ok">12 passed</span></td>
+              <td>Explicit types, no shadowing, no dropped non-<code>Unit</code> values, exhaustive <code>match</code>, <code>?</code> propagation, <code>Map[K, V]</code>, and <code>&lt;Struct&gt;_parse_json</code></td>
+            </tr>
+            <tr>
+              <td><code>axiom-parser</code></td>
+              <td><span class="pill ok">11 passed</span></td>
+              <td>Strict canonical grammar, rejection of ternary/<code>++</code>/untyped <code>let</code>, lossless JSON AST round-trip, and 2,000-case malformed-input fuzzing</td>
+            </tr>
+            <tr>
+              <td><code>axiom-codegen-rust</code></td>
+              <td><span class="pill ok">7 passed</span></td>
+              <td><code>#![forbid(unsafe_code)]</code> Rust output, checked arithmetic, capability/region threading, <code>?</code>, <code>BTreeMap</code>, and nested <code>@boundary(json)</code> parsers</td>
+            </tr>
+            <tr>
+              <td><code>axiom-rt</code></td>
+              <td><span class="pill ok">5 passed</span></td>
+              <td>Bumpalo arenas, Euclidean division matching SMT semantics, bounds-checked byte slicing, and JSON boundary helpers</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
       <div class="roadmap">
-        <div class="phase">
+        <div class="phase" style="border-color: rgba(110, 231, 183, 0.35);">
+          <div class="phase-label" style="color: var(--accent);">PHASE 1 &bull; DONE ✓</div>
+          <div>
+            <h3>Sound Verifier &amp; Empirical LLM Eval</h3>
+            <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.93rem;">
+              Closed all SMT soundness gaps (assignment &amp; call-site refinements, loop havoc + <code>decreases</code>, index bounds, Z3 <code>unknown</code> blocking builds, UTF-8 byte-length alignment) and ran the 5-task empirical LLM eval against TypeScript &amp; Rust.
+            </p>
+          </div>
+        </div>
+
+        <div class="phase" style="border-color: rgba(110, 231, 183, 0.35);">
+          <div class="phase-label" style="color: var(--accent);">PHASE 2 &bull; DONE ✓</div>
+          <div>
+            <h3>Agent Ergonomics, Fast Solver Loops &amp; Core Stdlib</h3>
+            <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.93rem;">
+              Shipped persistent Z3 <code>(push 1)/(pop 1)</code> sessions (<strong>17.9 ms</strong> for 21 proofs), SMT <code>(ite ...)</code> branch joins, offline-first Cargo builds (~0.35s), canonical <code>?</code> error propagation, <code>Map[K, V]</code>, <code>Clock</code>/<code>FsRead</code>/<code>FsWrite</code>/<code>Random</code> builtins, and nested <code>@boundary(json)</code> structs, lists, and options.
+            </p>
+          </div>
+        </div>
+
+        <div class="phase" style="border-color: rgba(192, 132, 252, 0.45);">
           <div class="phase-label">PHASE 3 &bull; NEXT</div>
           <div>
             <h3>Build a Significant End-to-End Test App</h3>
             <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.93rem;">
-              Stress-test Axiom on a real multi-feature program (e.g., a verified JSON-backed ledger/task engine, a stateful protocol server core, or a local-first CLI tool using <code>FsRead</code>/<code>FsWrite</code>, <code>Map</code>, <code>@boundary(json)</code>, and Z3 contracts) to discover real-world friction points.
+              Stress-test Axiom on a real multi-feature application (e.g., a verified JSON-backed ledger/task engine, a stateful protocol core, or a local-first CLI tool using <code>FsRead</code>/<code>FsWrite</code>, <code>Map</code>, nested <code>@boundary(json)</code>, and Z3 contracts) to surface real-world ergonomic or verification gaps.
             </p>
           </div>
         </div>
 
         <div class="phase">
-          <div class="phase-label">PHASE 4 &bull; v0.3</div>
+          <div class="phase-label" style="color: var(--accent-2);">PHASE 4 &bull; v0.3</div>
           <div>
             <h3>Modules, Library Target &amp; Hybrid Verification</h3>
             <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.93rem;">
-              Add multi-file modules, <code>axiomc build --target=lib|wasm-pkg</code> (so Axiom compiles into a Rust crate or typed Wasm+TS package), explicit loop <code>invariant(...)</code> clauses, and automatic property-based fuzzing for properties outside decidable SMT.
+              Add multi-file modules/imports, <code>axiomc build --target=lib|wasm-pkg</code> (so Next.js, Axum, and Tauri apps can import Axiom as a verified core library), explicit loop <code>invariant(...)</code> clauses, and automatic property-based fuzzing for properties outside decidable SMT.
             </p>
           </div>
         </div>
@@ -1126,19 +1191,19 @@ cargo build -p axiom-cli
     </section>
 
     <footer>
-      <span>Axiom Language Experiment &bull; Apache-2.0</span>
-      <span>Built from <code>crates/axiom-*</code> &amp; <code>runtime/axiom-rt</code></span>
+      <span>Axiom Language &bull; Apache-2.0 &bull; <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener">github.com/dawalama/axiom-lang</a></span>
+      <span>69 unit tests passing &bull; <code>crates/axiom-*</code> &amp; <code>runtime/axiom-rt</code></span>
     </footer>
   </main>
 
   <script>
     // 1. Pipeline Stage Inspector
     const stageDetails = [
-      '<strong>Strict Canonical AST (<code>axiom-parser</code>):</strong> One syntax per construct. No type inference on bindings, no ternary, no <code>++</code>, no implicit returns. Every AST node carries a stable <code>NodeId</code> and lossless JSON round-trip.',
-      '<strong>Types &amp; Exhaustiveness (<code>axiom-types</code>):</strong> Enforces explicit types, forbids variable shadowing and discarded non-Unit expressions (<code>AX-TYPE-009</code>), and guarantees 100% exhaustive <code>match</code> on enums, <code>Option</code>, <code>Result</code>, and <code>Bool</code>.',
-      '<strong>Capabilities &amp; Regions (<code>axiom-effects</code>):</strong> Verifies that pure functions never call impure builtins or functions without holding the matching <code>cap</code> parameter, and blocks returning local <code>borrow[r]</code> references (<code>AX-REGION-002</code>).',
-      '<strong>Z3 SMT Obligations (<code>axiom-smt</code>):</strong> Lowers contracts (<code>requires</code>/<code>ensures</code>), refinement types, division-by-zero, index bounds, and loop <code>decreases</code> termination into SMT-LIB2. Any failure or <code>unknown</code> blocks the build and returns a JSON counterexample.',
-      '<strong>Safe Rust Codegen (<code>axiom-codegen-rust</code>):</strong> Emits <code>#![forbid(unsafe_code)]</code> Rust using checked arithmetic helpers and generated <code>@boundary(json)</code> parsers, then builds a native binary or <code>wasm32</code> module via Cargo.'
+      '<strong>Strict Canonical AST (<code>axiom-parser</code>):</strong> One syntax per construct. Explicit types on bindings, canonical <code>?</code> propagation, no ternary, no <code>++</code>, no implicit returns. Every AST node carries a stable <code>NodeId</code> and lossless JSON round-trip.',
+      '<strong>Types &amp; Exhaustiveness (<code>axiom-types</code>):</strong> Enforces explicit types, <code>List[T]</code> / <code>Map[K, V]</code>, <code>&lt;Struct&gt;_parse_json</code>, no shadowing, no dropped non-<code>Unit</code> values (<code>AX-TYPE-009</code>), and 100% exhaustive <code>match</code>.',
+      '<strong>Capabilities &amp; Regions (<code>axiom-effects</code>):</strong> Enforces capability purity across <code>Logger</code>, <code>Clock</code>, <code>FsRead</code>, <code>FsWrite</code>, and <code>Random</code>, and blocks local <code>borrow[r]</code> escapes on both returns and outer-variable assignments (<code>AX-REGION-002</code>).',
+      '<strong>Z3 SMT Obligations (<code>axiom-smt</code>):</strong> Uses a persistent Z3 <code>(push 1)/(pop 1)</code> session (~18 ms) with <code>(ite ...)</code> branch joins to prove <code>requires</code>/<code>ensures</code>, refinements, division-by-zero, index bounds, and loop <code>decreases</code> termination.',
+      '<strong>Safe Rust Codegen (<code>axiom-codegen-rust</code>):</strong> Emits <code>#![forbid(unsafe_code)]</code> Rust with checked arithmetic, <code>BTreeMap</code>, and nested <code>@boundary(json)</code> parsers, then builds offline-first via Cargo to native or <code>wasm32</code> (~0.35s incremental).'
     ];
 
     const stages = document.querySelectorAll('.stage');
