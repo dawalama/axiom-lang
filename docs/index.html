@@ -636,7 +636,7 @@
     <div class="nav-inner">
       <div class="brand">
         <span class="brand-badge">Ax</span>
-        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.2</span></span>
+        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.3</span></span>
       </div>
       <nav>
         <a href="#what">What is it?</a>
@@ -867,13 +867,13 @@
         </div>
         <div class="card">
           <span class="card-icon">SEMANTIC AGENT API</span>
-          <h3>Query the program graph, not raw text</h3>
-          <p><code>axiomc query</code> (<code>summary</code>, <code>contract</code>, <code>callers</code>, <code>capabilities</code>) returns compact JSON so agents inspect contracts and effects without loading entire files into context.</p>
+          <h3>Read, patch, and auto-fix the AST</h3>
+          <p><code>axiomc query</code> (<code>summary</code>, <code>contract</code>, <code>callers</code>, <code>capabilities</code>), <code>axiomc patch --node &lt;id&gt;</code>, and mechanical <code>axiomc fix</code> let agents work on the program graph instead of brittle text diffs.</p>
         </div>
         <div class="card">
-          <span class="card-icon">VERIFICATION MANIFEST</span>
-          <h3>Explicit guarantees, zero hand-waving</h3>
-          <p><code>axiomc check --format=json</code> emits a <code>verification_manifest</code> listing exactly what is <code>proved_statically</code>, <code>checked_at_runtime</code>, and <code>not_checked</code> (with opt-in <code>--prove-overflow</code>).</p>
+          <span class="card-icon">EMBEDDABLE CORE</span>
+          <h3>Modules, Rust crates &amp; Wasm+TS</h3>
+          <p><code>import "mod.ax";</code> composes multi-file projects, and <code>axiomc build --target=rust-lib|wasm-pkg</code> emits safe Rust libraries and TypeScript <code>.d.ts</code> packages ready for web &amp; desktop shells.</p>
         </div>
       </div>
 
@@ -942,20 +942,21 @@ brew install z3
 # Build the compiler
 cargo build -p axiom-cli
 
-# Verify with JSON diagnostics & verification manifest
+# Verify with JSON diagnostics & explicit verification manifest
 ./target/debug/axiomc check examples/01_safe_math.ax --format=json
 
 # Opt into static integer-overflow proofs
 ./target/debug/axiomc check examples/01_safe_math.ax --prove-overflow
 
-# Enforce protected specs against agent gaming
+# Enforce protected specs across edits
 ./target/debug/axiomc check-compat old.ax new.ax --format=json
 
-# Query contracts, callers, or capabilities as compact JSON
+# Query or patch the checked AST directly
 ./target/debug/axiomc query contract examples/01_safe_math.ax safe_divide
+./target/debug/axiomc patch examples/01_safe_math.ax --node 12 --expr "x + 1"
 
-# Compile to safe Rust (offline-capable) and run natively
-./target/debug/axiomc run examples/02_realworld_articles.ax</code></pre>
+# Build an embeddable Rust crate or Wasm + TypeScript (.d.ts) package
+./target/debug/axiomc build examples/02_realworld_articles.ax --target=wasm-pkg --out-dir ./pkg</code></pre>
           </div>
 
           <h3 style="margin-top: 20px;">2. The 4-Step Agent Workflow</h3>
@@ -1028,7 +1029,8 @@ cargo build -p axiom-cli
             Ready Today <span class="pill ok">READY NOW</span>
           </h3>
           <ul style="margin: 10px 0 0; padding-left: 18px; color: var(--muted); font-size: 0.91rem;">
-            <li style="margin-bottom: 7px;"><strong style="color: var(--text);">Domain &amp; Business Logic Engines:</strong> Billing/ledger math, pricing rules, quota calculators, authz policies, and finite state machines.</li>
+            <li style="margin-bottom: 7px;"><strong style="color: var(--text);">Verified Core Libraries (Web &amp; Desktop):</strong> Multi-file <code>import</code>s and <code>--target=rust-lib|wasm-pkg</code> (with auto-generated <code>index.d.ts</code>) compile business logic into embeddable crates and packages.</li>
+            <li style="margin-bottom: 7px;"><strong style="color: var(--text);">Stateful Loops &amp; Domain Engines:</strong> Billing/ledger math, quotas, authz policies, and accumulating <code>while ... invariant(...) decreases(...)</code> loops.</li>
             <li style="margin-bottom: 7px;"><strong style="color: var(--text);">JSON Trust-Boundary Validators:</strong> Nested <code>@boundary(json)</code> structs, <code>List[T]</code>, <code>Option[T]</code>, and refined domain types validated at ingress.</li>
             <li style="margin-bottom: 7px;"><strong style="color: var(--text);">Pure Byte &amp; Text Parsers:</strong> Bounds-checked scanners, config parsers, and command tokenizers with proven loop termination (<code>decreases</code>).</li>
             <li style="margin-bottom: 7px;"><strong style="color: var(--text);">Local CLI Tools &amp; File Processors:</strong> Single-binary utilities using <code>FsRead</code>, <code>FsWrite</code>, <code>Clock</code>, <code>Random</code>, <code>Logger</code>, <code>Map[K, V]</code>, and <code>List[T]</code>.</li>
@@ -1041,9 +1043,8 @@ cargo build -p axiom-cli
             Almost Ready <span class="pill warn">NEXT UP</span>
           </h3>
           <ul style="margin: 10px 0 0; padding-left: 18px; color: var(--muted); font-size: 0.91rem;">
-            <li style="margin-bottom: 7px;"><strong style="color: var(--text);">Verified Core Libraries (Web &amp; Desktop):</strong> Needs multi-file modules and <code>--target=lib|wasm-pkg</code> so Next.js, Axum, and Tauri shells can import Axiom directly.</li>
-            <li style="margin-bottom: 7px;"><strong style="color: var(--text);">Multi-File Data &amp; ETL Pipelines:</strong> Needs modules/imports, user-defined generics, <code>break</code>/<code>continue</code>, and explicit loop <code>invariant(...)</code> clauses.</li>
-            <li><strong style="color: var(--text);">Hardened Crypto/Finance Kernels:</strong> Needs optional fixed-width SMT overflow proofs (instead of runtime-checked overflow aborts).</li>
+            <li style="margin-bottom: 7px;"><strong style="color: var(--text);">Multi-File Data &amp; ETL Pipelines:</strong> Needs user-defined generics, closures, and <code>break</code>/<code>continue</code>.</li>
+            <li><strong style="color: var(--text);">Cross-Language Comparative Benchmarks:</strong> Needs controlled multi-model trials against Dafny, Verus, Rust+serde, and TypeScript+Zod.</li>
           </ul>
         </div>
 
@@ -1067,16 +1068,16 @@ cargo build -p axiom-cli
       <span class="eyebrow" style="color: var(--warn); background: rgba(251,191,36,0.1); border-color: rgba(251,191,36,0.3);">Current State &amp; Remaining Gaps</span>
       <h2>Where Axiom's Limitations Are Today</h2>
       <p class="lead">
-        Axiom is a working v0.2 compiler with <strong>72 passing unit tests</strong>, ~20 ms persistent Z3 checks, explicit verification manifests, Z3 contract-compatibility checks, semantic queries, offline Cargo builds (~0.35s incremental), <code>Map[K, V]</code>, nested <code>@boundary(json)</code>, and 5 wired capabilities. Here is what is missing before broad production use:
+        Axiom v0.3 passes <strong>76 unit tests</strong> (including a TCB mutation suite), ~20 ms persistent Z3 checks, explicit verification manifests, vacuity &amp; triviality spec checks (<code>AX-SPEC-001</code>/<code>002</code>), Z3 <code>check-compat</code>, loop <code>invariant(...)</code>, multi-file <code>import</code>s, <code>rust-lib</code>/<code>wasm-pkg</code> library targets, and semantic <code>query</code>/<code>patch</code>/<code>fix</code> commands. Here is what is missing before broad production use:
       </p>
 
       <div class="lim-grid">
         <div class="lim-card">
           <h3>Language &amp; Stdlib <span class="pill warn">Missing</span></h3>
           <ul>
-            <li><strong>Single-file only:</strong> No modules, imports, visibility, or package manager.</li>
             <li><strong>No user generics, traits, or closures:</strong> Only built-in <code>List[T]</code>, <code>Map[K, V]</code>, <code>Option[T]</code>, <code>Result[T, E]</code>.</li>
             <li><strong>Control flow &amp; strings:</strong> No <code>break</code>/<code>continue</code>, regex, or full UTF-8 slicing yet.</li>
+            <li><strong>No package manager:</strong> Multi-file local <code>import</code>s work; external package registries do not exist yet.</li>
           </ul>
         </div>
 
@@ -1084,17 +1085,15 @@ cargo build -p axiom-cli
           <h3>Runtime &amp; Ecosystem <span class="pill warn">Stubbed</span></h3>
           <ul>
             <li><strong>Network &amp; DB capabilities:</strong> <code>NetHttp</code>, <code>NetListen</code>, <code>DbRead</code>, and <code>DbWrite</code> still need runtime builtins.</li>
-            <li><strong>No async I/O, HTTP server, DB drivers, or GUI/DOM bindings</strong> for full web or desktop apps.</li>
-            <li><strong>Library-mode FFI:</strong> <code>axiomc build</code> currently emits a binary crate rather than a reusable Rust library or Wasm+TS package.</li>
+            <li><strong>No async I/O, HTTP server, DB drivers, or GUI/DOM bindings</strong> for standalone full-stack web or desktop apps.</li>
           </ul>
         </div>
 
         <div class="lim-card">
-          <h3>Verification &amp; Codegen <span class="pill warn">v0.2</span></h3>
+          <h3>Verification &amp; Codegen <span class="pill warn">v0.3</span></h3>
           <ul>
             <li><strong>Overflow proofs are opt-in:</strong> By default, arithmetic is checked at runtime; pass <code>--prove-overflow</code> to prove fixed-width bounds statically in Z3.</li>
-            <li><strong>Regions erased in codegen:</strong> Static escape checks are enforced on returns and assignments, but generated Rust still uses heap <code>.clone()</code> instead of bumpalo slices.</li>
-            <li><strong>Loop invariants:</strong> Loops support <code>decreases</code> termination and arbitrary-iteration havoc, but not explicit <code>invariant(...)</code> clauses yet.</li>
+            <li><strong>Regions erased in codegen:</strong> Static escape checks are enforced on returns and assignments, while generated Rust uses heap <code>.clone()</code> instead of bumpalo slices.</li>
           </ul>
         </div>
       </div>
@@ -1105,7 +1104,7 @@ cargo build -p axiom-cli
       <span class="eyebrow">Progress, Test Suite &amp; Roadmap</span>
       <h2>Where We Are &amp; What's Next</h2>
       <p class="lead">
-        <strong>Phase 1</strong> and <strong>Phase 2</strong> are complete and verified by <strong>72 passing unit tests</strong> across the workspace plus 3 end-to-end runnable examples (21 Z3 proofs).
+        <strong>Axiom v0.3</strong> passes <strong>76 unit tests</strong> across 6 crates + runtime, plus an 8-step multi-file Software Evolution Benchmark (29 Z3 proofs + 56 contract-compatibility proofs across all 8 steps).
       </p>
 
       <div class="table-wrap" style="margin-bottom: 22px;">
@@ -1120,8 +1119,8 @@ cargo build -p axiom-cli
           <tbody>
             <tr>
               <td><code>axiom-smt</code></td>
-              <td><span class="pill ok">24 passed</span></td>
-              <td>Refinements (let, assign, call-site), <code>requires</code>/<code>ensures</code>, vacuity checks (<code>AX-SPEC-001</code>), <code>check-compat</code> anti-gaming, <code>--prove-overflow</code>, <code>(ite ...)</code> branch joins, index bounds, division-by-zero, loop havoc &amp; <code>decreases</code> termination</td>
+              <td><span class="pill ok">28 passed</span></td>
+              <td>Refinements (let, assign, call-site), <code>requires</code>/<code>ensures</code>, vacuity &amp; triviality checks (<code>AX-SPEC-001</code>/<code>002</code>), <code>check-compat</code>, <code>--prove-overflow</code>, loop <code>invariant</code> &amp; <code>decreases</code>, <code>(ite)</code> joins, TCB mutation suite</td>
             </tr>
             <tr>
               <td><code>axiom-effects</code></td>
@@ -1173,22 +1172,22 @@ cargo build -p axiom-cli
           </div>
         </div>
 
-        <div class="phase" style="border-color: rgba(192, 132, 252, 0.45);">
-          <div class="phase-label">PHASE 3 &bull; NEXT</div>
+        <div class="phase" style="border-color: rgba(110, 231, 183, 0.35);">
+          <div class="phase-label" style="color: var(--accent);">PHASE 3 &bull; COMPLETE</div>
           <div>
-            <h3>8-Step Software Evolution Benchmark &amp; Reference App</h3>
+            <h3>Modules, Library Targets, Loop Invariants &amp; 8-Step Evolution</h3>
             <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.93rem;">
-              Build a real evolving billing/ledger system across 8 sequential requirement changes (transfers &rarr; fees &rarr; refunds &rarr; multi-currency &rarr; daily limits &rarr; freezes &rarr; idempotency &rarr; policy changes), comparing Axiom (+ <code>check-compat</code>) against TypeScript+Zod, idiomatic Rust+serde, and Dafny on requirement preservation and repair cost.
+              Multi-file <code>import</code>s, <code>--target=rust-lib|wasm-pkg</code> (with TypeScript <code>.d.ts</code>), <code>while ... invariant(...)</code> proofs, <code>AX-SPEC-002</code> trivial-spec warnings, TCB mutation suite, semantic <code>patch</code>/<code>fix</code> commands, and the 8-step evolving ledger benchmark (<code>benchmarks/evolution-eval/</code>).
             </p>
           </div>
         </div>
 
-        <div class="phase">
-          <div class="phase-label" style="color: var(--accent-2);">PHASE 4 &bull; v0.3</div>
+        <div class="phase" style="border-color: rgba(192, 132, 252, 0.45);">
+          <div class="phase-label">PHASE 4 &bull; NEXT (v0.4)</div>
           <div>
-            <h3>Modules, Library Target &amp; Hybrid Verification</h3>
+            <h3>Cross-Language Evolution Study, Generics &amp; Hybrid Fuzzing</h3>
             <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.93rem;">
-              Add multi-file modules/imports, <code>axiomc build --target=lib|wasm-pkg</code> (so Next.js, Axum, and Tauri apps can import Axiom as a verified core library), explicit loop <code>invariant(...)</code> clauses, and automatic property-based fuzzing for properties outside decidable SMT.
+              Run controlled multi-model evolution benchmarks against Dafny, Verus, idiomatic Rust+serde, and TypeScript+Zod; add user-defined generics and closures; pair Z3 with automatic property-based fuzzing for non-decidable code.
             </p>
           </div>
         </div>
@@ -1204,7 +1203,7 @@ cargo build -p axiom-cli
 
     <footer>
       <span>Axiom Language &bull; Apache-2.0 &bull; <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener">github.com/dawalama/axiom-lang</a></span>
-      <span>72 unit tests passing &bull; <code>crates/axiom-*</code> &amp; <code>runtime/axiom-rt</code></span>
+      <span>76 unit tests passing &bull; <code>crates/axiom-*</code> &amp; <code>runtime/axiom-rt</code></span>
     </footer>
   </main>
 

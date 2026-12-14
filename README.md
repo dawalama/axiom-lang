@@ -12,10 +12,11 @@ When code generation becomes cheap, correctness during evolution becomes the bot
 
 - **Zero silent failures** — no `null`, no unchecked exceptions, no implicit coercions, no variable shadowing, no discarded non-`Unit` expressions. Every `Option` / `Result` / `enum` match is exhaustive; `?` provides one canonical error-propagation operator.
 - **Capability-based purity** — a function without `cap` parameters is provably pure and cannot log, read the clock, touch the filesystem, generate randomness, or access the network/database.
-- **SMT-verified contracts & refinements** — `where` refinement types, `requires`/`ensures` contracts, division-by-zero, index bounds, and `while ... decreases(...)` termination are discharged by a persistent Z3 session (`(push 1)`/`(pop 1)`) with `(ite ...)` branch joins.
+- **SMT-verified contracts, refinements & loop invariants** — `where` refinement types, `requires`/`ensures` contracts, division-by-zero, index bounds, `while ... invariant(...) decreases(...)` loops, and opt-in `--prove-overflow` are discharged by a persistent Z3 session (`(push 1)`/`(pop 1)`) with `(ite ...)` branch joins.
 - **`@boundary(json)` trust edges** — annotate a struct with `@boundary(json)` and Axiom generates `<Struct>_parse_json(raw: Bytes) -> Result[Struct, Str]` that recursively validates JSON shape, nested structs, `List[T]`, `Option[T]`, integer ranges, and every refinement predicate at ingress.
-- **Protected specifications & anti-gaming** — `AX-SPEC-001` rejects contradictory/vacuous preconditions, and `axiomc check-compat <old.ax> <new.ax>` uses Z3 to prove that an edit did not tighten `requires`, weaken `ensures`, or escalate `cap` permissions.
-- **Semantic agent query API** — `axiomc query <summary|contract|callers|capabilities>` exposes compact JSON over the checked program graph so agents inspect contracts and effects without loading entire files into context.
+- **Protected specifications & anti-gaming** — `AX-SPEC-001` rejects contradictory/vacuous preconditions, `AX-SPEC-002` warns on trivial/tautological postconditions, and `axiomc check-compat <old.ax> <new.ax>` uses Z3 to prove that an edit did not tighten `requires`, weaken `ensures`, or escalate `cap` permissions.
+- **Semantic agent API (read, patch, fix)** — `axiomc query <summary|contract|callers|capabilities>`, `axiomc patch --node <id> --expr <expr>`, and deterministic `axiomc fix` let agents operate on the checked program graph instead of brittle text diffs.
+- **Multi-file modules & embeddable library targets** — `import "relative/file.ax";` composes multi-file projects, and `axiomc build --target=rust-lib|wasm-pkg` emits safe Rust crates and TypeScript `.d.ts` packages for embedding into web & desktop shells.
 - **Explicit verification manifest** — `axiomc check --format=json` emits a `verification_manifest` distinguishing `proved_statically`, `checked_at_runtime`, and `not_checked` (with opt-in `--prove-overflow` for static fixed-width overflow proofs).
 - **Machine-readable repair loops** — `axiomc check --format=json` emits stable `AX-*` codes, exact AST node IDs, expected predicates, concrete Z3 counterexamples, and `suggested_fix_kind` hints.
 - **One canonical form** — explicit types on bindings, parenthesized conditions, explicit `return`s, no ternary, no `++`, no methods — minimizing LLM generation entropy.
@@ -43,7 +44,7 @@ An initial 5-task smoke test (ledger transfer with conservation of funds, JSON a
 brew install z3            # macOS
 # sudo apt-get install z3  # Debian/Ubuntu
 
-# Run the test suite (72 tests across 7 crates + runtime)
+# Run the test suite (76 tests across 7 crates + runtime, including TCB mutation tests)
 cargo test
 
 # Build the compiler
@@ -65,8 +66,10 @@ cargo build -p axiom-cli
 axiomc check <file.ax|file.ax.json> [--format=json] [--no-proofs] [--strict-termination] [--prove-overflow] [--timeout-ms N]
 axiomc check-compat <old.ax> <new.ax> [--format=json] [--timeout-ms N]
 axiomc query <summary|contract|callers|capabilities> <file.ax> [fn_name]
+axiomc patch <file.ax> --node <node_id> --expr <expr> [--in-place] [--format=json]
+axiomc fix <file.ax> [--in-place] [--format=json]
 axiomc ast   <file.ax|file.ax.json>
-axiomc build <file> [--target=native|wasm] [--out-dir DIR] [--skip-proofs] [--prove-overflow]
+axiomc build <file> [--target=native|wasm|rust-lib|wasm-pkg] [--out-dir DIR] [--skip-proofs] [--prove-overflow]
 axiomc run   <file>
 ```
 
@@ -160,9 +163,9 @@ docs/                 interactive HTML explainer (docs/index.html)
 
 ## Current Limitations
 
-- Single-file programs only (no modules/imports or user-defined generics yet).
-- Integer arithmetic is modelled as mathematical integers in Z3; generated Rust uses checked helpers that abort on overflow rather than proving overflow-freedom in SMT.
-- Region types are enforced statically (scope + return/assignment escape) but erased to heap `.clone()` in generated Rust.
+- No user-defined generics, traits, closures, or `break`/`continue` yet.
+- Static integer overflow proofs are opt-in via `--prove-overflow`; by default, overflow is checked at runtime.
+- Region types are enforced statically (scope + return/assignment escape) and erased to heap `.clone()` in generated Rust.
 - `NetHttp`, `NetListen`, `DbRead`, and `DbWrite` capability tokens do not yet have runtime builtins.
 - `--target=wasm` requires the `wasm32-unknown-unknown` Rust target (`rustup target add wasm32-unknown-unknown`).
 

@@ -902,10 +902,23 @@ impl<'a> BodyChecker<'a> {
             }
             StmtKind::While {
                 cond,
+                invariants,
                 decreases,
                 body,
             } => {
                 self.expect_condition(cond);
+                for inv in invariants {
+                    let ty = self.check_expr(inv, Some(&Type::Bool));
+                    let resolved = self.env.resolve_named(&ty);
+                    if !matches!(resolved, Type::Bool | Type::Error) {
+                        self.error(
+                            "AX-TYPE-003",
+                            format!("`invariant` clause must be Bool, found `{ty}`"),
+                            inv.id,
+                            inv.span,
+                        );
+                    }
+                }
                 if let Some(metric) = decreases {
                     let ty = self.check_expr(metric, None);
                     let resolved = self.env.resolve_named(&ty);

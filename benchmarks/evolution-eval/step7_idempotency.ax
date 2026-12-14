@@ -1,0 +1,9 @@
+import "step6_account_freeze.ax";
+
+// Step 7: Add idempotency key tracking backed by Map[Str, U64].
+fn record_idempotent(seen: Map[Str, U64], key: Str, amount: U64) -> Result[Map[Str, U64], Str] {
+    if (map_contains(seen, key)) {
+        return Err("duplicate idempotency key");
+    }
+    return Ok(map_insert(seen, key, amount));
+}

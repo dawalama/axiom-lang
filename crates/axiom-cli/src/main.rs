@@ -36,8 +36,10 @@ Usage:
   axiomc check <file.ax|file.ax.json> [--format=json] [--no-proofs] [--strict-termination] [--prove-overflow] [--timeout-ms N]
   axiomc check-compat <old.ax> <new.ax> [--format=json] [--timeout-ms N]
   axiomc query <summary|contract|callers|capabilities> <file.ax> [fn_name]
+  axiomc patch <file.ax> --node <node_id> --expr <expr> [--in-place] [--format=json]
+  axiomc fix <file.ax> [--in-place] [--format=json]
   axiomc ast <file.ax|file.ax.json>
-  axiomc build <file> [--target=native|wasm] [--out-dir DIR] [--skip-proofs] [--prove-overflow]
+  axiomc build <file> [--target=native|wasm|rust-lib|wasm-pkg] [--out-dir DIR] [--skip-proofs] [--prove-overflow]
   axiomc run <file>
   axiomc --version
 
@@ -60,6 +62,8 @@ fn main() {
         "check" => cmd_check(rest),
         "check-compat" => cmd_check_compat(rest),
         "query" => cmd_query(rest),
+        "patch" => cmd_patch(rest),
+        "fix" => cmd_fix(rest),
         "ast" => cmd_ast(rest),
         "build" => cmd_build(rest, false),
         "run" => cmd_build(rest, true),
@@ -132,9 +136,9 @@ fn parse_flags(args: &[String], run: bool) -> Result<Flags, String> {
             }
             "--target" => {
                 let value = take_value(&mut index)?;
-                if value != "native" && value != "wasm" {
+                if !matches!(value.as_str(), "native" | "wasm" | "rust-lib" | "wasm-pkg") {
                     return Err(format!(
-                        "unknown target `{value}` (expected native or wasm)"
+                        "unknown target `{value}` (expected native, wasm, rust-lib, or wasm-pkg)"
                     ));
                 }
                 flags.target = value;
@@ -166,6 +170,20 @@ fn parse_flags(args: &[String], run: bool) -> Result<Flags, String> {
 // ---------------------------------------------------------------------------
 
 fn load_program(path: &Path) -> Result<Program, Vec<Diagnostic>> {
+    let mut visited = std::collections::HashSet::new();
+    let mut next_offset: axiom_ast::NodeId = 1;
+    load_program_rec(path, &mut visited, &mut next_offset)
+}
+
+fn load_program_rec(
+    path: &Path,
+    visited: &mut std::collections::HashSet<PathBuf>,
+    next_offset: &mut axiom_ast::NodeId,
+) -> Result<Program, Vec<Diagnostic>> {
+    let canonical = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    if !visited.insert(canonical) {
+        return Ok(Program::default());
+    }
     let text = fs::read_to_string(path).map_err(|error| {
         vec![Diagnostic::error(
             "AX-IO-001",
@@ -174,7 +192,7 @@ fn load_program(path: &Path) -> Result<Program, Vec<Diagnostic>> {
         )]
     })?;
     let file = path.display().to_string();
-    if path.extension().and_then(|e| e.to_str()) == Some("json") {
+    let mut program = if path.extension().and_then(|e| e.to_str()) == Some("json") {
         serde_json::from_str::<Program>(&text).map_err(|error| {
             vec![Diagnostic::error(
                 "AX-AST-001",
@@ -182,19 +200,33 @@ fn load_program(path: &Path) -> Result<Program, Vec<Diagnostic>> {
                 format!("invalid canonical AST JSON: {error}"),
             )
             .with_file(file)]
-        })
+        })?
     } else {
-        let parsed = axiom_parser::parse_with_file(&text, Some(&file));
+        let offset = *next_offset;
+        *next_offset += 1_000_000;
+        let parsed = axiom_parser::parse_with_offset(&text, Some(&file), offset);
         let failed = parsed
             .diagnostics
             .iter()
             .any(|d| matches!(d.severity, Severity::Error));
         if failed {
-            Err(parsed.diagnostics)
-        } else {
-            Ok(parsed.program)
+            return Err(parsed.diagnostics);
         }
+        parsed.program
+    };
+
+    if !program.imports.is_empty() {
+        let base_dir = path.parent().unwrap_or(Path::new("."));
+        let mut merged_items = Vec::new();
+        for imp in &program.imports {
+            let imp_path = base_dir.join(&imp.path);
+            let sub = load_program_rec(&imp_path, visited, next_offset)?;
+            merged_items.extend(sub.items);
+        }
+        merged_items.extend(program.items);
+        program.items = merged_items;
     }
+    Ok(program)
 }
 
 struct CheckOutcome {
@@ -452,8 +484,8 @@ fn cmd_build(args: &[String], run: bool) -> i32 {
             return 2;
         }
     };
-    if flags.run && flags.target == "wasm" {
-        eprintln!("axiomc run: cannot execute a wasm target; use `build --target=wasm`");
+    if flags.run && flags.target != "native" {
+        eprintln!("axiomc run: cannot execute target `{}`; use `build --target={}`", flags.target, flags.target);
         return 2;
     }
     let path = flags.file.clone().unwrap();
@@ -482,12 +514,11 @@ fn cmd_build(args: &[String], run: bool) -> i32 {
     let (Some(checked), Some(expr_types)) = (outcome.checked, outcome.expr_types) else {
         return 1;
     };
-    if !program.functions().any(|f| f.name == "main") {
-        eprintln!("axiomc build: program has no `main` function");
+    let is_lib_target = matches!(flags.target.as_str(), "rust-lib" | "wasm-pkg");
+    if !is_lib_target && !program.functions().any(|f| f.name == "main") {
+        eprintln!("axiomc build: program has no `main` function (use --target=rust-lib or --target=wasm-pkg for libraries)");
         return 1;
     }
-
-    let generated = axiom_codegen_rust::generate(&program, &checked, &expr_types);
 
     let source_dir = path.parent().unwrap_or(Path::new("."));
     let stem = path
@@ -514,6 +545,57 @@ fn cmd_build(args: &[String], run: bool) -> i32 {
     } else {
         crate_name
     };
+
+    if is_lib_target {
+        let generated = axiom_codegen_rust::generate_lib(&program, &checked, &expr_types);
+        let lib_dir = flags.out_dir.clone().unwrap_or_else(|| {
+            source_dir
+                .join(".axiom-build")
+                .join(format!("{crate_name}-{}", flags.target))
+        });
+        if let Err(error) = write_lib_project(
+            &lib_dir,
+            &crate_name,
+            &generated.lib_rs,
+            if flags.target == "wasm-pkg" {
+                Some(&generated.index_dts)
+            } else {
+                None
+            },
+        ) {
+            eprintln!("axiomc build: {error}");
+            return 1;
+        }
+        let check_lib = |offline: bool| -> Result<std::process::ExitStatus, std::io::Error> {
+            let mut command = Command::new("cargo");
+            command.arg("check").current_dir(&lib_dir);
+            if offline {
+                command.arg("--offline");
+            }
+            command.status()
+        };
+        let status = match check_lib(true) {
+            Ok(s) if s.success() => Ok(s),
+            Ok(_) => check_lib(false),
+            Err(e) => Err(e),
+        };
+        match status {
+            Ok(s) if s.success() => {
+                println!("built {} ({})", lib_dir.display(), flags.target);
+                return 0;
+            }
+            Ok(s) => {
+                eprintln!("axiomc build: `cargo check` failed for library crate with {s}");
+                return 1;
+            }
+            Err(e) => {
+                eprintln!("axiomc build: cannot run cargo: {e}");
+                return 1;
+            }
+        }
+    }
+
+    let generated = axiom_codegen_rust::generate(&program, &checked, &expr_types);
     let build_dir = source_dir.join(".axiom-build").join(&crate_name);
     if let Err(error) = write_project(&build_dir, &crate_name, &generated.main_rs) {
         eprintln!("axiomc build: {error}");
@@ -634,6 +716,67 @@ axiom-rt = {{ path = "axiom-rt" }}
             .map_err(|e| format!("cannot write Cargo.lock: {e}"))?;
     }
     fs::write(src.join("main.rs"), main_rs).map_err(|e| format!("cannot write main.rs: {e}"))?;
+    Ok(())
+}
+
+fn write_lib_project(
+    dir: &Path,
+    crate_name: &str,
+    lib_rs: &str,
+    index_dts: Option<&str>,
+) -> Result<(), String> {
+    let src = dir.join("src");
+    let runtime_src = dir.join("axiom-rt").join("src");
+    fs::create_dir_all(&src).map_err(|e| format!("cannot create lib dir: {e}"))?;
+    fs::create_dir_all(&runtime_src).map_err(|e| format!("cannot create runtime dir: {e}"))?;
+    fs::write(runtime_src.join("lib.rs"), RUNTIME_LIB)
+        .map_err(|e| format!("cannot write runtime: {e}"))?;
+    fs::write(dir.join("axiom-rt").join("Cargo.toml"), RUNTIME_CARGO)
+        .map_err(|e| format!("cannot write runtime manifest: {e}"))?;
+    let crate_type = if index_dts.is_some() {
+        "crate-type = [\"cdylib\", \"rlib\"]\n"
+    } else {
+        ""
+    };
+    let cargo_toml = format!(
+        r#"[package]
+name = "{crate_name}"
+version = "0.3.0"
+edition = "2021"
+
+[workspace]
+
+[lib]
+name = "{crate_name}"
+path = "src/lib.rs"
+{crate_type}
+[dependencies]
+axiom-rt = {{ path = "axiom-rt" }}
+"#
+    );
+    fs::write(dir.join("Cargo.toml"), cargo_toml)
+        .map_err(|e| format!("cannot write Cargo.toml: {e}"))?;
+    let lock_path = dir.join("Cargo.lock");
+    if !lock_path.exists() {
+        fs::write(&lock_path, WORKSPACE_LOCK)
+            .map_err(|e| format!("cannot write Cargo.lock: {e}"))?;
+    }
+    fs::write(src.join("lib.rs"), lib_rs).map_err(|e| format!("cannot write lib.rs: {e}"))?;
+    if let Some(dts) = index_dts {
+        fs::write(dir.join("index.d.ts"), dts)
+            .map_err(|e| format!("cannot write index.d.ts: {e}"))?;
+        let pkg_json = format!(
+            r#"{{
+  "name": "{crate_name}",
+  "version": "0.3.0",
+  "types": "index.d.ts",
+  "sideEffects": false
+}}
+"#
+        );
+        fs::write(dir.join("package.json"), pkg_json)
+            .map_err(|e| format!("cannot write package.json: {e}"))?;
+    }
     Ok(())
 }
 
@@ -909,10 +1052,12 @@ fn stmt_calls(stmt: &axiom_ast::Stmt, target: &str) -> bool {
         }
         axiom_ast::StmtKind::While {
             cond,
+            invariants,
             decreases,
             body,
         } => {
             expr_calls(cond, target)
+                || invariants.iter().any(|e| expr_calls(e, target))
                 || decreases
                     .as_ref()
                     .map(|e| expr_calls(e, target))
@@ -955,4 +1100,259 @@ fn expr_calls(expr: &axiom_ast::Expr, target: &str) -> bool {
         axiom_ast::ExprKind::Paren { inner } => expr_calls(inner, target),
         _ => false,
     }
+}
+
+// ---------------------------------------------------------------------------
+// Write-side semantic agent API: `axiomc patch` and `axiomc fix`
+// ---------------------------------------------------------------------------
+
+fn find_expr_span_in_program(program: &Program, target: axiom_ast::NodeId) -> Option<axiom_ast::Span> {
+    for item in &program.items {
+        match item {
+            axiom_ast::Item::Fn(f) => {
+                for req in &f.requires {
+                    if let Some(s) = find_expr_span(req, target) {
+                        return Some(s);
+                    }
+                }
+                for ens in &f.ensures {
+                    if let Some(s) = find_expr_span(ens, target) {
+                        return Some(s);
+                    }
+                }
+                if let Some(s) = find_expr_span_in_block(&f.body, target) {
+                    return Some(s);
+                }
+            }
+            axiom_ast::Item::TypeAlias(t) => {
+                if let Some(pred) = &t.predicate {
+                    if let Some(s) = find_expr_span(pred, target) {
+                        return Some(s);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn find_expr_span_in_block(block: &axiom_ast::Block, target: axiom_ast::NodeId) -> Option<axiom_ast::Span> {
+    for stmt in &block.stmts {
+        let found = match &stmt.kind {
+            axiom_ast::StmtKind::Let { init, .. } => find_expr_span(init, target),
+            axiom_ast::StmtKind::Assign { value, .. } => find_expr_span(value, target),
+            axiom_ast::StmtKind::ExprStmt { expr } => find_expr_span(expr, target),
+            axiom_ast::StmtKind::If { cond, then_block, else_block } => {
+                find_expr_span(cond, target)
+                    .or_else(|| find_expr_span_in_block(then_block, target))
+                    .or_else(|| else_block.as_ref().and_then(|b| find_expr_span_in_block(b, target)))
+            }
+            axiom_ast::StmtKind::While { cond, invariants, decreases, body } => {
+                find_expr_span(cond, target)
+                    .or_else(|| invariants.iter().find_map(|e| find_expr_span(e, target)))
+                    .or_else(|| decreases.as_ref().and_then(|e| find_expr_span(e, target)))
+                    .or_else(|| find_expr_span_in_block(body, target))
+            }
+            axiom_ast::StmtKind::For { iter, body, .. } => {
+                find_expr_span(iter, target).or_else(|| find_expr_span_in_block(body, target))
+            }
+            axiom_ast::StmtKind::Match { subject, arms } => {
+                find_expr_span(subject, target)
+                    .or_else(|| arms.iter().find_map(|a| find_expr_span_in_block(&a.body, target)))
+            }
+            axiom_ast::StmtKind::Region { body, .. } => find_expr_span_in_block(body, target),
+            axiom_ast::StmtKind::Return { value } => find_expr_span(value, target),
+        };
+        if found.is_some() {
+            return found;
+        }
+    }
+    None
+}
+
+fn find_expr_span(expr: &axiom_ast::Expr, target: axiom_ast::NodeId) -> Option<axiom_ast::Span> {
+    if expr.id == target {
+        return Some(expr.span);
+    }
+    match &expr.kind {
+        axiom_ast::ExprKind::Field { base, .. } => find_expr_span(base, target),
+        axiom_ast::ExprKind::Call { callee, args } => find_expr_span(callee, target)
+            .or_else(|| args.iter().find_map(|a| find_expr_span(a, target))),
+        axiom_ast::ExprKind::StructLit { fields, .. } => {
+            fields.iter().find_map(|f| find_expr_span(&f.value, target))
+        }
+        axiom_ast::ExprKind::EnumCtor { payload, .. } => {
+            payload.as_ref().and_then(|p| find_expr_span(p, target))
+        }
+        axiom_ast::ExprKind::Binary { left, right, .. } => {
+            find_expr_span(left, target).or_else(|| find_expr_span(right, target))
+        }
+        axiom_ast::ExprKind::Unary { expr, .. } | axiom_ast::ExprKind::Try { expr } => {
+            find_expr_span(expr, target)
+        }
+        axiom_ast::ExprKind::Index { base, index } => {
+            find_expr_span(base, target).or_else(|| find_expr_span(index, target))
+        }
+        axiom_ast::ExprKind::Paren { inner } => find_expr_span(inner, target),
+        _ => None,
+    }
+}
+
+fn cmd_patch(args: &[String]) -> i32 {
+    let mut file: Option<PathBuf> = None;
+    let mut node_id: Option<axiom_ast::NodeId> = None;
+    let mut new_expr: Option<String> = None;
+    let mut in_place = false;
+    let mut format_json = false;
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        match arg.as_str() {
+            "--node" => {
+                i += 1;
+                node_id = args.get(i).and_then(|v| v.parse().ok());
+            }
+            "--expr" => {
+                i += 1;
+                new_expr = args.get(i).cloned();
+            }
+            "--in-place" => in_place = true,
+            "--format=json" => format_json = true,
+            other if other.starts_with("--node=") => {
+                node_id = other.trim_start_matches("--node=").parse().ok();
+            }
+            other if other.starts_with("--expr=") => {
+                new_expr = Some(other.trim_start_matches("--expr=").to_string());
+            }
+            other if other.starts_with('-') => {
+                eprintln!("axiomc patch: unknown flag `{other}`");
+                return 2;
+            }
+            _ => file = Some(PathBuf::from(arg)),
+        }
+        i += 1;
+    }
+    let (Some(path), Some(target_id), Some(replacement)) = (file, node_id, new_expr) else {
+        eprintln!("axiomc patch: usage: axiomc patch <file.ax> --node <id> --expr <expr> [--in-place] [--format=json]");
+        return 2;
+    };
+    let source = match fs::read_to_string(&path) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("axiomc patch: cannot read `{}`: {e}", path.display());
+            return 1;
+        }
+    };
+    let parsed = axiom_parser::parse_with_file(&source, Some(&path.display().to_string()));
+    let Some(span) = find_expr_span_in_program(&parsed.program, target_id) else {
+        eprintln!("axiomc patch: expression node_id `{target_id}` not found in `{}`", path.display());
+        return 1;
+    };
+    let start = span.start as usize;
+    let end = span.end as usize;
+    if start > end || end > source.len() {
+        eprintln!("axiomc patch: invalid span [{start}..{end}] for node `{target_id}`");
+        return 1;
+    }
+    let mut patched = String::with_capacity(source.len() + replacement.len());
+    patched.push_str(&source[..start]);
+    patched.push_str(&replacement);
+    patched.push_str(&source[end..]);
+
+    let reparsed = axiom_parser::parse_with_file(&patched, Some(&path.display().to_string()));
+    if reparsed.diagnostics.iter().any(|d| matches!(d.severity, Severity::Error)) {
+        for d in reparsed.diagnostics {
+            eprintln!("{d}");
+        }
+        return 1;
+    }
+    let outcome = check_program(&reparsed.program, &path.display().to_string(), false, 5_000, false, false);
+    if in_place && !outcome.has_errors() {
+        if let Err(e) = fs::write(&path, &patched) {
+            eprintln!("axiomc patch: cannot write `{}`: {e}", path.display());
+            return 1;
+        }
+    }
+    report(&outcome, &path.display().to_string(), format_json);
+    if !in_place && !format_json && !outcome.has_errors() {
+        println!("{patched}");
+    }
+    if outcome.has_errors() { 1 } else { 0 }
+}
+
+fn cmd_fix(args: &[String]) -> i32 {
+    let mut file: Option<PathBuf> = None;
+    let mut in_place = false;
+    let mut format_json = false;
+    for arg in args {
+        match arg.as_str() {
+            "--in-place" => in_place = true,
+            "--format=json" => format_json = true,
+            other if other.starts_with('-') => {
+                eprintln!("axiomc fix: unknown flag `{other}`");
+                return 2;
+            }
+            _ => file = Some(PathBuf::from(arg)),
+        }
+    }
+    let Some(path) = file else {
+        eprintln!("axiomc fix: usage: axiomc fix <file.ax> [--in-place] [--format=json]");
+        return 2;
+    };
+    let source = match fs::read_to_string(&path) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("axiomc fix: cannot read `{}`: {e}", path.display());
+            return 1;
+        }
+    };
+
+    let mut fixed = source.clone();
+    let mut fixes_applied: Vec<String> = Vec::new();
+
+    // Mechanical fix 1: rewrite `ident++;` -> `ident = ident + 1;`
+    let mut out_lines = Vec::new();
+    for line in fixed.lines() {
+        let trimmed = line.trim();
+        if let Some(prefix) = trimmed.strip_suffix("++;") {
+            let ident = prefix.trim();
+            if !ident.is_empty() && ident.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                let indent = &line[..line.len() - line.trim_start().len()];
+                out_lines.push(format!("{indent}{ident} = {ident} + 1;"));
+                fixes_applied.push(format!("rewrote `{ident}++;` to `{ident} = {ident} + 1;`"));
+                continue;
+            }
+        }
+        out_lines.push(line.to_string());
+    }
+    fixed = out_lines.join("\n");
+    if source.ends_with('\n') {
+        fixed.push('\n');
+    }
+
+    if in_place && !fixes_applied.is_empty() {
+        if let Err(e) = fs::write(&path, &fixed) {
+            eprintln!("axiomc fix: cannot write `{}`: {e}", path.display());
+            return 1;
+        }
+    }
+    if format_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "file": path.display().to_string(),
+                "fixes_applied": fixes_applied,
+                "in_place": in_place,
+            }))
+            .unwrap_or_default()
+        );
+    } else if fixes_applied.is_empty() {
+        println!("{}: no mechanical fixes needed", path.display());
+    } else {
+        for f in &fixes_applied {
+            println!("fixed: {f}");
+        }
+    }
+    0
 }

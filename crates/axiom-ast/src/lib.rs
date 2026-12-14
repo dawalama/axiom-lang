@@ -56,8 +56,17 @@ impl Span {
 // Program & items
 // ---------------------------------------------------------------------------
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ImportDecl {
+    pub id: NodeId,
+    pub span: Span,
+    pub path: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Program {
+    #[serde(default)]
+    pub imports: Vec<ImportDecl>,
     pub items: Vec<Item>,
 }
 
@@ -275,6 +284,8 @@ pub enum StmtKind {
     },
     While {
         cond: Expr,
+        #[serde(default)]
+        invariants: Vec<Expr>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         decreases: Option<Expr>,
         body: Block,

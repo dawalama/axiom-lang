@@ -1,0 +1,48 @@
+import "step7_idempotency.ax";
+
+// Step 8: Add tiered fee policy + loop-invariant verified batch settlement
+// while preserving ALL Step 1..7 contracts (verified by `axiomc check-compat`).
+fn tiered_fee_bps(amount: U64) -> FeeBps
+    ensures (result <= 250)
+{
+    if (amount >= 100000) {
+        return 50;
+    } else {
+        return 250;
+    }
+}
+
+fn settle_batch_count(count: U64) -> U64
+    ensures (result == count)
+{
+    let processed: U64 = 0;
+    while (processed < count) invariant (processed <= count) decreases (count - processed) {
+        processed = processed + 1;
+    }
+    return processed;
+}
+
+fn main(cap log: Logger) -> Unit {
+    let raw: Bytes = str_to_bytes("{\"from_id\":\"acct_1\",\"to_id\":\"acct_2\",\"amount\":5000,\"fee_bps\":250}");
+    match (TransferRequest_parse_json(raw)) {
+        Ok(req) => {
+            let bps: FeeBps = tiered_fee_bps(req.amount);
+            match (guarded_transfer(AccountStatus::Active, 10000, 500, req.amount, bps)) {
+                Ok(out) => {
+                    let seen: Map[Str, U64] = map_new();
+                    match (record_idempotent(seen, "tx_001", req.amount)) {
+                        Ok(_updated) => {
+                            let settled: U64 = settle_batch_count(3);
+                            log(u64_to_str(out.sender_after));
+                            log(u64_to_str(settled));
+                        },
+                        Err(e) => { log(e); },
+                    }
+                },
+                Err(e) => { log(e); },
+            }
+        },
+        Err(e) => { log(e); },
+    }
+    return ();
+}

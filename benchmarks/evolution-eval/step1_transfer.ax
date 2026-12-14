@@ -1,0 +1,14 @@
+import "types.ax";
+
+// Step 1: Base account transfers with exact balance + conservation proofs.
+fn transfer(sender: U64, receiver: U64, amount: U64) -> TransferOut
+    requires (amount <= sender)
+    ensures (result.sender_after == sender - amount)
+    ensures (result.receiver_after == receiver + amount)
+    ensures (result.sender_after + result.receiver_after == sender + receiver)
+{
+    return TransferOut {
+        sender_after: sender - amount,
+        receiver_after: receiver + amount,
+    };
+}

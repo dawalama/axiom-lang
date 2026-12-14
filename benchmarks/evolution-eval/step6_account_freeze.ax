@@ -1,0 +1,21 @@
+import "step5_daily_limits.ax";
+
+// Step 6: Add account freeze enforcement via exhaustive enum matching.
+fn guarded_transfer(
+    status: AccountStatus,
+    sender: U64,
+    receiver: U64,
+    amount: U64,
+    fee_bps: FeeBps,
+) -> Result[FeeTransferOut, Str] {
+    match (status) {
+        AccountStatus::Frozen => { return Err("account is frozen"); },
+        AccountStatus::Active => {
+            let fee: U64 = (amount * fee_bps) / 10000;
+            if (sender < amount + fee) {
+                return Err("insufficient funds");
+            }
+            return Ok(transfer_with_fee(sender, receiver, amount, fee_bps));
+        },
+    }
+}

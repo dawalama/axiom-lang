@@ -194,10 +194,14 @@ impl Walker<'_> {
             }
             StmtKind::While {
                 cond,
+                invariants,
                 decreases,
                 body,
             } => {
                 self.walk_expr(cond);
+                for inv in invariants {
+                    self.walk_expr(inv);
+                }
                 if let Some(metric) = decreases {
                     self.walk_expr(metric);
                 }

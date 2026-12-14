@@ -5,9 +5,9 @@
 //! control-flow header is parenthesized.
 
 use axiom_ast::{
-    BinOp, Block, Diagnostic, EnumDecl, Expr, ExprKind, Field, FieldInit, FnDecl, Item, MatchArm,
-    NodeId, Param, Pattern, Program, Span, Stmt, StmtKind, StructDecl, TypeAliasDecl, TypeExpr,
-    TypeKind, UnOp, Variant,
+    BinOp, Block, Diagnostic, EnumDecl, Expr, ExprKind, Field, FieldInit, FnDecl, ImportDecl, Item,
+    MatchArm, NodeId, Param, Pattern, Program, Span, Stmt, StmtKind, StructDecl, TypeAliasDecl,
+    TypeExpr, TypeKind, UnOp, Variant,
 };
 
 // ---------------------------------------------------------------------------
@@ -34,6 +34,7 @@ pub struct Token {
 
 pub const KEYWORDS: &[&str] = &[
     "fn",
+    "import",
     "struct",
     "enum",
     "type",
@@ -48,6 +49,7 @@ pub const KEYWORDS: &[&str] = &[
     "if",
     "else",
     "while",
+    "invariant",
     "decreases",
     "for",
     "in",
@@ -336,8 +338,13 @@ pub fn parse(source: &str) -> ParseOutput {
 }
 
 pub fn parse_with_file(source: &str, file: Option<&str>) -> ParseOutput {
+    parse_with_offset(source, file, 1)
+}
+
+pub fn parse_with_offset(source: &str, file: Option<&str>, start_id: NodeId) -> ParseOutput {
     let (tokens, lex_diags) = lex(source);
     let mut parser = Parser::new(tokens, file.map(str::to_string));
+    parser.next_id = start_id;
     let program = parser.parse_program();
     let mut diagnostics = lex_diags;
     diagnostics.extend(parser.diagnostics);
@@ -459,9 +466,38 @@ impl Parser {
     // -- program ------------------------------------------------------------
 
     fn parse_program(&mut self) -> Program {
+        let mut imports = Vec::new();
         let mut items = Vec::new();
         while !self.at_eof() {
             let before = self.pos;
+            if self.eat_kw("import").is_some() {
+                let start = self.tokens[self.pos.saturating_sub(1)].span;
+                match self.peek_tok().clone() {
+                    Tok::Str(path) => {
+                        self.bump();
+                        if let Some(semi) = self.expect_punct(";") {
+                            let id = self.next_id();
+                            imports.push(ImportDecl {
+                                id,
+                                span: start.merge(semi.span),
+                                path,
+                            });
+                        }
+                    }
+                    other => {
+                        self.error(
+                            "AX-PARSE-001",
+                            format!("expected string path after `import`, found {}", describe(&other)),
+                            self.peek().span,
+                        );
+                        self.recover_to_item();
+                    }
+                }
+                if self.pos == before {
+                    self.bump();
+                }
+                continue;
+            }
             match self.parse_item() {
                 Some(item) => items.push(item),
                 None => self.recover_to_item(),
@@ -470,7 +506,7 @@ impl Parser {
                 self.bump();
             }
         }
-        Program { items }
+        Program { imports, items }
     }
 
     fn recover_to_item(&mut self) {
@@ -931,20 +967,29 @@ impl Parser {
             self.expect_punct("(")?;
             let cond = self.parse_expr();
             self.expect_punct(")")?;
-            let decreases = if self.eat_kw("decreases").is_some() {
-                self.expect_punct("(")?;
-                let expr = self.parse_expr();
-                self.expect_punct(")")?;
-                Some(expr)
-            } else {
-                None
-            };
+            let mut invariants = Vec::new();
+            let mut decreases = None;
+            loop {
+                if self.eat_kw("invariant").is_some() {
+                    self.expect_punct("(")?;
+                    invariants.push(self.parse_expr());
+                    self.expect_punct(")")?;
+                } else if self.eat_kw("decreases").is_some() {
+                    self.expect_punct("(")?;
+                    let expr = self.parse_expr();
+                    self.expect_punct(")")?;
+                    decreases = Some(expr);
+                } else {
+                    break;
+                }
+            }
             let body = self.parse_block()?;
             return Some(Stmt {
                 id,
                 span: start.merge(body.span),
                 kind: StmtKind::While {
                     cond,
+                    invariants,
                     decreases,
                     body,
                 },

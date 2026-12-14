@@ -1,0 +1,15 @@
+import "step1_transfer.ax";
+
+// Step 2: Add basis-points transaction fees while preserving Step 1's contract.
+fn transfer_with_fee(sender: U64, receiver: U64, amount: U64, fee_bps: FeeBps) -> FeeTransferOut
+    requires (sender >= amount + (amount * fee_bps) / 10000)
+    ensures (result.sender_after + result.receiver_after + result.fee == sender + receiver)
+    ensures (result.fee <= amount)
+{
+    let fee: U64 = (amount * fee_bps) / 10000;
+    return FeeTransferOut {
+        sender_after: sender - amount - fee,
+        receiver_after: receiver + amount,
+        fee: fee,
+    };
+}

@@ -18,15 +18,34 @@ pub struct GeneratedSource {
     pub main_rs: String,
 }
 
+pub struct GeneratedLib {
+    pub lib_rs: String,
+    pub index_dts: String,
+}
+
 pub fn generate(
     program: &Program,
     checked: &CheckedProgram,
     expr_types: &BTreeMap<NodeId, Type>,
 ) -> GeneratedSource {
-    let mut generator = Generator::new(checked, expr_types);
+    let mut generator = Generator::new(checked, expr_types, false);
     generator.generate_program(program);
     GeneratedSource {
         main_rs: generator.out,
+    }
+}
+
+pub fn generate_lib(
+    program: &Program,
+    checked: &CheckedProgram,
+    expr_types: &BTreeMap<NodeId, Type>,
+) -> GeneratedLib {
+    let mut generator = Generator::new(checked, expr_types, true);
+    generator.generate_program(program);
+    let index_dts = generate_ts_declarations(program, checked);
+    GeneratedLib {
+        lib_rs: generator.out,
+        index_dts,
     }
 }
 
@@ -35,18 +54,24 @@ struct Generator<'a> {
     expr_types: &'a BTreeMap<NodeId, Type>,
     out: String,
     indent: usize,
+    lib_mode: bool,
     cap_names: HashMap<String, String>,
     region_kinds: HashMap<String, bool>,
     self_name: Option<String>,
 }
 
 impl<'a> Generator<'a> {
-    fn new(checked: &'a CheckedProgram, expr_types: &'a BTreeMap<NodeId, Type>) -> Self {
+    fn new(
+        checked: &'a CheckedProgram,
+        expr_types: &'a BTreeMap<NodeId, Type>,
+        lib_mode: bool,
+    ) -> Self {
         Self {
             checked,
             expr_types,
             out: String::new(),
             indent: 0,
+            lib_mode,
             cap_names: HashMap::new(),
             region_kinds: HashMap::new(),
             self_name: None,
@@ -83,10 +108,15 @@ impl<'a> Generator<'a> {
             }
         }
         for f in program.functions() {
+            if self.lib_mode && f.name == "main" {
+                continue;
+            }
             self.generate_fn(f);
         }
-        if let Some(main_fn) = program.functions().find(|f| f.name == "main") {
-            self.generate_main_wrapper(main_fn);
+        if !self.lib_mode {
+            if let Some(main_fn) = program.functions().find(|f| f.name == "main") {
+                self.generate_main_wrapper(main_fn);
+            }
         }
     }
 
@@ -274,8 +304,9 @@ impl<'a> Generator<'a> {
         let ret = type_from_expr(self.checked, &f.ret);
         let ret_rust = self.rust_type(&ret);
         let params = self.rust_params(&f.params);
+        let vis = if self.lib_mode { "pub " } else { "" };
         self.line(&format!(
-            "fn {name}({}) -> {ret_rust} {{",
+            "{vis}fn {name}({}) -> {ret_rust} {{",
             params.join(", ")
         ));
         self.indent += 1;
@@ -400,6 +431,7 @@ impl<'a> Generator<'a> {
             }
             StmtKind::While {
                 cond,
+                invariants: _,
                 decreases: _,
                 body,
             } => {
@@ -802,6 +834,100 @@ fn rust_ident(name: &str) -> String {
     } else {
         name.to_string()
     }
+}
+
+fn ts_type(checked: &CheckedProgram, ty: &Type) -> String {
+    match checked.resolve_named(ty) {
+        Type::U8 | Type::U32 | Type::U64 | Type::I64 | Type::F64 => "number".to_string(),
+        Type::Bool => "boolean".to_string(),
+        Type::Str => "string".to_string(),
+        Type::Bytes => "Uint8Array".to_string(),
+        Type::Unit => "void".to_string(),
+        Type::List(inner) => format!("Array<{}>", ts_type(checked, &inner)),
+        Type::Map(k, v) => format!(
+            "Record<{}, {}>",
+            ts_type(checked, &k),
+            ts_type(checked, &v)
+        ),
+        Type::Option(inner) => format!("{} | null", ts_type(checked, &inner)),
+        Type::Result(ok, err) => format!(
+            "{{ ok: true; value: {} }} | {{ ok: false; error: {} }}",
+            ts_type(checked, &ok),
+            ts_type(checked, &err)
+        ),
+        Type::Own { inner, .. } | Type::Borrow { inner, .. } => ts_type(checked, &inner),
+        Type::Named(name) => name,
+        Type::Never | Type::Error => "never".to_string(),
+    }
+}
+
+fn generate_ts_declarations(program: &Program, checked: &CheckedProgram) -> String {
+    let mut out = String::from("// Auto-generated TypeScript declarations from Axiom\n\n");
+    for item in &program.items {
+        match item {
+            Item::TypeAlias(t) => {
+                let base = type_from_expr(checked, &t.base);
+                out.push_str(&format!(
+                    "export type {} = {};\n",
+                    t.name,
+                    ts_type(checked, &base)
+                ));
+            }
+            Item::Struct(s) => {
+                out.push_str(&format!("export interface {} {{\n", s.name));
+                for f in &s.fields {
+                    let ty = type_from_expr(checked, &f.ty);
+                    out.push_str(&format!("  {}: {};\n", f.name, ts_type(checked, &ty)));
+                }
+                out.push_str("}\n");
+                if s.boundary.is_some() {
+                    out.push_str(&format!(
+                        "export function {}_parse_json(raw: Uint8Array): {{ ok: true; value: {} }} | {{ ok: false; error: string }};\n",
+                        s.name, s.name
+                    ));
+                }
+                out.push('\n');
+            }
+            Item::Enum(e) => {
+                let variants: Vec<String> = e
+                    .variants
+                    .iter()
+                    .map(|v| match &v.payload {
+                        Some(p) => {
+                            let ty = type_from_expr(checked, p);
+                            format!(
+                                "{{ variant: {:?}; value: {} }}",
+                                v.name,
+                                ts_type(checked, &ty)
+                            )
+                        }
+                        None => format!("{{ variant: {:?} }}", v.name),
+                    })
+                    .collect();
+                out.push_str(&format!(
+                    "export type {} = {};\n\n",
+                    e.name,
+                    variants.join(" | ")
+                ));
+            }
+            Item::Fn(f) if f.name != "main" => {
+                if let Some(sig) = checked.fns.get(&f.name) {
+                    let params: Vec<String> = sig
+                        .value_params()
+                        .map(|(n, ty)| format!("{n}: {}", ts_type(checked, ty)))
+                        .collect();
+                    out.push_str(&format!(
+                        "export function {}({}): {};\n",
+                        f.name,
+                        params.join(", "),
+                        ts_type(checked, &sig.ret)
+                    ));
+                }
+            }
+            Item::Fn(_) => {}
+        }
+    }
+    out
 }
 
 // ---------------------------------------------------------------------------

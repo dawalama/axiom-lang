@@ -564,6 +564,8 @@ enum ObligationKind {
     TerminationDecrease,
     IndexBounds,
     ArithmeticOverflow,
+    LoopInvariantEntry,
+    LoopInvariantPreservation,
 }
 
 impl ObligationKind {
@@ -578,6 +580,9 @@ impl ObligationKind {
             }
             ObligationKind::IndexBounds => "index_out_of_bounds",
             ObligationKind::ArithmeticOverflow => "arithmetic_overflow",
+            ObligationKind::LoopInvariantEntry | ObligationKind::LoopInvariantPreservation => {
+                "loop_invariant_violation"
+            }
         }
     }
 }
@@ -1006,20 +1011,44 @@ impl<'a> Builder<'a> {
             }
             StmtKind::While {
                 cond,
+                invariants,
                 decreases,
                 body,
             } => {
+                // 1. Base case: prove each loop invariant holds on loop entry.
+                let prev_spec = self.in_spec;
+                self.in_spec = true;
+                for inv in invariants {
+                    let goal = self.translate(inv);
+                    self.obligation(
+                        goal.smt,
+                        ObligationKind::LoopInvariantEntry,
+                        inv.id,
+                        inv.span,
+                        inv.to_source(),
+                        "initialize_loop_variables_to_satisfy_invariant",
+                    );
+                }
+                self.in_spec = prev_spec;
+
                 let env_before = self.env.clone();
                 let mark = self.assumptions.len();
-                // Obligations inside the body must hold for an arbitrary
-                // iteration, not just the first one: havoc everything the body
-                // may assign before checking.
+                // 2. Inductive step: havoc everything the body may assign,
+                // assume all loop invariants and the loop condition, then check
+                // body + termination + invariant preservation.
                 let assigned: HashSet<String> = {
                     let mut set = HashSet::new();
                     collect_assigned(body, &mut set);
                     set
                 };
                 self.havoc_names(&assigned);
+
+                self.in_spec = true;
+                for inv in invariants {
+                    let term = self.translate(inv);
+                    self.assume(&term.smt);
+                }
+                self.in_spec = prev_spec;
 
                 let cond_term = self.translate(cond).smt;
                 self.assume(&cond_term);
@@ -1057,6 +1086,21 @@ impl<'a> Builder<'a> {
                 self.walk_block(body);
                 let env_body = self.env.clone();
 
+                // Prove each loop invariant is preserved after the body.
+                self.in_spec = true;
+                for inv in invariants {
+                    let goal = self.translate(inv);
+                    self.obligation(
+                        goal.smt,
+                        ObligationKind::LoopInvariantPreservation,
+                        inv.id,
+                        inv.span,
+                        inv.to_source(),
+                        "preserve_loop_invariant_in_body",
+                    );
+                }
+                self.in_spec = prev_spec;
+
                 if let Some((before, node, span, source)) = &metric {
                     if let Some(metric_expr) = decreases {
                         let after = self.translate(metric_expr).smt;
@@ -1071,8 +1115,16 @@ impl<'a> Builder<'a> {
                     }
                 }
 
+                // 3. Post-loop: havoc modified variables and assume both the
+                // loop invariants and the negated loop condition.
                 self.assumptions.truncate(mark);
                 self.env = self.join_envs(&env_before, &env_body, &env_before);
+                self.in_spec = true;
+                for inv in invariants {
+                    let term = self.translate(inv);
+                    self.assume(&term.smt);
+                }
+                self.in_spec = prev_spec;
                 let cond_after = self.translate(cond).smt;
                 self.assume(&neg(&cond_after));
                 false
@@ -1899,6 +1951,95 @@ impl<'a> Builder<'a> {
             }
         }
 
+        // Trivial-postcondition check: warn if `ensures` is already implied by
+        // parameter bounds + return type bounds alone (independent of the body).
+        if !self.sig.ensures.is_empty() && !self.sig.name.is_empty() {
+            let dummy_fn = FnDecl {
+                id: self.sig.decl_id,
+                span: self.fn_span,
+                name: self.sig.name.clone(),
+                params: Vec::new(),
+                ret: axiom_ast::TypeExpr {
+                    id: 0,
+                    span: Span::synthetic(),
+                    kind: axiom_ast::TypeKind::Name {
+                        name: "Unit".to_string(),
+                    },
+                },
+                requires: self.sig.requires.clone(),
+                ensures: self.sig.ensures.clone(),
+                body: self.body.clone(),
+            };
+            let mut triv_b = Builder::new(
+                self.checked,
+                self.expr_types,
+                self.options,
+                &dummy_fn,
+                &self.sig,
+            );
+            triv_b.in_spec = true;
+            for param in &self.sig.params {
+                if let ParamInfo::Value { name, ty } = param {
+                    let sort = triv_b.sort_of(ty);
+                    let sym = triv_b.fresh(&format!("tp_{name}"));
+                    triv_b.declare_const(&sym, &sort);
+                    let term = Term {
+                        smt: sym,
+                        ty: ty.clone(),
+                    };
+                    triv_b.env.insert(name.clone(), term.clone());
+                    triv_b.assume_bounds(&term);
+                    triv_b.assume_refinement(&term);
+                }
+            }
+            for req in &self.sig.requires {
+                let t = triv_b.translate(req);
+                triv_b.assume(&t.smt);
+            }
+            let rsort = triv_b.sort_of(&self.ret_ty);
+            let rsym = triv_b.fresh("t_result");
+            triv_b.declare_const(&rsym, &rsort);
+            let rterm = Term {
+                smt: rsym,
+                ty: self.ret_ty.clone(),
+            };
+            triv_b.assume_bounds(&rterm);
+            triv_b.assume_refinement(&rterm);
+            triv_b.env.insert("result".to_string(), rterm);
+
+            let mut ens_goals = Vec::new();
+            for ens in &self.sig.ensures {
+                ens_goals.push(triv_b.translate(ens).smt);
+            }
+            let assumptions = if triv_b.assumptions.is_empty() {
+                "true".to_string()
+            } else {
+                format!("(and {})", triv_b.assumptions.join(" "))
+            };
+            let goal = format!("(and {})", ens_goals.join(" "));
+            if let Ok(output) = session.query(&triv_b.decls, &assumptions, &goal) {
+                let first = output
+                    .lines()
+                    .map(str::trim)
+                    .find(|l| !l.is_empty())
+                    .unwrap_or("");
+                if first == "unsat" {
+                    let mut diag = Diagnostic::warning(
+                        "AX-SPEC-002",
+                        "trivial_postcondition",
+                        format!(
+                            "postcondition(s) on `{}` hold for any return value of type `{}` regardless of implementation",
+                            self.sig.name, self.ret_ty
+                        ),
+                    )
+                    .at(self.sig.decl_id, self.fn_span)
+                    .with_fix_kind("strengthen_postcondition");
+                    diag.file = self.options.file.clone();
+                    diagnostics.push(diag);
+                }
+            }
+        }
+
         for obligation in &self.obligations {
             match self.check_obligation(obligation, session) {
                 Outcome::Proved => proved += 1,
@@ -2035,6 +2176,20 @@ fn make_diagnostic(
             "AX-PROOF-006",
             format!(
                 "Cannot prove arithmetic does not overflow: `{}`.",
+                obligation.expected
+            ),
+        ),
+        ObligationKind::LoopInvariantEntry => (
+            "AX-PROOF-007",
+            format!(
+                "Cannot prove loop invariant `{}` holds on loop entry.",
+                obligation.expected
+            ),
+        ),
+        ObligationKind::LoopInvariantPreservation => (
+            "AX-PROOF-008",
+            format!(
+                "Cannot prove loop invariant `{}` is preserved by the loop body.",
                 obligation.expected
             ),
         ),
@@ -2834,5 +2989,122 @@ fn discount(price: U64, pct: U64) -> U64
 "#;
         let r4 = run_compat(spec, valid);
         assert!(!r4.has_errors(), "{:?}", r4.diagnostics);
+    }
+
+    #[test]
+    fn proves_loop_invariant_and_postcondition() {
+        if skip_without_z3() {
+            return;
+        }
+        let result = verify_source(
+            r#"
+fn count_to(n: U64) -> U64
+    ensures (result == n)
+{
+    let i: U64 = 0;
+    while (i < n) invariant (i <= n) decreases (n - i) {
+        i = i + 1;
+    }
+    return i;
+}
+"#,
+        );
+        assert!(!result.has_errors(), "{:?}", result.diagnostics);
+    }
+
+    #[test]
+    fn catches_broken_loop_invariant_entry_and_preservation() {
+        if skip_without_z3() {
+            return;
+        }
+        let bad_entry = verify_source(
+            r#"
+fn f(n: U64) -> U64 {
+    let i: U64 = 5;
+    while (i < n) invariant (i <= n) decreases (n - i) {
+        i = i + 1;
+    }
+    return i;
+}
+"#,
+        );
+        assert!(
+            bad_entry.diagnostics.iter().any(|d| d.id == "AX-PROOF-007"),
+            "{:?}",
+            bad_entry.diagnostics
+        );
+
+        let bad_step = verify_source(
+            r#"
+fn f(n: U64) -> U64 {
+    let i: U64 = 0;
+    while (i < n) invariant (i <= n) decreases (n - i) {
+        i = i + 2;
+    }
+    return i;
+}
+"#,
+        );
+        assert!(
+            bad_step.diagnostics.iter().any(|d| d.id == "AX-PROOF-008"),
+            "{:?}",
+            bad_step.diagnostics
+        );
+    }
+
+    #[test]
+    fn warns_on_trivial_tautological_postcondition() {
+        if skip_without_z3() {
+            return;
+        }
+        // `result >= 0` is always true for any U64 regardless of body.
+        let result = verify_source("fn f(x: U64) -> U64 ensures (result >= 0) { return x; }");
+        assert!(!result.has_errors(), "{:?}", result.diagnostics);
+        assert!(
+            result.diagnostics.iter().any(|d| d.id == "AX-SPEC-002"),
+            "{:?}",
+            result.diagnostics
+        );
+    }
+
+    #[test]
+    fn tcb_mutation_suite_catches_all_injected_bugs() {
+        if skip_without_z3() {
+            return;
+        }
+        let mutants: &[(&str, &str)] = &[
+            (
+                "broken conservation of funds",
+                "fn t(a: U64, b: U64, x: U64) -> U64 requires (x <= a) ensures (result + (b + x) == a + b) { return a - x + 1; }",
+            ),
+            (
+                "missing zero-divisor guard",
+                "fn d(a: I64, b: I64) -> I64 { return a / b; }",
+            ),
+            (
+                "off-by-one index bounds",
+                "fn g(b: Bytes, i: U64) -> U8 requires (i <= bytes_len(b)) { return b[i]; }",
+            ),
+            (
+                "non-decreasing loop metric",
+                "fn l(n: U64) -> U64 { let i: U64 = 0; while (i < n) decreases (n - i) { i = i; } return i; }",
+            ),
+            (
+                "refinement violated on reassign",
+                "type Pos = I64 where (self > 0); fn p() -> Pos { let x: Pos = 1; x = 0; return x; }",
+            ),
+            (
+                "wrong clamp upper bound",
+                "fn c(x: I64) -> I64 ensures (result <= 10) { if (x > 11) { return 10; } else { return x; } }",
+            ),
+        ];
+        for (label, code) in mutants {
+            let res = verify_source(code);
+            assert!(
+                res.has_errors(),
+                "TCB mutation `{label}` escaped verifier! diagnostics: {:?}",
+                res.diagnostics
+            );
+        }
     }
 }
