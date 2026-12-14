@@ -280,7 +280,10 @@ pub fn check_compat(
                 Diagnostic::error(
                     "AX-COMPAT-001",
                     "contract_compatibility",
-                    format!("function `{}` was removed in the new specification", old_fn.name),
+                    format!(
+                        "function `{}` was removed in the new specification",
+                        old_fn.name
+                    ),
                 )
                 .at(old_fn.id, old_fn.span)
                 .with_fix_kind("restore_removed_function"),
@@ -295,9 +298,10 @@ pub fn check_compat(
         let old_params: Vec<(&str, &Type)> = old_sig.value_params().collect();
         let new_params: Vec<(&str, &Type)> = new_sig.value_params().collect();
         let params_compatible = old_params.len() == new_params.len()
-            && old_params.iter().zip(new_params.iter()).all(|((_, t1), (_, t2))| {
-                old_checked.normalize(t1) == new_checked.normalize(t2)
-            })
+            && old_params
+                .iter()
+                .zip(new_params.iter())
+                .all(|((_, t1), (_, t2))| old_checked.normalize(t1) == new_checked.normalize(t2))
             && old_checked.normalize(&old_sig.ret) == new_checked.normalize(&new_sig.ret);
         if !params_compatible {
             result.failed += 1;
@@ -306,7 +310,10 @@ pub fn check_compat(
                 Diagnostic::error(
                     "AX-COMPAT-002",
                     "contract_compatibility",
-                    format!("function `{}` changed its parameter or return types", old_fn.name),
+                    format!(
+                        "function `{}` changed its parameter or return types",
+                        old_fn.name
+                    ),
                 )
                 .at(new_fn.id, new_fn.span)
                 .with_fix_kind("preserve_function_signature"),
@@ -472,7 +479,10 @@ pub fn check_compat(
                             Diagnostic::error(
                                 "AX-SMT-002",
                                 "solver_unknown",
-                                format!("could not prove precondition compatibility for `{}`", new_fn.name),
+                                format!(
+                                    "could not prove precondition compatibility for `{}`",
+                                    new_fn.name
+                                ),
                             )
                             .at(new_fn.id, new_fn.span),
                         );
@@ -525,7 +535,10 @@ pub fn check_compat(
                             Diagnostic::error(
                                 "AX-SMT-002",
                                 "solver_unknown",
-                                format!("could not prove postcondition compatibility for `{}`", new_fn.name),
+                                format!(
+                                    "could not prove postcondition compatibility for `{}`",
+                                    new_fn.name
+                                ),
                             )
                             .at(new_fn.id, new_fn.span),
                         );
@@ -1566,7 +1579,13 @@ impl<'a> Builder<'a> {
                             ObligationKind::ArithmeticOverflow,
                             left.id,
                             left.span.merge(right.span),
-                            format!("{} {} {} within {} bounds", left.to_source(), op, right.to_source(), ty),
+                            format!(
+                                "{} {} {} within {} bounds",
+                                left.to_source(),
+                                op,
+                                right.to_source(),
+                                ty
+                            ),
                             "add_overflow_guard_or_narrow_input_type",
                         );
                     }
@@ -2889,9 +2908,7 @@ fn impossible(x: I64) -> I64
             "{:?}",
             bad.diagnostics
         );
-        let good = run_with_overflow(
-            "fn inc(x: U64) -> U64 requires (x < 1000) { return x + 1; }",
-        );
+        let good = run_with_overflow("fn inc(x: U64) -> U64 requires (x < 1000) { return x + 1; }");
         assert!(!good.has_errors(), "{:?}", good.diagnostics);
     }
 

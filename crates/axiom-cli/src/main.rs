@@ -485,7 +485,10 @@ fn cmd_build(args: &[String], run: bool) -> i32 {
         }
     };
     if flags.run && flags.target != "native" {
-        eprintln!("axiomc run: cannot execute target `{}`; use `build --target={}`", flags.target, flags.target);
+        eprintln!(
+            "axiomc run: cannot execute target `{}`; use `build --target={}`",
+            flags.target, flags.target
+        );
         return 2;
     }
     let path = flags.file.clone().unwrap();
@@ -839,7 +842,11 @@ fn cmd_check_compat(args: &[String]) -> i32 {
     let old_typed = axiom_types::check(&old_prog);
     let new_typed = axiom_types::check(&new_prog);
     if old_typed.has_errors() || new_typed.has_errors() {
-        for d in old_typed.diagnostics.iter().chain(new_typed.diagnostics.iter()) {
+        for d in old_typed
+            .diagnostics
+            .iter()
+            .chain(new_typed.diagnostics.iter())
+        {
             eprintln!("{d}");
         }
         return 1;
@@ -872,7 +879,11 @@ fn cmd_check_compat(args: &[String]) -> i32 {
         expr_types: None,
     };
     report(&outcome, &new_file, format_json);
-    if outcome.has_errors() { 1 } else { 0 }
+    if outcome.has_errors() {
+        1
+    } else {
+        0
+    }
 }
 
 fn cmd_query(args: &[String]) -> i32 {
@@ -1078,7 +1089,8 @@ fn stmt_calls(stmt: &axiom_ast::Stmt, target: &str) -> bool {
 fn expr_calls(expr: &axiom_ast::Expr, target: &str) -> bool {
     match &expr.kind {
         axiom_ast::ExprKind::Call { callee, args } => {
-            let direct = matches!(&callee.kind, axiom_ast::ExprKind::Ident { name } if name == target);
+            let direct =
+                matches!(&callee.kind, axiom_ast::ExprKind::Ident { name } if name == target);
             direct || expr_calls(callee, target) || args.iter().any(|a| expr_calls(a, target))
         }
         axiom_ast::ExprKind::Field { base, .. } => expr_calls(base, target),
@@ -1092,8 +1104,9 @@ fn expr_calls(expr: &axiom_ast::Expr, target: &str) -> bool {
         axiom_ast::ExprKind::Binary { left, right, .. } => {
             expr_calls(left, target) || expr_calls(right, target)
         }
-        axiom_ast::ExprKind::Unary { expr, .. }
-        | axiom_ast::ExprKind::Try { expr } => expr_calls(expr, target),
+        axiom_ast::ExprKind::Unary { expr, .. } | axiom_ast::ExprKind::Try { expr } => {
+            expr_calls(expr, target)
+        }
         axiom_ast::ExprKind::Index { base, index } => {
             expr_calls(base, target) || expr_calls(index, target)
         }
@@ -1106,7 +1119,10 @@ fn expr_calls(expr: &axiom_ast::Expr, target: &str) -> bool {
 // Write-side semantic agent API: `axiomc patch` and `axiomc fix`
 // ---------------------------------------------------------------------------
 
-fn find_expr_span_in_program(program: &Program, target: axiom_ast::NodeId) -> Option<axiom_ast::Span> {
+fn find_expr_span_in_program(
+    program: &Program,
+    target: axiom_ast::NodeId,
+) -> Option<axiom_ast::Span> {
     for item in &program.items {
         match item {
             axiom_ast::Item::Fn(f) => {
@@ -1137,30 +1153,43 @@ fn find_expr_span_in_program(program: &Program, target: axiom_ast::NodeId) -> Op
     None
 }
 
-fn find_expr_span_in_block(block: &axiom_ast::Block, target: axiom_ast::NodeId) -> Option<axiom_ast::Span> {
+fn find_expr_span_in_block(
+    block: &axiom_ast::Block,
+    target: axiom_ast::NodeId,
+) -> Option<axiom_ast::Span> {
     for stmt in &block.stmts {
         let found = match &stmt.kind {
             axiom_ast::StmtKind::Let { init, .. } => find_expr_span(init, target),
             axiom_ast::StmtKind::Assign { value, .. } => find_expr_span(value, target),
             axiom_ast::StmtKind::ExprStmt { expr } => find_expr_span(expr, target),
-            axiom_ast::StmtKind::If { cond, then_block, else_block } => {
-                find_expr_span(cond, target)
-                    .or_else(|| find_expr_span_in_block(then_block, target))
-                    .or_else(|| else_block.as_ref().and_then(|b| find_expr_span_in_block(b, target)))
-            }
-            axiom_ast::StmtKind::While { cond, invariants, decreases, body } => {
-                find_expr_span(cond, target)
-                    .or_else(|| invariants.iter().find_map(|e| find_expr_span(e, target)))
-                    .or_else(|| decreases.as_ref().and_then(|e| find_expr_span(e, target)))
-                    .or_else(|| find_expr_span_in_block(body, target))
-            }
+            axiom_ast::StmtKind::If {
+                cond,
+                then_block,
+                else_block,
+            } => find_expr_span(cond, target)
+                .or_else(|| find_expr_span_in_block(then_block, target))
+                .or_else(|| {
+                    else_block
+                        .as_ref()
+                        .and_then(|b| find_expr_span_in_block(b, target))
+                }),
+            axiom_ast::StmtKind::While {
+                cond,
+                invariants,
+                decreases,
+                body,
+            } => find_expr_span(cond, target)
+                .or_else(|| invariants.iter().find_map(|e| find_expr_span(e, target)))
+                .or_else(|| decreases.as_ref().and_then(|e| find_expr_span(e, target)))
+                .or_else(|| find_expr_span_in_block(body, target)),
             axiom_ast::StmtKind::For { iter, body, .. } => {
                 find_expr_span(iter, target).or_else(|| find_expr_span_in_block(body, target))
             }
-            axiom_ast::StmtKind::Match { subject, arms } => {
-                find_expr_span(subject, target)
-                    .or_else(|| arms.iter().find_map(|a| find_expr_span_in_block(&a.body, target)))
-            }
+            axiom_ast::StmtKind::Match { subject, arms } => find_expr_span(subject, target)
+                .or_else(|| {
+                    arms.iter()
+                        .find_map(|a| find_expr_span_in_block(&a.body, target))
+                }),
             axiom_ast::StmtKind::Region { body, .. } => find_expr_span_in_block(body, target),
             axiom_ast::StmtKind::Return { value } => find_expr_span(value, target),
         };
@@ -1246,7 +1275,10 @@ fn cmd_patch(args: &[String]) -> i32 {
     };
     let parsed = axiom_parser::parse_with_file(&source, Some(&path.display().to_string()));
     let Some(span) = find_expr_span_in_program(&parsed.program, target_id) else {
-        eprintln!("axiomc patch: expression node_id `{target_id}` not found in `{}`", path.display());
+        eprintln!(
+            "axiomc patch: expression node_id `{target_id}` not found in `{}`",
+            path.display()
+        );
         return 1;
     };
     let start = span.start as usize;
@@ -1261,13 +1293,24 @@ fn cmd_patch(args: &[String]) -> i32 {
     patched.push_str(&source[end..]);
 
     let reparsed = axiom_parser::parse_with_file(&patched, Some(&path.display().to_string()));
-    if reparsed.diagnostics.iter().any(|d| matches!(d.severity, Severity::Error)) {
+    if reparsed
+        .diagnostics
+        .iter()
+        .any(|d| matches!(d.severity, Severity::Error))
+    {
         for d in reparsed.diagnostics {
             eprintln!("{d}");
         }
         return 1;
     }
-    let outcome = check_program(&reparsed.program, &path.display().to_string(), false, 5_000, false, false);
+    let outcome = check_program(
+        &reparsed.program,
+        &path.display().to_string(),
+        false,
+        5_000,
+        false,
+        false,
+    );
     if in_place && !outcome.has_errors() {
         if let Err(e) = fs::write(&path, &patched) {
             eprintln!("axiomc patch: cannot write `{}`: {e}", path.display());
@@ -1278,7 +1321,11 @@ fn cmd_patch(args: &[String]) -> i32 {
     if !in_place && !format_json && !outcome.has_errors() {
         println!("{patched}");
     }
-    if outcome.has_errors() { 1 } else { 0 }
+    if outcome.has_errors() {
+        1
+    } else {
+        0
+    }
 }
 
 fn cmd_fix(args: &[String]) -> i32 {

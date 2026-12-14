@@ -844,11 +844,7 @@ fn ts_type(checked: &CheckedProgram, ty: &Type) -> String {
         Type::Bytes => "Uint8Array".to_string(),
         Type::Unit => "void".to_string(),
         Type::List(inner) => format!("Array<{}>", ts_type(checked, &inner)),
-        Type::Map(k, v) => format!(
-            "Record<{}, {}>",
-            ts_type(checked, &k),
-            ts_type(checked, &v)
-        ),
+        Type::Map(k, v) => format!("Record<{}, {}>", ts_type(checked, &k), ts_type(checked, &v)),
         Type::Option(inner) => format!("{} | null", ts_type(checked, &inner)),
         Type::Result(ok, err) => format!(
             "{{ ok: true; value: {} }} | {{ ok: false; error: {} }}",

@@ -487,7 +487,10 @@ impl Parser {
                     other => {
                         self.error(
                             "AX-PARSE-001",
-                            format!("expected string path after `import`, found {}", describe(&other)),
+                            format!(
+                                "expected string path after `import`, found {}",
+                                describe(&other)
+                            ),
                             self.peek().span,
                         );
                         self.recover_to_item();
