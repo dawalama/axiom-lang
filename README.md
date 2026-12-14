@@ -24,6 +24,27 @@ When AI agents generate code at scale, **correctness debt** — the growing set 
 
 ---
 
+## 12-Ticket Checkout Evolution Study (Axiom vs. TypeScript vs. Rust)
+
+Three isolated LLM workers implemented the same 12-ticket **E-Commerce Checkout & Loyalty Cart Engine** ([`benchmarks/checkout-evolution/TICKETS.md`](benchmarks/checkout-evolution/TICKETS.md)) and were graded against an independent **36-case hidden adversarial suite** written before any worker ran:
+
+| Metric (12-Ticket Checkout) | TypeScript (`tsc --strict`) | Rust (pure `std`) | Axiom (`--profile=verified-release`) |
+| --- | --- | --- | --- |
+| **Lines of code** | 398 LOC | 820 LOC *(586 impl + 234 tests)* | **247 LOC** *(auto `@boundary(json)` + contracts)* |
+| **Turns: initial build (Tickets 1–11)** | 1 | 1 | **4** *(upfront overflow-safe specs)* |
+| **Turns: Ticket 12 refactor + VIP** | 1 | 1 | **1** *(22/22 contracts preserved via `diff`)* |
+| **Check latency (median, 3 runs)** | 537.3 ms | 49.0 ms *(warm `cargo test`)* | **62.6 ms** *(182 Z3 proofs)* &bull; **23.6 ms** `diff` |
+| **Hidden adversarial suite (36 cases)** | 36 / 36 | 36 / 36 | **36 / 36** |
+| **Static regression catch (6 mutants)** | **0 / 6** *(relies on unit tests)* | **0 / 6** *(relies on unit tests)* | **6 / 6** *(Z3 counterexamples, 0 tests)* |
+
+Try the runnable Rust host app embedding the verified Axiom `checkout_v12` `rust-lib` crate:
+
+```bash
+cargo run --offline --manifest-path examples/checkout-app/Cargo.toml
+```
+
+---
+
 ## Initial 5-Task Smoke Test (Axiom vs. TypeScript vs. Rust)
 
 An initial 5-task smoke test (ledger transfer with conservation of funds, JSON article boundary parsing, pure rate-limit quota, bounds-checked byte tokenization, and invoice discount/tax) in [`benchmarks/llm-eval/`](benchmarks/llm-eval/) — a broader 8-step Software Evolution Benchmark (including Dafny, idiomatic Rust+serde, and TypeScript+Zod) is planned next:
@@ -45,7 +66,7 @@ An initial 5-task smoke test (ledger transfer with conservation of funds, JSON a
 brew install z3            # macOS
 # sudo apt-get install z3  # Debian/Ubuntu
 
-# Run the full test suite (83 tests: 77 unit + 6 integration tests including verified-release evolution, differential runtime & host boundary enforcement)
+# Run the full test suite (85 tests: 79 unit + 6 integration tests including verified-release evolution, differential runtime & host boundary enforcement)
 cargo test --workspace
 
 # Build the compiler

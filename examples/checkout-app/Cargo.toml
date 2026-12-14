@@ -1,0 +1,10 @@
+[package]
+name = "checkout-app"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+exclude = ["checkout-core"]
+
+[dependencies]
+checkout_v12 = { path = "checkout-core" }

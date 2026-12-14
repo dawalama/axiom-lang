@@ -1561,6 +1561,26 @@ impl<'a> Builder<'a> {
     }
 
     fn translate_binary(&mut self, op: BinOp, left: &Expr, right: &Expr, ty: &Type) -> Term {
+        if matches!(op, BinOp::And | BinOp::Or) {
+            let l = self.translate(left).smt;
+            let mark = self.assumptions.len();
+            match op {
+                BinOp::And => self.assume(&l),
+                BinOp::Or => self.assume(&format!("(not {l})")),
+                _ => unreachable!(),
+            }
+            let r = self.translate(right).smt;
+            self.assumptions.truncate(mark);
+            let smt = match op {
+                BinOp::And => format!("(and {l} {r})"),
+                BinOp::Or => format!("(or {l} {r})"),
+                _ => unreachable!(),
+            };
+            return Term {
+                smt,
+                ty: ty.clone(),
+            };
+        }
         let l = self.translate(left).smt;
         let r = self.translate(right).smt;
         let smt = match op {
@@ -1736,6 +1756,8 @@ impl<'a> Builder<'a> {
 
         if let Some(sig) = self.checked.fns.get(&name).cloned() {
             let arg_terms: Vec<Term> = args.iter().map(|arg| self.translate(arg)).collect();
+            let prev_spec = self.in_spec;
+            self.in_spec = true;
             for req in &sig.requires {
                 let saved = self.override_callee_params(&sig, &arg_terms);
                 let goal = self.translate(req);
@@ -1749,6 +1771,7 @@ impl<'a> Builder<'a> {
                     "add_guard_or_narrow_input_type",
                 );
             }
+            self.in_spec = prev_spec;
             let result = self.opaque(&sig.ret, &format!("call_{name}"));
             self.assume_bounds(&result);
             // Passing a value into a parameter of refinement type is an
@@ -1777,6 +1800,8 @@ impl<'a> Builder<'a> {
                     value_index += 1;
                 }
             }
+            let prev_spec = self.in_spec;
+            self.in_spec = true;
             let saved = self.override_callee_params(&sig, &arg_terms);
             let saved_result = self.env.insert("result".to_string(), result.clone());
             let ensures = sig.ensures.clone();
@@ -1793,6 +1818,7 @@ impl<'a> Builder<'a> {
                     self.env.remove("result");
                 }
             }
+            self.in_spec = prev_spec;
             self.assume_refinement(&result);
             return result;
         }
@@ -3123,5 +3149,81 @@ fn f(n: U64) -> U64 {
                 res.diagnostics
             );
         }
+    }
+
+    #[test]
+    fn short_circuit_and_or_guards_div_and_overflow() {
+        if skip_without_z3() {
+            return;
+        }
+        let code = r#"
+fn safe_checks(a: U64, b: U64, x: U64, y: U64) -> Bool {
+    if (b != 0 and a / b > 2) {
+        return true;
+    }
+    if (x >= y and x - y > 0) {
+        return true;
+    }
+    if (x < y or x - y == 0) {
+        return false;
+    }
+    return true;
+}
+"#;
+        let parsed = parse(code);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let typed = axiom_types::check(&parsed.program);
+        assert!(!typed.has_errors(), "{:?}", typed.diagnostics);
+        let res = verify(
+            &parsed.program,
+            &typed.program,
+            &typed.expr_types,
+            &VerifyOptions {
+                prove_overflow: true,
+                ..VerifyOptions::default()
+            },
+        );
+        assert!(!res.has_errors(), "{:?}", res.diagnostics);
+    }
+
+    #[test]
+    fn callee_spec_with_disjunctive_sub_does_not_emit_spurious_overflow() {
+        if skip_without_z3() {
+            return;
+        }
+        let code = r#"
+type Money = U64 where (self <= 1000000000);
+
+fn apply_coupon(sub: Money, coupon: Money) -> Money
+    ensures (coupon < sub or result == 0)
+    ensures (coupon >= sub or result == sub - coupon)
+{
+    if (coupon >= sub) {
+        return 0;
+    } else {
+        return sub - coupon;
+    }
+}
+
+fn caller(sub: Money, coupon: Money) -> Money
+    ensures (result <= sub)
+{
+    return apply_coupon(sub, coupon);
+}
+"#;
+        let parsed = parse(code);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let typed = axiom_types::check(&parsed.program);
+        assert!(!typed.has_errors(), "{:?}", typed.diagnostics);
+        let res = verify(
+            &parsed.program,
+            &typed.program,
+            &typed.expr_types,
+            &VerifyOptions {
+                prove_overflow: true,
+                ..VerifyOptions::default()
+            },
+        );
+        assert!(!res.has_errors(), "{:?}", res.diagnostics);
     }
 }

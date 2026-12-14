@@ -1,0 +1,12 @@
+[package]
+name = "axiom-rt"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "axiom_rt"
+path = "src/lib.rs"
+
+[dependencies]
+bumpalo = "3"
+serde_json = "1"

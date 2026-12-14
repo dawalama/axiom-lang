@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Benchmarks &amp; Verification Suite — Axiom v0.4</title>
+  <title>Benchmarks &amp; Verification Suite — Axiom v0.5</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -11,7 +11,7 @@
     <div class="nav-inner">
       <a class="brand" href="index.html">
         <span class="brand-badge">Ax</span>
-        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.4</span></span>
+        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.5</span></span>
       </a>
       <nav>
         <a href="index.html">Overview</a>
@@ -24,10 +24,73 @@
   </header>
 
   <main>
-    <!-- EVOLUTION SUITE -->
+    <!-- 12-TICKET CHECKOUT STUDY -->
     <section style="margin-top: 12px;">
+      <span class="eyebrow">Controlled 12-Ticket Study &bull; benchmarks/checkout-evolution/</span>
+      <h1>E-Commerce Checkout Evolution Study (Axiom vs. TypeScript vs. Rust)</h1>
+      <p class="lead">
+        Three isolated LLM workers implemented the same 12-ticket <strong>E-Commerce Checkout &amp; Loyalty Cart Engine</strong> (line items, % and fixed coupons, discount stacking order, free-shipping threshold, tax, gift-card split, loyalty caps, partial refunds, JSON boundary validation, and a Ticket 12 transformative refactor) and were evaluated against an independent <strong>36-case hidden adversarial suite</strong> written before any worker ran.
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Metric (12-Ticket Checkout)</th>
+              <th>TypeScript (<code>tsc --strict</code>)</th>
+              <th>Rust (pure <code>std</code>)</th>
+              <th>Axiom (<code>--profile=verified-release</code>)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Lines of code</strong></td>
+              <td>398 LOC</td>
+              <td>820 LOC <span style="color: var(--muted); font-size: 0.82rem;">(586 impl + 234 tests)</span></td>
+              <td><span class="pill ok">247 LOC</span> <span style="color: var(--muted); font-size: 0.82rem;">(auto <code>@boundary(json)</code> + contracts)</span></td>
+            </tr>
+            <tr>
+              <td><strong>Turns: initial build (Tickets 1–11)</strong></td>
+              <td>1 turn</td>
+              <td>1 turn</td>
+              <td><span class="pill warn">4 turns</span> <span style="color: var(--muted); font-size: 0.82rem;">(upfront overflow-safe specs)</span></td>
+            </tr>
+            <tr>
+              <td><strong>Turns: Ticket 12 refactor + VIP</strong></td>
+              <td>1 turn</td>
+              <td>1 turn</td>
+              <td><span class="pill ok">1 turn</span> <span style="color: var(--muted); font-size: 0.82rem;">(22/22 contracts preserved via <code>diff</code>)</span></td>
+            </tr>
+            <tr>
+              <td><strong>Check latency (median, 3 runs)</strong></td>
+              <td>537.3 ms</td>
+              <td>49.0 ms <span style="color: var(--muted); font-size: 0.82rem;">(warm <code>cargo test</code>)</span></td>
+              <td><span class="pill ok">62.6 ms</span> <span style="color: var(--muted); font-size: 0.82rem;">(182 Z3 proofs) &bull; 23.6 ms <code>diff</code></span></td>
+            </tr>
+            <tr>
+              <td><strong>Hidden adversarial suite (36 cases)</strong></td>
+              <td><span class="pill ok">36 / 36</span></td>
+              <td><span class="pill ok">36 / 36</span></td>
+              <td><span class="pill ok">36 / 36</span></td>
+            </tr>
+            <tr>
+              <td><strong>Static regression catch (6 mutants)</strong></td>
+              <td><span class="pill err">0 / 6</span> <span style="color: var(--muted); font-size: 0.82rem;">(relies on unit tests)</span></td>
+              <td><span class="pill err">0 / 6</span> <span style="color: var(--muted); font-size: 0.82rem;">(relies on unit tests)</span></td>
+              <td><span class="pill ok">6 / 6</span> <span style="color: var(--muted); font-size: 0.82rem;">(Z3 counterexamples, 0 tests)</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p style="color: var(--muted); font-size: 0.9rem; margin-top: 12px;">
+        <strong>Honest takeaway:</strong> Axiom incurs a real upfront specification cost (4 turns vs. 1 on Tickets 1–11 while tightening overflow-safe postconditions), but pays it back during evolution: Ticket 12's transformative refactor verified on Turn 1 with 182 static Z3 proofs, 22/22 preserved contracts, 247 LOC total, and 6/6 injected business-logic regressions (coupon order swap, zero-cart express shipping, tax-on-shipping, gift-card leak, loyalty cap, VIP downgrade) caught statically without unit tests. Run the live Rust host app embedding this verified core via <code>cargo run --offline --manifest-path examples/checkout-app/Cargo.toml</code>.
+      </p>
+    </section>
+
+    <!-- EVOLUTION SUITE -->
+    <section>
       <span class="eyebrow">benchmarks/evolution-eval/</span>
-      <h1>Software Evolution Suite &amp; Verification Evidence</h1>
+      <h2>Ledger Evolution Suite &amp; Verification Evidence</h2>
       <p class="lead">
         Generating a greenfield snippet is easy. The real test is whether an autonomous agent can evolve a system across sequential requirement changes without accumulating <strong>correctness debt</strong>.
       </p>
@@ -105,12 +168,12 @@
       </div>
     </section>
 
-    <!-- 83-TEST SUITE -->
+    <!-- 85-TEST SUITE -->
     <section>
       <span class="eyebrow">Verified in CI &bull; cargo test --workspace</span>
-      <h2>83-Test Compiler, Verifier &amp; Differential Suite</h2>
+      <h2>85-Test Compiler, Verifier &amp; Differential Suite</h2>
       <p class="lead">
-        All 83 tests run on every commit alongside <code>cargo fmt --check</code> and <code>cargo clippy -- -D warnings</code>.
+        All 85 tests run on every commit alongside <code>cargo fmt --check</code> and <code>cargo clippy -- -D warnings</code>.
       </p>
 
       <div class="table-wrap">
@@ -125,8 +188,8 @@
           <tbody>
             <tr>
               <td><code>axiom-smt</code></td>
-              <td><span class="pill ok">28 passed</span></td>
-              <td>Refinements (let, assign, call-site), <code>requires</code>/<code>ensures</code>, vacuity &amp; triviality (<code>AX-SPEC-001/002</code>), <code>check-compat</code>, <code>--prove-overflow</code>, loop <code>invariant</code> &amp; <code>decreases</code>, <code>(ite)</code> joins, TCB mutation suite</td>
+              <td><span class="pill ok">30 passed</span></td>
+              <td>Refinements (let, assign, call-site), <code>requires</code>/<code>ensures</code>, short-circuit <code>and</code>/<code>or</code> path guards, vacuity &amp; triviality (<code>AX-SPEC-001/002</code>), <code>check-compat</code>, <code>--prove-overflow</code>, loop <code>invariant</code> &amp; <code>decreases</code>, <code>(ite)</code> joins, TCB mutation suite</td>
             </tr>
             <tr>
               <td><code>axiom-effects</code></td>
@@ -164,7 +227,7 @@
     </section>
 
     <footer>
-      <span>Axiom v0.4 &bull; <a href="index.html">Overview</a> &bull; <a href="guide.html">Agent Guide</a> &bull; <a href="roadmap.html">Roadmap</a></span>
+      <span>Axiom v0.5 &bull; <a href="index.html">Overview</a> &bull; <a href="guide.html">Agent Guide</a> &bull; <a href="roadmap.html">Roadmap</a></span>
       <span><a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener">github.com/dawalama/axiom-lang</a></span>
     </footer>
   </main>

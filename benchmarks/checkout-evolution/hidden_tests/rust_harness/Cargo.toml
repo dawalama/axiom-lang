@@ -1,0 +1,10 @@
+[package]
+name = "checkout_hidden_harness"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+checkout_evolution = { path = "../../rust" }
+checkout_v12 = { path = "../../../../examples/checkout-app/checkout-core" }

@@ -1,0 +1,48 @@
+{
+  "compat_base": {
+    "failed": 0,
+    "path": "benchmarks/checkout-evolution/axiom/checkout_v11.ax",
+    "proved": 22,
+    "sha256": "516300a4f26256f3eede276eee318aac09c62fdba315f3af11be87074482ce94",
+    "unknown": 0
+  },
+  "compiler": "axiomc 0.5.0",
+  "profile": "verified-release",
+  "schema_version": "1.0",
+  "solver": "Z3 version 5.5.0 - 64 bit",
+  "sources": [
+    {
+      "path": "benchmarks/checkout-evolution/axiom/checkout_v12.ax",
+      "sha256": "ba1b7cc16820cece8b0c0f7b32e4ef71051346c685223c70dad64dd6519942cf"
+    }
+  ],
+  "target": "rust-lib",
+  "verification": {
+    "failed": 0,
+    "proved": 182,
+    "unknown": 0
+  },
+  "verification_manifest": {
+    "checked_at_runtime": [
+      "boundary_json_validation"
+    ],
+    "not_checked": [
+      "floating_point_rounding",
+      "resource_limits"
+    ],
+    "proved_statically": [
+      "type_safety",
+      "match_exhaustiveness",
+      "capability_purity",
+      "region_escape_safety",
+      "precondition_satisfiability",
+      "requires_ensures_contracts",
+      "refinement_predicates",
+      "division_by_zero",
+      "index_bounds",
+      "loop_invariants",
+      "loop_decreases_termination",
+      "integer_overflow"
+    ]
+  }
+}

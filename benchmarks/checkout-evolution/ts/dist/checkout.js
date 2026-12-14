@@ -1,0 +1,296 @@
+"use strict";
+// E-Commerce Checkout & Loyalty Cart Engine (Tickets 1–12)
+// All monetary values are integer cents (0..=1_000_000_000).
+// All divisions use integer floor division.
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.VIP_TIER_MID_THRESHOLD = exports.VIP_TIER_HIGH_THRESHOLD = exports.EXPRESS_SHIPPING_CENTS = exports.STANDARD_SHIPPING_CENTS = exports.FREE_SHIPPING_THRESHOLD = exports.MAX_SKU_BYTES = exports.MIN_SKU_BYTES = exports.TAX_BPS_DENOM = exports.MAX_TAX_BPS = exports.MAX_PCT = exports.MAX_QTY = exports.MIN_QTY = exports.MAX_MONEY = void 0;
+exports.line_total = line_total;
+exports.apply_pct_discount = apply_pct_discount;
+exports.apply_fixed_coupon = apply_fixed_coupon;
+exports.apply_stacked_discounts = apply_stacked_discounts;
+exports.shipping_cost = shipping_cost;
+exports.compute_tax = compute_tax;
+exports.checkout_quote = checkout_quote;
+exports.apply_gift_card = apply_gift_card;
+exports.earn_points = earn_points;
+exports.redeem_points = redeem_points;
+exports.process_refund = process_refund;
+exports.parse_checkout_request_json = parse_checkout_request_json;
+exports.vip_discount_pct = vip_discount_pct;
+exports.MAX_MONEY = 1_000_000_000;
+exports.MIN_QTY = 1;
+exports.MAX_QTY = 10_000;
+exports.MAX_PCT = 100;
+exports.MAX_TAX_BPS = 2_500;
+exports.TAX_BPS_DENOM = 10_000;
+exports.MIN_SKU_BYTES = 1;
+exports.MAX_SKU_BYTES = 64;
+exports.FREE_SHIPPING_THRESHOLD = 5_000;
+exports.STANDARD_SHIPPING_CENTS = 799;
+exports.EXPRESS_SHIPPING_CENTS = 1_999;
+exports.VIP_TIER_HIGH_THRESHOLD = 20_000;
+exports.VIP_TIER_MID_THRESHOLD = 10_000;
+function isIntInRange(value, min, max) {
+    return (typeof value === "number" &&
+        Number.isInteger(value) &&
+        value >= min &&
+        value <= max);
+}
+function assertIntInRange(name, value, min, max) {
+    if (!isIntInRange(value, min, max)) {
+        throw new RangeError(`${name} must be an integer in ${min}..=${max}`);
+    }
+}
+function assertNonNegativeInt(name, value) {
+    if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+        throw new RangeError(`${name} must be a non-negative integer`);
+    }
+}
+function utf8ByteLength(str) {
+    let bytes = 0;
+    for (let i = 0; i < str.length; i++) {
+        const code = str.charCodeAt(i);
+        if (code <= 0x7f) {
+            bytes += 1;
+        }
+        else if (code <= 0x7ff) {
+            bytes += 2;
+        }
+        else if (code >= 0xd800 && code <= 0xdbff) {
+            if (i + 1 < str.length) {
+                const next = str.charCodeAt(i + 1);
+                if (next >= 0xdc00 && next <= 0xdfff) {
+                    bytes += 4;
+                    i += 1;
+                    continue;
+                }
+            }
+            bytes += 3;
+        }
+        else {
+            bytes += 3;
+        }
+    }
+    return bytes;
+}
+// Ticket 1 — Line Item Subtotal
+function line_total(unit_cents, qty) {
+    assertIntInRange("unit_cents", unit_cents, 0, exports.MAX_MONEY);
+    assertIntInRange("qty", qty, exports.MIN_QTY, exports.MAX_QTY);
+    const total = unit_cents * qty;
+    if (total > exports.MAX_MONEY) {
+        throw new RangeError(`line total (${total}) exceeds maximum Money (${exports.MAX_MONEY})`);
+    }
+    return total;
+}
+// Ticket 2 — Percentage Discount
+function apply_pct_discount(subtotal, pct) {
+    assertIntInRange("subtotal", subtotal, 0, exports.MAX_MONEY);
+    assertIntInRange("pct", pct, 0, exports.MAX_PCT);
+    const discount = Math.floor((subtotal * pct) / 100);
+    return subtotal - discount;
+}
+// Ticket 3 — Fixed-Amount Coupon
+function apply_fixed_coupon(subtotal, coupon_cents) {
+    assertIntInRange("subtotal", subtotal, 0, exports.MAX_MONEY);
+    assertIntInRange("coupon_cents", coupon_cents, 0, exports.MAX_MONEY);
+    if (coupon_cents >= subtotal) {
+        return 0;
+    }
+    return subtotal - coupon_cents;
+}
+function applyDiscountPipeline(subtotal, spec) {
+    const afterPct = apply_pct_discount(subtotal, spec.pct);
+    return apply_fixed_coupon(afterPct, spec.coupon_cents);
+}
+function apply_stacked_discounts(subtotal, pct, coupon_cents) {
+    return applyDiscountPipeline(subtotal, { pct, coupon_cents });
+}
+// Ticket 5 — Tiered Shipping with Free-Shipping Threshold
+function shipping_cost(discounted_subtotal, is_express) {
+    assertIntInRange("discounted_subtotal", discounted_subtotal, 0, exports.MAX_MONEY);
+    if (discounted_subtotal === 0) {
+        return 0;
+    }
+    if (is_express) {
+        return exports.EXPRESS_SHIPPING_CENTS;
+    }
+    if (discounted_subtotal >= exports.FREE_SHIPPING_THRESHOLD) {
+        return 0;
+    }
+    return exports.STANDARD_SHIPPING_CENTS;
+}
+// Ticket 6 — Sales Tax in Basis Points
+function compute_tax(taxable_amount, tax_bps) {
+    assertIntInRange("taxable_amount", taxable_amount, 0, exports.MAX_MONEY);
+    assertIntInRange("tax_bps", tax_bps, 0, exports.MAX_TAX_BPS);
+    return Math.floor((taxable_amount * tax_bps) / exports.TAX_BPS_DENOM);
+}
+function buildQuote(input) {
+    const discounted = applyDiscountPipeline(input.subtotal, input.discount);
+    const shipping = shipping_cost(discounted, input.is_express);
+    const tax = compute_tax(discounted, input.tax_bps);
+    const total = discounted + shipping + tax;
+    return { discounted, shipping, tax, total };
+}
+function checkout_quote(subtotal, pct, coupon_cents, tax_bps, is_express) {
+    return buildQuote({
+        subtotal,
+        discount: { pct, coupon_cents },
+        tax_bps,
+        is_express,
+    });
+}
+// Ticket 8 — Gift Card Split Payment
+function apply_gift_card(total, gift_balance) {
+    assertNonNegativeInt("total", total);
+    assertIntInRange("gift_balance", gift_balance, 0, exports.MAX_MONEY);
+    const gift_used = Math.min(total, gift_balance);
+    const card_charge = total - gift_used;
+    const gift_remaining = gift_balance - gift_used;
+    return { gift_used, card_charge, gift_remaining };
+}
+// Ticket 9 — Loyalty Points Earning & Redemption Cap
+function earn_points(card_charge) {
+    assertNonNegativeInt("card_charge", card_charge);
+    return Math.floor(card_charge / 100);
+}
+function redeem_points(total, points) {
+    assertNonNegativeInt("total", total);
+    assertNonNegativeInt("points", points);
+    return Math.min(points, Math.floor(total / 2));
+}
+// Ticket 10 — Partial Refund with Cumulative Cap
+function process_refund(paid_total, already_refunded, refund_request) {
+    if (!isIntInRange(paid_total, 0, exports.MAX_MONEY)) {
+        return {
+            ok: false,
+            error: `paid_total must be an integer in 0..=${exports.MAX_MONEY}`,
+        };
+    }
+    if (!isIntInRange(already_refunded, 0, exports.MAX_MONEY)) {
+        return {
+            ok: false,
+            error: `already_refunded must be an integer in 0..=${exports.MAX_MONEY}`,
+        };
+    }
+    if (!isIntInRange(refund_request, 0, exports.MAX_MONEY)) {
+        return {
+            ok: false,
+            error: `refund_request must be an integer in 0..=${exports.MAX_MONEY}`,
+        };
+    }
+    if (already_refunded > paid_total) {
+        return {
+            ok: false,
+            error: "already_refunded cannot exceed paid_total",
+        };
+    }
+    if (refund_request === 0) {
+        return {
+            ok: false,
+            error: "refund_request must be greater than 0",
+        };
+    }
+    const refundable = paid_total - already_refunded;
+    if (refund_request > refundable) {
+        return {
+            ok: false,
+            error: "refund_request exceeds remaining refundable amount",
+        };
+    }
+    const new_refunded = already_refunded + refund_request;
+    const remaining_refundable = paid_total - new_refunded;
+    return {
+        ok: true,
+        value: { new_refunded, remaining_refundable },
+    };
+}
+// Ticket 11 — JSON Checkout Request Trust Boundary
+function hasOwn(obj, key) {
+    return Object.prototype.hasOwnProperty.call(obj, key);
+}
+function parse_checkout_request_json(raw) {
+    if (typeof raw !== "string") {
+        return { ok: false, error: "input must be a JSON string" };
+    }
+    let parsed;
+    try {
+        parsed = JSON.parse(raw);
+    }
+    catch (err) {
+        const msg = err instanceof Error ? err.message : "invalid JSON";
+        return { ok: false, error: `JSON parse error: ${msg}` };
+    }
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+        return { ok: false, error: "checkout request must be a JSON object" };
+    }
+    const obj = parsed;
+    if (!hasOwn(obj, "sku") || typeof obj.sku !== "string") {
+        return { ok: false, error: "sku must be a string" };
+    }
+    const skuBytes = utf8ByteLength(obj.sku);
+    if (skuBytes < exports.MIN_SKU_BYTES || skuBytes > exports.MAX_SKU_BYTES) {
+        return {
+            ok: false,
+            error: `sku UTF-8 byte length must be in ${exports.MIN_SKU_BYTES}..=${exports.MAX_SKU_BYTES}`,
+        };
+    }
+    if (!hasOwn(obj, "unit_cents") || !isIntInRange(obj.unit_cents, 0, exports.MAX_MONEY)) {
+        return {
+            ok: false,
+            error: `unit_cents must be an integer in 0..=${exports.MAX_MONEY}`,
+        };
+    }
+    if (!hasOwn(obj, "qty") || !isIntInRange(obj.qty, exports.MIN_QTY, exports.MAX_QTY)) {
+        return {
+            ok: false,
+            error: `qty must be an integer in ${exports.MIN_QTY}..=${exports.MAX_QTY}`,
+        };
+    }
+    if (!hasOwn(obj, "pct") || !isIntInRange(obj.pct, 0, exports.MAX_PCT)) {
+        return {
+            ok: false,
+            error: `pct must be an integer in 0..=${exports.MAX_PCT}`,
+        };
+    }
+    if (!hasOwn(obj, "coupon_cents") ||
+        !isIntInRange(obj.coupon_cents, 0, exports.MAX_MONEY)) {
+        return {
+            ok: false,
+            error: `coupon_cents must be an integer in 0..=${exports.MAX_MONEY}`,
+        };
+    }
+    if (!hasOwn(obj, "tax_bps") || !isIntInRange(obj.tax_bps, 0, exports.MAX_TAX_BPS)) {
+        return {
+            ok: false,
+            error: `tax_bps must be an integer in 0..=${exports.MAX_TAX_BPS}`,
+        };
+    }
+    if (!hasOwn(obj, "is_express") || typeof obj.is_express !== "boolean") {
+        return { ok: false, error: "is_express must be a boolean" };
+    }
+    return {
+        ok: true,
+        value: {
+            sku: obj.sku,
+            unit_cents: obj.unit_cents,
+            qty: obj.qty,
+            pct: obj.pct,
+            coupon_cents: obj.coupon_cents,
+            tax_bps: obj.tax_bps,
+            is_express: obj.is_express,
+        },
+    };
+}
+// Ticket 12 — VIP Tiered Discount
+function vip_discount_pct(subtotal) {
+    assertIntInRange("subtotal", subtotal, 0, exports.MAX_MONEY);
+    if (subtotal >= exports.VIP_TIER_HIGH_THRESHOLD) {
+        return 20;
+    }
+    if (subtotal >= exports.VIP_TIER_MID_THRESHOLD) {
+        return 10;
+    }
+    return 5;
+}

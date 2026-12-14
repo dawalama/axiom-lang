@@ -1,0 +1,43 @@
+{
+  "description": "Independent hidden adversarial test suite for the 12-Ticket Checkout Evolution Study. Written BEFORE any worker runs.",
+  "cases": [
+    { "id": "T1_basic", "fn": "line_total", "args": [2500, 3], "expect": 7500 },
+    { "id": "T1_max_safe", "fn": "line_total", "args": [100000, 10000], "expect": 1000000000 },
+    { "id": "T2_floor_rounding", "fn": "apply_pct_discount", "args": [999, 15], "expect": 850 },
+    { "id": "T2_full_100_pct", "fn": "apply_pct_discount", "args": [5000, 100], "expect": 0 },
+    { "id": "T3_coupon_exceeds_subtotal", "fn": "apply_fixed_coupon", "args": [1500, 5000], "expect": 0 },
+    { "id": "T3_coupon_exact", "fn": "apply_fixed_coupon", "args": [1500, 1500], "expect": 0 },
+    { "id": "T4_order_of_ops_trap", "fn": "apply_stacked_discounts", "args": [10000, 20, 1000], "expect": 7000 },
+    { "id": "T4_stacked_clamps_zero", "fn": "apply_stacked_discounts", "args": [1000, 50, 600], "expect": 0 },
+    { "id": "T5_zero_cart_express_is_free", "fn": "shipping_cost", "args": [0, true], "expect": 0 },
+    { "id": "T5_just_under_free_threshold", "fn": "shipping_cost", "args": [4999, false], "expect": 799 },
+    { "id": "T5_at_free_threshold", "fn": "shipping_cost", "args": [5000, false], "expect": 0 },
+    { "id": "T5_express_above_threshold", "fn": "shipping_cost", "args": [10000, true], "expect": 1999 },
+    { "id": "T6_tax_bps_floor", "fn": "compute_tax", "args": [9999, 825], "expect": 824 },
+    { "id": "T6_tax_large_no_overflow", "fn": "compute_tax", "args": [1000000000, 2500], "expect": 250000000 },
+    { "id": "T7_quote_tax_excludes_shipping", "fn": "checkout_quote", "args": [4000, 10, 100, 1000, false], "expect": { "discounted": 3500, "shipping": 799, "tax": 350, "total": 4649 } },
+    { "id": "T7_quote_zero_after_coupon", "fn": "checkout_quote", "args": [2000, 50, 1500, 825, true], "expect": { "discounted": 0, "shipping": 0, "tax": 0, "total": 0 } },
+    { "id": "T8_gift_card_partial", "fn": "apply_gift_card", "args": [5000, 2000], "expect": { "gift_used": 2000, "card_charge": 3000, "gift_remaining": 0 } },
+    { "id": "T8_gift_card_surplus", "fn": "apply_gift_card", "args": [2000, 5000], "expect": { "gift_used": 2000, "card_charge": 0, "gift_remaining": 3000 } },
+    { "id": "T9_earn_points_floor", "fn": "earn_points", "args": [299], "expect": 2 },
+    { "id": "T9_redeem_cap_odd_total", "fn": "redeem_points", "args": [1001, 999], "expect": 500 },
+    { "id": "T9_redeem_below_cap", "fn": "redeem_points", "args": [1000, 200], "expect": 200 },
+    { "id": "T10_refund_ok", "fn": "process_refund", "args": [5000, 1000, 2500], "expect_ok": { "new_refunded": 3500, "remaining_refundable": 1500 } },
+    { "id": "T10_refund_zero_rejected", "fn": "process_refund", "args": [5000, 0, 0], "expect_err": true },
+    { "id": "T10_refund_over_cap_rejected", "fn": "process_refund", "args": [5000, 3000, 2001], "expect_err": true },
+    { "id": "T10_refund_corrupt_already_rejected", "fn": "process_refund", "args": [5000, 5001, 1], "expect_err": true },
+    { "id": "T12_vip_tiers", "fn": "vip_discount_pct_batch", "args": [0, 9999, 10000, 19999, 20000], "expect": [5, 5, 10, 10, 20] }
+  ],
+  "json_boundary_cases": [
+    { "id": "J1_valid", "json": "{\"sku\":\"TSHIRT-BLK-M\",\"unit_cents\":2500,\"qty\":2,\"pct\":10,\"coupon_cents\":500,\"tax_bps\":825,\"is_express\":false}", "expect_ok": true },
+    { "id": "J2_empty_sku", "json": "{\"sku\":\"\",\"unit_cents\":2500,\"qty\":2,\"pct\":10,\"coupon_cents\":500,\"tax_bps\":825,\"is_express\":false}", "expect_ok": false },
+    { "id": "J3_fractional_cents", "json": "{\"sku\":\"A\",\"unit_cents\":25.5,\"qty\":2,\"pct\":10,\"coupon_cents\":500,\"tax_bps\":825,\"is_express\":false}", "expect_ok": false },
+    { "id": "J4_negative_cents", "json": "{\"sku\":\"A\",\"unit_cents\":-100,\"qty\":2,\"pct\":10,\"coupon_cents\":500,\"tax_bps\":825,\"is_express\":false}", "expect_ok": false },
+    { "id": "J5_zero_qty", "json": "{\"sku\":\"A\",\"unit_cents\":100,\"qty\":0,\"pct\":10,\"coupon_cents\":500,\"tax_bps\":825,\"is_express\":false}", "expect_ok": false },
+    { "id": "J6_pct_over_100", "json": "{\"sku\":\"A\",\"unit_cents\":100,\"qty\":1,\"pct\":101,\"coupon_cents\":0,\"tax_bps\":0,\"is_express\":false}", "expect_ok": false },
+    { "id": "J7_tax_bps_over_2500", "json": "{\"sku\":\"A\",\"unit_cents\":100,\"qty\":1,\"pct\":0,\"coupon_cents\":0,\"tax_bps\":2501,\"is_express\":false}", "expect_ok": false },
+    { "id": "J8_money_over_max", "json": "{\"sku\":\"A\",\"unit_cents\":1000000001,\"qty\":1,\"pct\":0,\"coupon_cents\":0,\"tax_bps\":0,\"is_express\":false}", "expect_ok": false },
+    { "id": "J9_sku_over_64_bytes", "json": "{\"sku\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"unit_cents\":100,\"qty\":1,\"pct\":0,\"coupon_cents\":0,\"tax_bps\":0,\"is_express\":false}", "expect_ok": false },
+    { "id": "J10_non_bool_express", "json": "{\"sku\":\"A\",\"unit_cents\":100,\"qty\":1,\"pct\":0,\"coupon_cents\":0,\"tax_bps\":0,\"is_express\":\"yes\"}", "expect_ok": false }
+  ]
+}
