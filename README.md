@@ -16,7 +16,7 @@ When AI agents generate code at scale, **correctness debt** — the growing set 
 - **`@boundary(json)` trust edges** — annotate a struct with `@boundary(json)` and Axiom generates `<Struct>_parse_json(raw: Bytes) -> Result[Struct, Str]` that recursively validates JSON shape, nested structs, `List[T]`, `Option[T]`, integer ranges, and every refinement predicate at ingress.
 - **Protected specifications & anti-gaming** — `AX-SPEC-001` rejects contradictory/vacuous preconditions, `AX-SPEC-002` warns on trivial/tautological postconditions, and `axiomc check-compat <old.ax> <new.ax>` uses Z3 to prove that an edit did not tighten `requires`, weaken `ensures`, or escalate `cap` permissions.
 - **Semantic agent API (read, patch, fix)** — `axiomc query <summary|contract|callers|capabilities>`, `axiomc patch --node <id> --expr <expr>`, and deterministic `axiomc fix` let agents operate on the checked program graph instead of brittle text diffs.
-- **Multi-file modules & embeddable library targets** — `import "relative/file.ax";` composes multi-file projects, and `axiomc build --target=rust-lib|wasm-pkg` emits safe Rust crates and TypeScript `.d.ts` packages for embedding into web & desktop shells.
+- **Multi-file modules & embeddable library targets** — `import "relative/file.ax";` composes multi-file projects, and `axiomc build --target=rust-lib|wasm-pkg` emits safe Rust crates with runtime host boundary precondition guards (`*_checked` fallible wrappers) and 64-bit `bigint` TypeScript `.d.ts` packages for embedding into web & desktop shells.
 - **Verified-release profiles & artifact manifests** — `--profile=verified-release` forbids skipping proofs, mandates overflow & termination verification, supports `--compat-base <old.ax>`, and writes `axiom.manifest.json` with SHA-256 hashes of all sources and compiler/solver versions.
 - **Semantic PR diffs & staleness-safe patching** — `axiomc diff <old.ax> <new.ax>` reports added/modified/removed functions, Z3 contract preservation, capability deltas, and spec-approval requirements; `axiomc patch --expected-sha256` prevents stale edits.
 - **Machine-readable repair loops** — `axiomc check --format=json` emits stable `AX-*` codes, exact AST node IDs, expected predicates, concrete Z3 counterexamples, and `suggested_fix_kind` hints.
@@ -45,7 +45,7 @@ An initial 5-task smoke test (ledger transfer with conservation of funds, JSON a
 brew install z3            # macOS
 # sudo apt-get install z3  # Debian/Ubuntu
 
-# Run the full test suite (81 tests: 76 unit + 5 integration tests including differential runtime & host lib consumption)
+# Run the full test suite (83 tests: 77 unit + 6 integration tests including verified-release evolution, differential runtime & host boundary enforcement)
 cargo test --workspace
 
 # Build the compiler

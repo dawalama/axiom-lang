@@ -5,7 +5,7 @@ import "types.ax";
 // calculation and branch-reassigned tiered policy) while preserving 100% of
 // Step 8's contracts (verified by `axiomc diff step8 step9`).
 
-fn transfer(sender: U64, receiver: U64, amount: U64) -> TransferOut
+fn transfer(sender: Money, receiver: Money, amount: Money) -> TransferOut
     requires (amount <= sender)
     ensures (result.sender_after == sender - amount)
     ensures (result.receiver_after == receiver + amount)
@@ -19,8 +19,11 @@ fn transfer(sender: U64, receiver: U64, amount: U64) -> TransferOut
     };
 }
 
-fn transfer_with_fee(sender: U64, receiver: U64, amount: U64, fee_bps: FeeBps) -> FeeTransferOut
+fn transfer_with_fee(sender: Money, receiver: Money, amount: Money, fee_bps: FeeBps) -> FeeTransferOut
     requires (sender >= amount + (amount * fee_bps) / 10000)
+    ensures (result.fee == (amount * fee_bps) / 10000)
+    ensures (result.sender_after == sender - amount - result.fee)
+    ensures (result.receiver_after == receiver + amount)
     ensures (result.sender_after + result.receiver_after + result.fee == sender + receiver)
     ensures (result.fee <= amount)
 {
@@ -35,7 +38,7 @@ fn transfer_with_fee(sender: U64, receiver: U64, amount: U64, fee_bps: FeeBps) -
     };
 }
 
-fn refund(merchant: U64, customer: U64, amount: U64) -> TransferOut
+fn refund(merchant: Money, customer: Money, amount: Money) -> TransferOut
     requires (amount <= merchant)
     ensures (result.sender_after == merchant - amount)
     ensures (result.receiver_after == customer + amount)
@@ -44,13 +47,13 @@ fn refund(merchant: U64, customer: U64, amount: U64) -> TransferOut
     return transfer(merchant, customer, amount);
 }
 
-fn convert_currency(amount: U64, rate_micro: RateMicro) -> U64
+fn convert_currency(amount: Money, rate_micro: RateMicro) -> U64
     ensures (result == (amount * rate_micro) / 1000000)
 {
     return (amount * rate_micro) / 1000000;
 }
 
-fn check_daily_limit(spent_today: U64, daily_limit: U64, amount: U64) -> Result[U64, Str] {
+fn check_daily_limit(spent_today: Money, daily_limit: Money, amount: Money) -> Result[U64, Str] {
     if (spent_today > daily_limit) {
         return Err("daily limit already exceeded");
     }
@@ -62,9 +65,9 @@ fn check_daily_limit(spent_today: U64, daily_limit: U64, amount: U64) -> Result[
 
 fn guarded_transfer(
     status: AccountStatus,
-    sender: U64,
-    receiver: U64,
-    amount: U64,
+    sender: Money,
+    receiver: Money,
+    amount: Money,
     fee_bps: FeeBps,
 ) -> Result[FeeTransferOut, Str] {
     match (status) {

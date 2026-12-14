@@ -3,9 +3,9 @@ import "step5_daily_limits.ax";
 // Step 6: Add account freeze enforcement via exhaustive enum matching.
 fn guarded_transfer(
     status: AccountStatus,
-    sender: U64,
-    receiver: U64,
-    amount: U64,
+    sender: Money,
+    receiver: Money,
+    amount: Money,
     fee_bps: FeeBps,
 ) -> Result[FeeTransferOut, Str] {
     match (status) {

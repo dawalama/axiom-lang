@@ -165,6 +165,20 @@ fn transfer(sender: U64, receiver: U64, amount: U64) -> TransferOut
     ensures (result.receiver_after == receiver + amount)
 { return TransferOut { sender_after: sender + amount, receiver_after: receiver - amount }; }",
         ),
+        (
+            "no-op transfer_with_fee (preserves sum, violates exact fee/balances)",
+            "type Money = U64 where (self <= 100000000000);
+type FeeBps = U64 where (self <= 10000);
+struct FeeTransferOut { sender_after: U64, receiver_after: U64, fee: U64 }
+fn transfer_with_fee(sender: Money, receiver: Money, amount: Money, fee_bps: FeeBps) -> FeeTransferOut
+    requires (sender >= amount + (amount * fee_bps) / 10000)
+    ensures (result.fee == (amount * fee_bps) / 10000)
+    ensures (result.sender_after == sender - amount - result.fee)
+    ensures (result.receiver_after == receiver + amount)
+    ensures (result.sender_after + result.receiver_after + result.fee == sender + receiver)
+    ensures (result.fee <= amount)
+{ return FeeTransferOut { sender_after: sender, receiver_after: receiver, fee: 0 }; }",
+        ),
     ];
 
     let mut rejected = 0usize;
@@ -250,6 +264,39 @@ fn main(cap log: Logger) -> Unit {
 }
 
 #[test]
+fn evolution_stages_pass_verified_release_profile() {
+    let root = workspace_root().join("benchmarks/evolution-eval");
+    let stages = [
+        "step1_transfer.ax",
+        "step2_fees.ax",
+        "step3_refunds.ax",
+        "step4_multicurrency.ax",
+        "step5_daily_limits.ax",
+        "step6_account_freeze.ax",
+        "step7_idempotency.ax",
+        "step8_policy_change.ax",
+        "step9_transformative_refactor.ax",
+    ];
+    for stage in stages {
+        let path = root.join(stage);
+        let out = Command::new(axiomc())
+            .args([
+                "check",
+                path.to_str().unwrap(),
+                "--profile=verified-release",
+            ])
+            .output()
+            .expect("run axiomc check");
+        assert!(
+            out.status.success(),
+            "stage `{stage}` failed --profile=verified-release:\nstdout: {}\nstderr: {}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
+
+#[test]
 fn real_rust_host_consumes_axiom_rust_lib() {
     let root = workspace_root();
     let step8 = root.join("benchmarks/evolution-eval/step8_policy_change.ax");
@@ -262,6 +309,7 @@ fn real_rust_host_consumes_axiom_rust_lib() {
         .args([
             "build",
             step8.to_str().unwrap(),
+            "--profile=verified-release",
             "--target=rust-lib",
             "--out-dir",
             lib_dir.to_str().unwrap(),
@@ -272,6 +320,11 @@ fn real_rust_host_consumes_axiom_rust_lib() {
         build_lib.status.success(),
         "stderr: {}",
         String::from_utf8_lossy(&build_lib.stderr)
+    );
+    let lib_rs = fs::read_to_string(lib_dir.join("src/lib.rs")).unwrap();
+    assert!(
+        lib_rs.contains("pub fn transfer_checked("),
+        "expected checked host boundary wrapper in generated lib.rs"
     );
 
     // Create a real host Rust binary crate that imports the verified Axiom crate.
@@ -299,7 +352,8 @@ step8_policy_change = {{ path = {:?} }}
         host_dir.join("src/main.rs"),
         r##"
 use step8_policy_change::{
-    tiered_fee_bps, transfer, transfer_with_fee, TransferRequest_parse_json,
+    tiered_fee_bps, transfer, transfer_checked, transfer_with_fee, transfer_with_fee_checked,
+    TransferRequest_parse_json,
 };
 
 fn main() {
@@ -308,6 +362,10 @@ fn main() {
     let t = transfer(1000, 200, 300);
     assert_eq!(t.sender_after, 700);
     assert_eq!(t.receiver_after, 500);
+    // Unverified host passing invalid preconditions or refinement violations is rejected.
+    assert!(transfer_checked(100, 200, 500).is_err());
+    assert!(transfer_with_fee_checked(10000, 500, 5000, 20_000).is_err());
+    assert!(transfer_with_fee_checked(10000, 500, 5000, 250).is_ok());
     let f = transfer_with_fee(10000, 500, 5000, 250);
     assert_eq!(f.fee, 125);
     assert_eq!(f.sender_after, 4875);

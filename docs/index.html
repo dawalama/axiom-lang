@@ -153,7 +153,7 @@
         <div class="card">
           <span class="card-icon">EMBEDDABLE CORE</span>
           <h3>Plug into existing Web &amp; Desktop apps</h3>
-          <p>Multi-file <code>import</code>s, nested <code>@boundary(json)</code> parsers, and <code>--target=rust-lib|wasm-pkg</code> (with auto-generated TypeScript <code>.d.ts</code>) let Axiom own business logic while Next.js, Axum, or Tauri own UI and I/O.</p>
+          <p>Multi-file <code>import</code>s, nested <code>@boundary(json)</code> parsers, and <code>--target=rust-lib|wasm-pkg</code> (with runtime host boundary precondition guards, <code>*_checked</code> fallible wrappers, and 64-bit <code>bigint</code> TypeScript <code>.d.ts</code>) let Axiom own business logic while Next.js, Axum, or Tauri own UI and I/O.</p>
         </div>
       </div>
     </section>
@@ -168,8 +168,8 @@
           <span>Quickstart CLI, verified-release profiles, copyable LLM system prompt, and embedding <code>rust-lib</code> / <code>wasm-pkg</code>.</span>
         </a>
         <a class="cta-card" href="benchmarks.html">
-          <strong>Benchmarks &amp; 81-Test Suite &rarr;</strong>
-          <span>Initial 5-task LLM smoke test, 9-step additive &amp; transformative ledger evolution, spec-mutation coverage, and differential runtime tests.</span>
+          <strong>Benchmarks &amp; 83-Test Suite &rarr;</strong>
+          <span>Initial 5-task LLM smoke test, 9-step additive &amp; transformative ledger evolution under <code>verified-release</code>, spec-mutation coverage, and host boundary tests.</span>
         </a>
         <a class="cta-card" href="roadmap.html">
           <strong>Readiness Matrix &amp; Roadmap &rarr;</strong>
@@ -180,7 +180,7 @@
 
     <footer>
       <span>Axiom v0.4 &bull; Apache-2.0 &bull; <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener">github.com/dawalama/axiom-lang</a></span>
-      <span>81 tests passing &bull; Zero-build static docs</span>
+      <span>83 tests passing &bull; Zero-build static docs</span>
     </footer>
   </main>
 
@@ -212,14 +212,15 @@
 // to pct == 0 so it could trivially return \`price\`!
 fn discount(price: U64, pct: U64) -> U64
     requires (pct == 0)
+    ensures (result == price - (price * pct) / 100)
     ensures (result <= price)
 {
     return price;
 }`,
         buggyDiag: `{
   "functions_modified": ["discount"],
-  "contracts_checked": 2,
-  "contracts_preserved": 1,
+  "contracts_checked": 3,
+  "contracts_preserved": 2,
   "contracts_broken": [
     {
       "id": "AX-COMPAT-004",
@@ -230,11 +231,12 @@ fn discount(price: U64, pct: U64) -> U64
   ],
   "spec_approval_required": true
 }`,
-        buggyCaption: '<strong>Anti-gaming caught:</strong> Z3 proved that <code>pct = 1</code> was accepted by v1 but rejected by v2 (<code>AX-COMPAT-004</code>). The PR is blocked until the agent preserves the contract or a human approves the spec change.',
+        buggyCaption: '<strong>Contract integrity + adequacy:</strong> With an exact postcondition, a no-op <code>return price</code> fails Z3 unless the agent narrows <code>pct</code> to <code>0</code> — and <code>axiomc diff</code> catches that tightening with <code>pct = 1</code> (<code>AX-COMPAT-004</code>).',
         fixedCode: `// Transformative refactor: internal formula rewritten while
-// preserving 100% of v1's preconditions and postconditions.
+// preserving 100% of v1's preconditions and exact postconditions.
 fn discount(price: U64, pct: U64) -> U64
     requires (pct <= 100)
+    ensures (result == price - (price * pct) / 100)
     ensures (result <= price)
 {
     let off: U64 = (price * pct) / 100;
@@ -242,8 +244,8 @@ fn discount(price: U64, pct: U64) -> U64
 }`,
         fixedDiag: `{
   "functions_modified": ["discount"],
-  "contracts_checked": 2,
-  "contracts_preserved": 2,
+  "contracts_checked": 3,
+  "contracts_preserved": 3,
   "contracts_broken": [],
   "capability_changes": [],
   "spec_approval_required": false

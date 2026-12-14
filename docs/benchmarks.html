@@ -36,17 +36,17 @@
         <div class="card">
           <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">BENCHMARK A: ADDITIVE</span>
           <h3>8-Step Evolving Ledger</h3>
-          <p>9 multi-file modules (<code>types.ax</code> &rarr; <code>step1_transfer.ax</code> &hellip; <code>step8_policy_change.ax</code>): transfers, fees, refunds, multi-currency, daily limits, freezes, <code>Map</code> idempotency, and tiered fee policy with loop-invariant batch settlement. Discharges <strong>29 Z3 proofs</strong> + <strong>56 <code>check-compat</code> proofs</strong> with 0 regressions.</p>
+          <p>9 multi-file modules (<code>types.ax</code> &rarr; <code>step1_transfer.ax</code> &hellip; <code>step8_policy_change.ax</code>): transfers, fees, refunds, multi-currency, daily limits, freezes, <code>Map</code> idempotency, and tiered fee policy with loop-invariant batch settlement. All stages pass <code>--profile=verified-release</code> (<strong>74 Z3 proofs</strong> on <code>step8</code>, including static overflow &amp; termination).</p>
         </div>
         <div class="card">
           <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">BENCHMARK B: TRANSFORMATIVE</span>
           <h3>In-Place Refactor Verification</h3>
-          <p><code>step9_transformative_refactor.ax</code> rewrites existing <code>transfer</code>, <code>transfer_with_fee</code>, and <code>tiered_fee_bps</code> internals in place. <code>axiomc diff step8 step9</code> proves all contracts preserved with <code>spec_approval_required: false</code>.</p>
+          <p><code>step9_transformative_refactor.ax</code> rewrites <code>transfer</code>, <code>transfer_with_fee</code>, and <code>tiered_fee_bps</code> internals in place under <code>--profile=verified-release</code> (<strong>70 Z3 proofs</strong>). <code>axiomc diff step8 step9</code> proves all contracts preserved with <code>spec_approval_required: false</code>.</p>
         </div>
         <div class="card">
           <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">SPEC MUTATION COVERAGE</span>
-          <h3>100% Behavioral Mutant Rejection</h3>
-          <p>Automated spec-mutation tests inject zero-fee, max-fee, no-op transfer, and opposite-direction transfer mutants into the ledger specs — Z3 rejects 4/4 behavioral mutants statically.</p>
+          <h3>5 / 5 Tested Behavioral Mutants Rejected</h3>
+          <p>Automated spec-mutation tests inject zero-fee, max-fee, no-op transfer, opposite-direction transfer, and no-op <code>transfer_with_fee</code> mutants into the ledger specs — Z3 rejects 5/5 tested behavioral mutants statically.</p>
         </div>
       </div>
     </section>
@@ -105,12 +105,12 @@
       </div>
     </section>
 
-    <!-- 81-TEST SUITE -->
+    <!-- 83-TEST SUITE -->
     <section>
       <span class="eyebrow">Verified in CI &bull; cargo test --workspace</span>
-      <h2>81-Test Compiler, Verifier &amp; Differential Suite</h2>
+      <h2>83-Test Compiler, Verifier &amp; Differential Suite</h2>
       <p class="lead">
-        All 81 tests run on every commit alongside <code>cargo fmt --check</code> and <code>cargo clippy -- -D warnings</code>.
+        All 83 tests run on every commit alongside <code>cargo fmt --check</code> and <code>cargo clippy -- -D warnings</code>.
       </p>
 
       <div class="table-wrap">
@@ -145,8 +145,8 @@
             </tr>
             <tr>
               <td><code>axiom-codegen-rust</code></td>
-              <td><span class="pill ok">7 passed</span></td>
-              <td><code>#![forbid(unsafe_code)]</code> Rust output, checked math, capability/region threading, <code>?</code>, <code>BTreeMap</code>, nested <code>@boundary(json)</code></td>
+              <td><span class="pill ok">8 passed</span></td>
+              <td><code>#![forbid(unsafe_code)]</code> Rust output, checked math, host boundary precondition guards &amp; <code>*_checked</code> wrappers, 64-bit <code>bigint</code> TS bindings, capability/region threading, <code>?</code>, <code>BTreeMap</code>, nested <code>@boundary(json)</code></td>
             </tr>
             <tr>
               <td><code>axiom-rt</code></td>
@@ -155,8 +155,8 @@
             </tr>
             <tr>
               <td><code>axiom-cli</code> (integration)</td>
-              <td><span class="pill ok">5 passed</span></td>
-              <td><code>--profile=verified-release</code> + SHA-256 <code>axiom.manifest.json</code>, <code>axiomc diff</code> transformative refactor, spec-mutation coverage, differential runtime vs. SMT semantics, real Rust host consuming <code>rust-lib</code></td>
+              <td><span class="pill ok">6 passed</span></td>
+              <td><code>--profile=verified-release</code> + SHA-256 <code>axiom.manifest.json</code>, all 9 evolution stages under strict <code>verified-release</code>, <code>axiomc diff</code> transformative refactor, 5-mutant spec-mutation coverage, differential runtime vs. SMT semantics, real Rust host boundary enforcement</td>
             </tr>
           </tbody>
         </table>

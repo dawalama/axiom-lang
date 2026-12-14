@@ -1,7 +1,7 @@
 import "step4_multicurrency.ax";
 
 // Step 5: Add daily transaction limit enforcement.
-fn check_daily_limit(spent_today: U64, daily_limit: U64, amount: U64) -> Result[U64, Str] {
+fn check_daily_limit(spent_today: Money, daily_limit: Money, amount: Money) -> Result[U64, Str] {
     if (spent_today > daily_limit) {
         return Err("daily limit already exceeded");
     }

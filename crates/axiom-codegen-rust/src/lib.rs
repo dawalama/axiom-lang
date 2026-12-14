@@ -305,15 +305,98 @@ impl<'a> Generator<'a> {
         let ret_rust = self.rust_type(&ret);
         let params = self.rust_params(&f.params);
         let vis = if self.lib_mode { "pub " } else { "" };
+        let guards = if self.lib_mode {
+            self.collect_boundary_guards(f)
+        } else {
+            Vec::new()
+        };
         self.line(&format!(
             "{vis}fn {name}({}) -> {ret_rust} {{",
             params.join(", ")
         ));
         self.indent += 1;
+        for (cond, msg) in &guards {
+            self.line(&format!("assert!({cond}, {msg:?});"));
+        }
         self.block(&f.body);
         self.indent -= 1;
         self.line("}");
         self.blank();
+
+        if self.lib_mode && !guards.is_empty() {
+            self.line(&format!(
+                "pub fn {name}_checked({}) -> Result<{ret_rust}, axiom_rt::BoundaryErr> {{",
+                params.join(", ")
+            ));
+            self.indent += 1;
+            for (cond, msg) in &guards {
+                self.line(&format!(
+                    "if !({cond}) {{ return Err(axiom_rt::BoundaryErr::new({msg:?})); }}"
+                ));
+            }
+            let forward_args: Vec<String> = f
+                .params
+                .iter()
+                .map(|param| match param {
+                    Param::Value { name, .. }
+                    | Param::Region { name, .. }
+                    | Param::Cap { name, .. } => rust_ident(name),
+                })
+                .collect();
+            self.line(&format!("Ok({name}({}))", forward_args.join(", ")));
+            self.indent -= 1;
+            self.line("}");
+            self.blank();
+        }
+    }
+
+    fn collect_boundary_guards(&mut self, f: &FnDecl) -> Vec<(String, String)> {
+        let mut guards = Vec::new();
+        for param in &f.params {
+            if let Param::Value { name, ty, .. } = param {
+                let mut cur = type_from_expr(self.checked, ty);
+                let mut preds = Vec::new();
+                while let Type::Named(alias_name) = &cur {
+                    if let Some(alias) = self.checked.aliases.get(alias_name).cloned() {
+                        if let Some(pred) = alias.predicate {
+                            preds.push(pred);
+                        }
+                        cur = alias.base;
+                    } else {
+                        break;
+                    }
+                }
+                // Check base refinements before outer refinements.
+                preds.reverse();
+                let ident = rust_ident(name);
+                let self_expr = if self.is_copy(&cur) {
+                    ident
+                } else {
+                    format!("{ident}.clone()")
+                };
+                for pred in preds {
+                    let prev_self = self.self_name.replace(self_expr.clone());
+                    let cond = self.expr(&pred);
+                    self.self_name = prev_self;
+                    let pred_src = pred.to_source().replace('"', "'");
+                    let msg = format!(
+                        "Axiom boundary precondition violated in `{}`: parameter `{name}` violates refinement `{pred_src}`",
+                        f.name
+                    );
+                    guards.push((cond, msg));
+                }
+            }
+        }
+        for req in &f.requires {
+            let cond = self.expr(req);
+            let req_src = req.to_source().replace('"', "'");
+            let msg = format!(
+                "Axiom boundary precondition violated in `{}`: requires `{req_src}`",
+                f.name
+            );
+            guards.push((cond, msg));
+        }
+        guards
     }
 
     fn rust_params(&mut self, params: &[Param]) -> Vec<String> {
@@ -838,7 +921,8 @@ fn rust_ident(name: &str) -> String {
 
 fn ts_type(checked: &CheckedProgram, ty: &Type) -> String {
     match checked.resolve_named(ty) {
-        Type::U8 | Type::U32 | Type::U64 | Type::I64 | Type::F64 => "number".to_string(),
+        Type::U8 | Type::U32 | Type::F64 => "number".to_string(),
+        Type::U64 | Type::I64 => "bigint".to_string(),
         Type::Bool => "boolean".to_string(),
         Type::Str => "string".to_string(),
         Type::Bytes => "Uint8Array".to_string(),
@@ -912,12 +996,25 @@ fn generate_ts_declarations(program: &Program, checked: &CheckedProgram) -> Stri
                         .value_params()
                         .map(|(n, ty)| format!("{n}: {}", ts_type(checked, ty)))
                         .collect();
+                    let ret_ts = ts_type(checked, &sig.ret);
                     out.push_str(&format!(
                         "export function {}({}): {};\n",
                         f.name,
                         params.join(", "),
-                        ts_type(checked, &sig.ret)
+                        ret_ts
                     ));
+                    let has_guards = !f.requires.is_empty()
+                        || sig.value_params().any(|(_, ty)| {
+                            matches!(ty, Type::Named(name) if checked.aliases.get(name).and_then(|a| a.predicate.as_ref()).is_some())
+                        });
+                    if has_guards {
+                        out.push_str(&format!(
+                            "export function {}_checked({}): {{ ok: true; value: {} }} | {{ ok: false; error: string }};\n",
+                            f.name,
+                            params.join(", "),
+                            ret_ts
+                        ));
+                    }
                 }
             }
             Item::Fn(_) => {}
@@ -1062,5 +1159,35 @@ fn demo() -> Map[Str, U64] {
         assert!(code.contains("axiom_rt::json::as_array"));
         assert!(code.contains("axiom_rt::json::get_optional_field"));
         assert!(code.contains("std::collections::BTreeMap"));
+    }
+
+    #[test]
+    fn lib_mode_emits_boundary_guards_checked_wrapper_and_bigint_ts() {
+        let source = r#"
+type FeeBps = U64 where (self <= 10000);
+
+fn compute_fee(amount: U64, bps: FeeBps) -> U64
+    requires (amount <= 1000000000000)
+    ensures (result <= amount)
+{
+    return (amount * bps) / 10000;
+}
+"#;
+        let parsed = parse(source);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let typed = axiom_types::check(&parsed.program);
+        assert!(!typed.has_errors(), "{:?}", typed.diagnostics);
+        let lib = generate_lib(&parsed.program, &typed.program, &typed.expr_types);
+        assert!(lib.lib_rs.contains("pub fn compute_fee("));
+        assert!(lib.lib_rs.contains("assert!((bps <= 10000u64)"));
+        assert!(lib.lib_rs.contains("assert!((amount <= 1000000000000u64)"));
+        assert!(lib.lib_rs.contains("pub fn compute_fee_checked("));
+        assert!(lib.lib_rs.contains("Result<u64, axiom_rt::BoundaryErr>"));
+        assert!(lib
+            .index_dts
+            .contains("export function compute_fee(amount: bigint, bps: bigint): bigint;"));
+        assert!(lib
+            .index_dts
+            .contains("export function compute_fee_checked(amount: bigint, bps: bigint):"));
     }
 }

@@ -1,7 +1,7 @@
 import "step2_fees.ax";
 
 // Step 3: Add refunds with exact reversal + conservation proofs.
-fn refund(merchant: U64, customer: U64, amount: U64) -> TransferOut
+fn refund(merchant: Money, customer: Money, amount: Money) -> TransferOut
     requires (amount <= merchant)
     ensures (result.sender_after == merchant - amount)
     ensures (result.receiver_after == customer + amount)

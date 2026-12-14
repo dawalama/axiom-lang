@@ -1,7 +1,8 @@
-// Shared domain types for the 8-step Software Evolution Benchmark.
+// Shared domain types for the Software Evolution Benchmark.
 type AccountId = Str where (utf8_len(self) >= 1 and utf8_len(self) <= 64);
+type Money = U64 where (self <= 100000000000);
 type FeeBps = U64 where (self <= 10000);
-type RateMicro = U64 where (self > 0);
+type RateMicro = U64 where (self > 0 and self <= 100000000);
 
 enum AccountStatus {
     Active,
@@ -23,6 +24,6 @@ struct FeeTransferOut {
 struct TransferRequest {
     from_id: AccountId,
     to_id: AccountId,
-    amount: U64,
+    amount: Money,
     fee_bps: FeeBps,
 }

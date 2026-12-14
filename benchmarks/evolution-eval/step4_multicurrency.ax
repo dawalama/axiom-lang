@@ -1,7 +1,7 @@
 import "step3_refunds.ax";
 
 // Step 4: Add multi-currency conversion (rate in micro-units, 1_000_000 = 1.0).
-fn convert_currency(amount: U64, rate_micro: RateMicro) -> U64
+fn convert_currency(amount: Money, rate_micro: RateMicro) -> U64
     ensures (result == (amount * rate_micro) / 1000000)
 {
     return (amount * rate_micro) / 1000000;
