@@ -26,6 +26,9 @@ pub struct VerifyOptions {
     /// Reject `while` loops that lack a `decreases(...)` metric and require
     /// every metric to be proven non-negative and strictly decreasing.
     pub strict_termination: bool,
+    /// Prove fixed-width integer arithmetic (`+`, `-`, `*`) cannot overflow or
+    /// underflow statically in Z3 instead of relying solely on runtime checks.
+    pub prove_overflow: bool,
 }
 
 impl Default for VerifyOptions {
@@ -34,6 +37,7 @@ impl Default for VerifyOptions {
             timeout_ms: 5_000,
             file: None,
             strict_termination: false,
+            prove_overflow: false,
         }
     }
 }
@@ -137,6 +141,40 @@ impl Z3Session {
         }
         Ok(output)
     }
+
+    fn check_sat(&mut self, decls: &[String], assumptions: &str) -> Result<String, String> {
+        let mut script = String::from("(push 1)\n");
+        for decl in decls {
+            script.push_str(decl);
+            script.push('\n');
+        }
+        script.push_str(&format!(
+            "(assert {assumptions})\n(check-sat)\n(echo \"AXIOM_QUERY_DONE\")\n(pop 1)\n"
+        ));
+        self.stdin
+            .write_all(script.as_bytes())
+            .map_err(|e| format!("failed to write to z3: {e}"))?;
+        self.stdin
+            .flush()
+            .map_err(|e| format!("failed to flush z3 input: {e}"))?;
+
+        let mut output = String::new();
+        loop {
+            let mut line = String::new();
+            let read = self
+                .stdout
+                .read_line(&mut line)
+                .map_err(|e| format!("failed to read z3 output: {e}"))?;
+            if read == 0 {
+                return Err("z3 terminated unexpectedly".to_string());
+            }
+            if line.trim() == "AXIOM_QUERY_DONE" {
+                break;
+            }
+            output.push_str(&line);
+        }
+        Ok(output)
+    }
 }
 
 impl Drop for Z3Session {
@@ -193,6 +231,319 @@ pub fn verify(
     result
 }
 
+/// Verify that `new_program` is contract-compatible with `old_program`:
+/// - No function in `old_program` was removed (`AX-COMPAT-001`).
+/// - Value parameter count and normalized base types match (`AX-COMPAT-002`).
+/// - Capabilities did not escalate (`AX-COMPAT-003`).
+/// - Preconditions were not tightened: `old_pre => new_pre` (`AX-COMPAT-004`).
+/// - Postconditions were not weakened: `(old_pre && new_post) => old_post` (`AX-COMPAT-005`).
+pub fn check_compat(
+    old_program: &Program,
+    old_checked: &CheckedProgram,
+    old_expr_types: &BTreeMap<NodeId, Type>,
+    new_program: &Program,
+    new_checked: &CheckedProgram,
+    new_expr_types: &BTreeMap<NodeId, Type>,
+    options: &VerifyOptions,
+) -> VerifyResult {
+    let solver = z3_version();
+    let mut result = VerifyResult {
+        solver: solver.clone(),
+        ..VerifyResult::default()
+    };
+    if solver.is_none() {
+        result.diagnostics.push(Diagnostic::warning(
+            "AX-SMT-001",
+            "solver_unavailable",
+            "Z3 was not found on PATH; contract compatibility proofs were skipped.",
+        ));
+        return result;
+    }
+    let mut session = match Z3Session::spawn(options.timeout_ms) {
+        Ok(session) => session,
+        Err(error) => {
+            result
+                .diagnostics
+                .push(Diagnostic::error("AX-SMT-003", "solver_error", error));
+            return result;
+        }
+    };
+
+    for old_fn in old_program.functions() {
+        let Some(old_sig) = old_checked.fns.get(&old_fn.name) else {
+            continue;
+        };
+        let Some(new_fn) = new_program.functions().find(|f| f.name == old_fn.name) else {
+            result.failed += 1;
+            result.checks += 1;
+            result.diagnostics.push(
+                Diagnostic::error(
+                    "AX-COMPAT-001",
+                    "contract_compatibility",
+                    format!("function `{}` was removed in the new specification", old_fn.name),
+                )
+                .at(old_fn.id, old_fn.span)
+                .with_fix_kind("restore_removed_function"),
+            );
+            continue;
+        };
+        let Some(new_sig) = new_checked.fns.get(&new_fn.name) else {
+            continue;
+        };
+
+        // 1. Check signature base types.
+        let old_params: Vec<(&str, &Type)> = old_sig.value_params().collect();
+        let new_params: Vec<(&str, &Type)> = new_sig.value_params().collect();
+        let params_compatible = old_params.len() == new_params.len()
+            && old_params.iter().zip(new_params.iter()).all(|((_, t1), (_, t2))| {
+                old_checked.normalize(t1) == new_checked.normalize(t2)
+            })
+            && old_checked.normalize(&old_sig.ret) == new_checked.normalize(&new_sig.ret);
+        if !params_compatible {
+            result.failed += 1;
+            result.checks += 1;
+            result.diagnostics.push(
+                Diagnostic::error(
+                    "AX-COMPAT-002",
+                    "contract_compatibility",
+                    format!("function `{}` changed its parameter or return types", old_fn.name),
+                )
+                .at(new_fn.id, new_fn.span)
+                .with_fix_kind("preserve_function_signature"),
+            );
+            continue;
+        }
+
+        // 2. Check capability escalation: new_caps must be a subset of old_caps.
+        for cap in &new_sig.caps {
+            if !old_sig.caps.contains(cap) {
+                result.failed += 1;
+                result.checks += 1;
+                result.diagnostics.push(
+                    Diagnostic::error(
+                        "AX-COMPAT-003",
+                        "capability_escalation",
+                        format!(
+                            "function `{}` added unauthorized capability `{cap}`",
+                            new_fn.name
+                        ),
+                    )
+                    .at(new_fn.id, new_fn.span)
+                    .with_fix_kind("remove_unauthorized_capability"),
+                );
+            }
+        }
+
+        // 3. Build shared SMT context for old and new contracts.
+        let mut old_b = Builder::new(old_checked, old_expr_types, options, old_fn, old_sig);
+        let mut new_b = Builder::new(new_checked, new_expr_types, options, new_fn, new_sig);
+        old_b.in_spec = true;
+        new_b.in_spec = true;
+
+        let mut shared_decls: Vec<String> = Vec::new();
+        let mut seen_decls: HashSet<String> = HashSet::new();
+        let mut base_bounds: Vec<String> = Vec::new();
+        let mut old_pre_terms: Vec<String> = Vec::new();
+        let mut new_pre_terms: Vec<String> = Vec::new();
+
+        for (idx, ((old_name, old_ty), (new_name, new_ty))) in
+            old_params.iter().zip(new_params.iter()).enumerate()
+        {
+            let sort = old_b.sort_of(old_ty);
+            let sym = format!("compat_p{idx}_{}", sanitize(old_name));
+            old_b.declare_const(&sym, &sort);
+            new_b.declare_const(&sym, &sort);
+            let old_term = Term {
+                smt: sym.clone(),
+                ty: (*old_ty).clone(),
+            };
+            let new_term = Term {
+                smt: sym,
+                ty: (*new_ty).clone(),
+            };
+            old_b.env.insert((*old_name).to_string(), old_term.clone());
+            new_b.env.insert((*new_name).to_string(), new_term.clone());
+
+            let mark = old_b.assumptions.len();
+            old_b.assume_bounds(&old_term);
+            base_bounds.extend(old_b.assumptions.drain(mark..));
+
+            if let Some(pred) = old_b.refinement_predicate(old_ty) {
+                let g = old_b.predicate_goal(&pred, &old_term);
+                old_pre_terms.push(g);
+            }
+            if let Some(pred) = new_b.refinement_predicate(new_ty) {
+                let g = new_b.predicate_goal(&pred, &new_term);
+                new_pre_terms.push(g);
+            }
+        }
+
+        for req in &old_sig.requires {
+            let t = old_b.translate(req);
+            old_pre_terms.push(t.smt);
+        }
+        for req in &new_sig.requires {
+            let t = new_b.translate(req);
+            new_pre_terms.push(t.smt);
+        }
+
+        // Shared result symbol for postcondition comparison.
+        let ret_sort = old_b.sort_of(&old_sig.ret);
+        let ret_sym = "compat_result".to_string();
+        old_b.declare_const(&ret_sym, &ret_sort);
+        new_b.declare_const(&ret_sym, &ret_sort);
+        let old_ret = Term {
+            smt: ret_sym.clone(),
+            ty: old_sig.ret.clone(),
+        };
+        let new_ret = Term {
+            smt: ret_sym,
+            ty: new_sig.ret.clone(),
+        };
+        let rmark = old_b.assumptions.len();
+        old_b.assume_bounds(&old_ret);
+        let ret_bounds: Vec<String> = old_b.assumptions.drain(rmark..).collect();
+
+        old_b.env.insert("result".to_string(), old_ret.clone());
+        new_b.env.insert("result".to_string(), new_ret.clone());
+
+        let mut old_post_terms: Vec<String> = Vec::new();
+        let mut new_post_terms: Vec<String> = Vec::new();
+        if let Some(pred) = old_b.refinement_predicate(&old_sig.ret) {
+            old_post_terms.push(old_b.predicate_goal(&pred, &old_ret));
+        }
+        if let Some(pred) = new_b.refinement_predicate(&new_sig.ret) {
+            new_post_terms.push(new_b.predicate_goal(&pred, &new_ret));
+        }
+        for ens in &old_sig.ensures {
+            old_post_terms.push(old_b.translate(ens).smt);
+        }
+        for ens in &new_sig.ensures {
+            new_post_terms.push(new_b.translate(ens).smt);
+        }
+
+        for d in old_b.decls.iter().chain(new_b.decls.iter()) {
+            if seen_decls.insert(d.clone()) {
+                shared_decls.push(d.clone());
+            }
+        }
+
+        let conj = |items: &[String]| -> String {
+            if items.is_empty() {
+                "true".to_string()
+            } else {
+                format!("(and {})", items.join(" "))
+            }
+        };
+
+        // Precondition compatibility: (base_bounds && old_pre) => new_pre
+        let mut pre_assumptions = base_bounds.clone();
+        pre_assumptions.extend(old_pre_terms.clone());
+        let pre_goal = conj(&new_pre_terms);
+        result.checks += 1;
+        match session.query(&shared_decls, &conj(&pre_assumptions), &pre_goal) {
+            Ok(out) => {
+                let first = out
+                    .lines()
+                    .map(str::trim)
+                    .find(|l| !l.is_empty())
+                    .unwrap_or("");
+                match first {
+                    "unsat" => result.proved += 1,
+                    "sat" => {
+                        result.failed += 1;
+                        result.diagnostics.push(
+                            Diagnostic::error(
+                                "AX-COMPAT-004",
+                                "precondition_tightened",
+                                format!(
+                                    "function `{}` tightened its preconditions; inputs accepted by the previous contract are now rejected",
+                                    new_fn.name
+                                ),
+                            )
+                            .at(new_fn.id, new_fn.span)
+                            .with_counterexample(model_to_json(&out))
+                            .with_fix_kind("restore_previous_preconditions"),
+                        );
+                    }
+                    _ => {
+                        result.unknown += 1;
+                        result.diagnostics.push(
+                            Diagnostic::error(
+                                "AX-SMT-002",
+                                "solver_unknown",
+                                format!("could not prove precondition compatibility for `{}`", new_fn.name),
+                            )
+                            .at(new_fn.id, new_fn.span),
+                        );
+                    }
+                }
+            }
+            Err(err) => {
+                result.unknown += 1;
+                result
+                    .diagnostics
+                    .push(Diagnostic::error("AX-SMT-003", "solver_error", err));
+            }
+        }
+
+        // Postcondition compatibility: (base_bounds && ret_bounds && old_pre && new_post) => old_post
+        let mut post_assumptions = base_bounds;
+        post_assumptions.extend(ret_bounds);
+        post_assumptions.extend(old_pre_terms);
+        post_assumptions.extend(new_post_terms);
+        let post_goal = conj(&old_post_terms);
+        result.checks += 1;
+        match session.query(&shared_decls, &conj(&post_assumptions), &post_goal) {
+            Ok(out) => {
+                let first = out
+                    .lines()
+                    .map(str::trim)
+                    .find(|l| !l.is_empty())
+                    .unwrap_or("");
+                match first {
+                    "unsat" => result.proved += 1,
+                    "sat" => {
+                        result.failed += 1;
+                        result.diagnostics.push(
+                            Diagnostic::error(
+                                "AX-COMPAT-005",
+                                "postcondition_weakened",
+                                format!(
+                                    "function `{}` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+                                    new_fn.name
+                                ),
+                            )
+                            .at(new_fn.id, new_fn.span)
+                            .with_counterexample(model_to_json(&out))
+                            .with_fix_kind("restore_previous_postconditions"),
+                        );
+                    }
+                    _ => {
+                        result.unknown += 1;
+                        result.diagnostics.push(
+                            Diagnostic::error(
+                                "AX-SMT-002",
+                                "solver_unknown",
+                                format!("could not prove postcondition compatibility for `{}`", new_fn.name),
+                            )
+                            .at(new_fn.id, new_fn.span),
+                        );
+                    }
+                }
+            }
+            Err(err) => {
+                result.unknown += 1;
+                result
+                    .diagnostics
+                    .push(Diagnostic::error("AX-SMT-003", "solver_error", err));
+            }
+        }
+    }
+
+    result
+}
+
 // ---------------------------------------------------------------------------
 // Verification conditions
 // ---------------------------------------------------------------------------
@@ -212,6 +563,7 @@ enum ObligationKind {
     TerminationBound,
     TerminationDecrease,
     IndexBounds,
+    ArithmeticOverflow,
 }
 
 impl ObligationKind {
@@ -225,6 +577,7 @@ impl ObligationKind {
                 "termination_violation"
             }
             ObligationKind::IndexBounds => "index_out_of_bounds",
+            ObligationKind::ArithmeticOverflow => "arithmetic_overflow",
         }
     }
 }
@@ -252,6 +605,7 @@ struct Builder<'a> {
     expr_types: &'a BTreeMap<NodeId, Type>,
     options: &'a VerifyOptions,
     sig: FnSig,
+    fn_span: Span,
     body: &'a Block,
     ret_ty: Type,
     decls: Vec<String>,
@@ -259,10 +613,12 @@ struct Builder<'a> {
     declared_funs: HashSet<String>,
     env: HashMap<String, Term>,
     assumptions: Vec<String>,
+    entry_assumptions: Vec<String>,
     obligations: Vec<Obligation>,
     fresh: u64,
     assuming: HashSet<String>,
     pending: Vec<Diagnostic>,
+    in_spec: bool,
 }
 
 impl<'a> Builder<'a> {
@@ -278,6 +634,7 @@ impl<'a> Builder<'a> {
             expr_types,
             options,
             sig: sig.clone(),
+            fn_span: f.span,
             body: &f.body,
             ret_ty: sig.ret.clone(),
             decls: Vec::new(),
@@ -285,16 +642,19 @@ impl<'a> Builder<'a> {
             declared_funs: HashSet::new(),
             env: HashMap::new(),
             assumptions: Vec::new(),
+            entry_assumptions: Vec::new(),
             obligations: Vec::new(),
             fresh: 0,
             assuming: HashSet::new(),
             pending: Vec::new(),
+            in_spec: false,
         }
     }
 
     // -- setup --------------------------------------------------------------
 
     fn run(&mut self) {
+        self.in_spec = true;
         let params = self.sig.params.clone();
         for param in &params {
             if let ParamInfo::Value { name, ty } = param {
@@ -316,6 +676,8 @@ impl<'a> Builder<'a> {
             let term = self.translate(req);
             self.assume(&term.smt);
         }
+        self.entry_assumptions = self.assumptions.clone();
+        self.in_spec = false;
 
         let body = self.body;
         self.walk_block(body);
@@ -494,6 +856,8 @@ impl<'a> Builder<'a> {
     }
 
     fn predicate_goal(&mut self, predicate: &Expr, term: &Term) -> String {
+        let prev_spec = self.in_spec;
+        self.in_spec = true;
         let saved = self.env.insert("self".to_string(), term.clone());
         let goal = self.translate(predicate);
         match saved {
@@ -504,6 +868,7 @@ impl<'a> Builder<'a> {
                 self.env.remove("self");
             }
         }
+        self.in_spec = prev_spec;
         goal.smt
     }
 
@@ -769,6 +1134,8 @@ impl<'a> Builder<'a> {
     }
 
     fn check_return(&mut self, term: &Term, node: NodeId, span: Span) {
+        let prev_spec = self.in_spec;
+        self.in_spec = true;
         let ensures = self.sig.ensures.clone();
         let saved = self.env.insert("result".to_string(), term.clone());
         for ens in &ensures {
@@ -790,6 +1157,7 @@ impl<'a> Builder<'a> {
                 self.env.remove("result");
             }
         }
+        self.in_spec = prev_spec;
         let ret_ty = self.ret_ty.clone();
         if let Some(predicate) = self.refinement_predicate(&ret_ty) {
             let goal = self.predicate_goal(&predicate, term);
@@ -1131,9 +1499,28 @@ impl<'a> Builder<'a> {
         let l = self.translate(left).smt;
         let r = self.translate(right).smt;
         let smt = match op {
-            BinOp::Add => format!("(+ {l} {r})"),
-            BinOp::Sub => format!("(- {l} {r})"),
-            BinOp::Mul => format!("(* {l} {r})"),
+            BinOp::Add | BinOp::Sub | BinOp::Mul => {
+                let op_smt = match op {
+                    BinOp::Add => "+",
+                    BinOp::Sub => "-",
+                    _ => "*",
+                };
+                let expr_smt = format!("({op_smt} {l} {r})");
+                if self.options.prove_overflow && !self.in_spec {
+                    if let Some(bounds) = int_bounds_smt(&self.checked.resolve_named(ty), &expr_smt)
+                    {
+                        self.obligation(
+                            bounds,
+                            ObligationKind::ArithmeticOverflow,
+                            left.id,
+                            left.span.merge(right.span),
+                            format!("{} {} {} within {} bounds", left.to_source(), op, right.to_source(), ty),
+                            "add_overflow_guard_or_narrow_input_type",
+                        );
+                    }
+                }
+                expr_smt
+            }
             BinOp::Div => {
                 self.obligation(
                     format!("(not (= {r} 0))"),
@@ -1483,6 +1870,35 @@ impl<'a> Builder<'a> {
     fn finish(self, session: &mut Z3Session) -> (Vec<Diagnostic>, usize, usize, usize) {
         let mut diagnostics = self.pending.clone();
         let (mut proved, mut failed, mut unknown) = (0usize, 0usize, 0usize);
+
+        // Vacuity check: ensure the function's preconditions and parameter
+        // refinements are satisfiable (not contradictory).
+        if !self.entry_assumptions.is_empty() {
+            let entry = format!("(and {})", self.entry_assumptions.join(" "));
+            if let Ok(output) = session.check_sat(&self.decls, &entry) {
+                let first = output
+                    .lines()
+                    .map(str::trim)
+                    .find(|line| !line.is_empty())
+                    .unwrap_or("");
+                if first == "unsat" {
+                    failed += 1;
+                    let mut diag = Diagnostic::error(
+                        "AX-SPEC-001",
+                        "vacuous_spec",
+                        format!(
+                            "function `{}` has contradictory preconditions or parameter refinements and can never be called",
+                            self.sig.name
+                        ),
+                    )
+                    .at(self.sig.decl_id, self.fn_span)
+                    .with_fix_kind("relax_contradictory_preconditions");
+                    diag.file = self.options.file.clone();
+                    diagnostics.push(diag);
+                }
+            }
+        }
+
         for obligation in &self.obligations {
             match self.check_obligation(obligation, session) {
                 Outcome::Proved => proved += 1,
@@ -1615,6 +2031,13 @@ fn make_diagnostic(
                 obligation.expected
             ),
         ),
+        ObligationKind::ArithmeticOverflow => (
+            "AX-PROOF-006",
+            format!(
+                "Cannot prove arithmetic does not overflow: `{}`.",
+                obligation.expected
+            ),
+        ),
     };
     let mut diagnostic = Diagnostic::error(id, obligation.kind.category(), message)
         .at(obligation.node, obligation.span)
@@ -1651,6 +2074,20 @@ fn collect_assigned(block: &Block, out: &mut HashSet<String>) {
             StmtKind::Region { body, .. } => collect_assigned(body, out),
             _ => {}
         }
+    }
+}
+
+fn int_bounds_smt(ty: &Type, expr: &str) -> Option<String> {
+    match ty {
+        Type::U8 => Some(format!("(and (>= {expr} 0) (<= {expr} 255))")),
+        Type::U32 => Some(format!("(and (>= {expr} 0) (<= {expr} 4294967295))")),
+        Type::U64 => Some(format!(
+            "(and (>= {expr} 0) (<= {expr} 18446744073709551615))"
+        )),
+        Type::I64 => Some(format!(
+            "(and (>= {expr} (- 9223372036854775808)) (<= {expr} 9223372036854775807))"
+        )),
+        _ => None,
     }
 }
 
@@ -2246,5 +2683,156 @@ fn compute_quota(max_requests: U64, current_count: U64) -> U64
 "#,
         );
         assert!(!result.has_errors(), "{:?}", result.diagnostics);
+    }
+
+    #[test]
+    fn catches_vacuous_contradictory_preconditions() {
+        if skip_without_z3() {
+            return;
+        }
+        let result = verify_source(
+            r#"
+fn impossible(x: I64) -> I64
+    requires (x > 10)
+    requires (x < 5)
+    ensures (result == 999)
+{
+    return x;
+}
+"#,
+        );
+        assert!(
+            result.diagnostics.iter().any(|d| d.id == "AX-SPEC-001"),
+            "{:?}",
+            result.diagnostics
+        );
+    }
+
+    #[test]
+    fn prove_overflow_catches_and_proves_bounds() {
+        if skip_without_z3() {
+            return;
+        }
+        let run_with_overflow = |src: &str| {
+            let parsed = parse(src);
+            assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+            let typed = axiom_types::check(&parsed.program);
+            assert!(!typed.has_errors(), "{:?}", typed.diagnostics);
+            verify(
+                &parsed.program,
+                &typed.program,
+                &typed.expr_types,
+                &VerifyOptions {
+                    prove_overflow: true,
+                    ..VerifyOptions::default()
+                },
+            )
+        };
+        let bad = run_with_overflow("fn inc(x: U64) -> U64 { return x + 1; }");
+        assert!(
+            bad.diagnostics.iter().any(|d| d.id == "AX-PROOF-006"),
+            "{:?}",
+            bad.diagnostics
+        );
+        let good = run_with_overflow(
+            "fn inc(x: U64) -> U64 requires (x < 1000) { return x + 1; }",
+        );
+        assert!(!good.has_errors(), "{:?}", good.diagnostics);
+    }
+
+    #[test]
+    fn check_compat_blocks_agent_gaming_and_allows_valid_refactors() {
+        if skip_without_z3() {
+            return;
+        }
+        let run_compat = |old_src: &str, new_src: &str| {
+            let old_p = parse(old_src);
+            let new_p = parse(new_src);
+            assert!(old_p.diagnostics.is_empty());
+            assert!(new_p.diagnostics.is_empty());
+            let old_t = axiom_types::check(&old_p.program);
+            let new_t = axiom_types::check(&new_p.program);
+            assert!(!old_t.has_errors());
+            assert!(!new_t.has_errors());
+            check_compat(
+                &old_p.program,
+                &old_t.program,
+                &old_t.expr_types,
+                &new_p.program,
+                &new_t.program,
+                &new_t.expr_types,
+                &VerifyOptions::default(),
+            )
+        };
+
+        let spec = r#"
+fn discount(price: U64, pct: U64) -> U64
+    requires (pct <= 100)
+    ensures (result <= price)
+{
+    return (price * (100 - pct)) / 100;
+}
+"#;
+        // Gaming attempt 1: agent tightens precondition to pct == 0.
+        let tightened = r#"
+fn discount(price: U64, pct: U64) -> U64
+    requires (pct == 0)
+    ensures (result <= price)
+{
+    return price;
+}
+"#;
+        let r1 = run_compat(spec, tightened);
+        assert!(
+            r1.diagnostics.iter().any(|d| d.id == "AX-COMPAT-004"),
+            "{:?}",
+            r1.diagnostics
+        );
+
+        // Gaming attempt 2: agent weakens postcondition.
+        let weakened = r#"
+fn discount(price: U64, pct: U64) -> U64
+    requires (pct <= 100)
+{
+    return price;
+}
+"#;
+        let r2 = run_compat(spec, weakened);
+        assert!(
+            r2.diagnostics.iter().any(|d| d.id == "AX-COMPAT-005"),
+            "{:?}",
+            r2.diagnostics
+        );
+
+        // Gaming attempt 3: agent adds an unauthorized Logger capability.
+        let escalated = r#"
+fn discount(price: U64, pct: U64, cap log: Logger) -> U64
+    requires (pct <= 100)
+    ensures (result <= price)
+{
+    log("sneaky");
+    return (price * (100 - pct)) / 100;
+}
+"#;
+        let r3 = run_compat(spec, escalated);
+        assert!(
+            r3.diagnostics.iter().any(|d| d.id == "AX-COMPAT-003"),
+            "{:?}",
+            r3.diagnostics
+        );
+
+        // Valid refactor: same precondition, stronger postcondition.
+        let valid = r#"
+fn discount(price: U64, pct: U64) -> U64
+    requires (pct <= 100)
+    ensures (result <= price)
+    ensures (result >= 0)
+{
+    let off: U64 = (price * pct) / 100;
+    return price - off;
+}
+"#;
+        let r4 = run_compat(spec, valid);
+        assert!(!r4.has_errors(), "{:?}", r4.diagnostics);
     }
 }

@@ -1,8 +1,8 @@
 # Axiom
 
-**An AI-native, formally verified, resource-efficient programming language.**
+**A programming language designed to minimize the cost of generating, verifying, repairing, and maintaining correct software by autonomous agents.**
 
-Axiom pairs a **probabilistic generator (an LLM agent)** with an **unforgiving deterministic verifier (compiler + Z3 SMT solver)**. Domain invariants, error handling, index bounds, loop termination, and capability boundaries are verified before anything runs, and programs compile to `#![forbid(unsafe_code)]` native binaries or WebAssembly modules via safe Rust.
+When code generation becomes cheap, correctness during evolution becomes the bottleneck. Axiom pairs a **probabilistic generator (an LLM agent)** with an **unforgiving deterministic verifier (compiler + Z3 SMT solver)**, protected specifications, and a semantic query API. Programs compile to `#![forbid(unsafe_code)]` native binaries or WebAssembly modules via safe Rust.
 
 > **Interactive Visual Explainer:** View the live site at **[dawalama.github.io/axiom-lang](https://dawalama.github.io/axiom-lang/)** (source: [`docs/index.html`](docs/index.html)) for an interactive walkthrough of the compiler pipeline, an AI self-healing loop simulator, benchmark results, and the software readiness roadmap.
 
@@ -14,14 +14,17 @@ Axiom pairs a **probabilistic generator (an LLM agent)** with an **unforgiving d
 - **Capability-based purity** — a function without `cap` parameters is provably pure and cannot log, read the clock, touch the filesystem, generate randomness, or access the network/database.
 - **SMT-verified contracts & refinements** — `where` refinement types, `requires`/`ensures` contracts, division-by-zero, index bounds, and `while ... decreases(...)` termination are discharged by a persistent Z3 session (`(push 1)`/`(pop 1)`) with `(ite ...)` branch joins.
 - **`@boundary(json)` trust edges** — annotate a struct with `@boundary(json)` and Axiom generates `<Struct>_parse_json(raw: Bytes) -> Result[Struct, Str]` that recursively validates JSON shape, nested structs, `List[T]`, `Option[T]`, integer ranges, and every refinement predicate at ingress.
+- **Protected specifications & anti-gaming** — `AX-SPEC-001` rejects contradictory/vacuous preconditions, and `axiomc check-compat <old.ax> <new.ax>` uses Z3 to prove that an edit did not tighten `requires`, weaken `ensures`, or escalate `cap` permissions.
+- **Semantic agent query API** — `axiomc query <summary|contract|callers|capabilities>` exposes compact JSON over the checked program graph so agents inspect contracts and effects without loading entire files into context.
+- **Explicit verification manifest** — `axiomc check --format=json` emits a `verification_manifest` distinguishing `proved_statically`, `checked_at_runtime`, and `not_checked` (with opt-in `--prove-overflow` for static fixed-width overflow proofs).
 - **Machine-readable repair loops** — `axiomc check --format=json` emits stable `AX-*` codes, exact AST node IDs, expected predicates, concrete Z3 counterexamples, and `suggested_fix_kind` hints.
 - **One canonical form** — explicit types on bindings, parenthesized conditions, explicit `return`s, no ternary, no `++`, no methods — minimizing LLM generation entropy.
 
 ---
 
-## Empirical LLM Eval (Axiom vs. TypeScript vs. Rust)
+## Initial 5-Task Smoke Test (Axiom vs. TypeScript vs. Rust)
 
-We evaluated 3 isolated LLM workers on the exact same 5 production-style tasks (ledger transfer with conservation of funds, JSON article boundary parsing, pure rate-limit quota, bounds-checked byte tokenization, and invoice discount/tax) in [`benchmarks/llm-eval/`](benchmarks/llm-eval/):
+An initial 5-task smoke test (ledger transfer with conservation of funds, JSON article boundary parsing, pure rate-limit quota, bounds-checked byte tokenization, and invoice discount/tax) in [`benchmarks/llm-eval/`](benchmarks/llm-eval/) — a broader 8-step Software Evolution Benchmark (including Dafny, idiomatic Rust+serde, and TypeScript+Zod) is planned next:
 
 | Metric (5 Tasks) | TypeScript (`tsc --strict`) | Rust (`rustc` std-only) | Axiom (`axiomc + Z3`) |
 | --- | --- | --- | --- |
@@ -40,7 +43,7 @@ We evaluated 3 isolated LLM workers on the exact same 5 production-style tasks (
 brew install z3            # macOS
 # sudo apt-get install z3  # Debian/Ubuntu
 
-# Run the test suite (69 tests across 7 crates + runtime)
+# Run the test suite (72 tests across 7 crates + runtime)
 cargo test
 
 # Build the compiler
@@ -59,9 +62,11 @@ cargo build -p axiom-cli
 ## CLI
 
 ```text
-axiomc check <file.ax|file.ax.json> [--format=json] [--no-proofs] [--strict-termination] [--timeout-ms N]
+axiomc check <file.ax|file.ax.json> [--format=json] [--no-proofs] [--strict-termination] [--prove-overflow] [--timeout-ms N]
+axiomc check-compat <old.ax> <new.ax> [--format=json] [--timeout-ms N]
+axiomc query <summary|contract|callers|capabilities> <file.ax> [fn_name]
 axiomc ast   <file.ax|file.ax.json>
-axiomc build <file> [--target=native|wasm] [--out-dir DIR] [--skip-proofs]
+axiomc build <file> [--target=native|wasm] [--out-dir DIR] [--skip-proofs] [--prove-overflow]
 axiomc run   <file>
 ```
 

@@ -655,12 +655,12 @@
   <main>
     <!-- HERO -->
     <div class="hero" id="what">
-      <span class="eyebrow">Experiment: Designing a Language for LLM Agents</span>
-      <h1>What if a programming language were built for <span class="gradient-text">AI writers &amp; mathematical verifiers</span>?</h1>
+      <span class="eyebrow">AI-Native Verified Programming Language</span>
+      <h1>Built to minimize the cost of <span class="gradient-text">generating, verifying, repairing, and maintaining</span> correct software by autonomous agents.</h1>
       <p class="lead">
-        Most languages were designed for human fingers: lots of syntactic sugar, implicit coercions, and runtime surprises.
-        <strong>Axiom</strong> flips the script — it pairs a <strong>probabilistic generator (an LLM)</strong> with an
-        <strong>unforgiving deterministic verifier (compiler + Z3 SMT solver)</strong> so bugs are caught with concrete counterexamples before code ever runs.
+        When code generation becomes cheap, correctness during evolution becomes the bottleneck.
+        <strong>Axiom</strong> pairs a <strong>probabilistic generator (an LLM)</strong> with an
+        <strong>unforgiving deterministic verifier (compiler + Z3 SMT solver)</strong>, protected specifications, and a semantic query API so agents can build and evolve software under enforceable mathematical guarantees.
       </p>
 
       <div class="equation">
@@ -761,10 +761,10 @@
 
     <!-- EMPIRICAL LLM EVAL RESULTS -->
     <section id="eval">
-      <span class="eyebrow">Real Benchmark Data &bull; benchmarks/llm-eval/</span>
-      <h2>Empirical LLM Eval: Axiom vs. TypeScript vs. Rust</h2>
+      <span class="eyebrow">Initial 5-Task Smoke Test &bull; benchmarks/llm-eval/</span>
+      <h2>LLM Smoke Test: Axiom vs. TypeScript vs. Rust</h2>
       <p class="lead">
-        We gave 3 isolated LLM workers the exact same 5 production-style tasks (ledger transfer with conservation of funds, JSON article boundary parsing, pure rate-limit quota, bounds-checked byte tokenization, and invoice discount/tax) with a 5-turn compile/verify loop, then ran an adversarial test suite against the outputs.
+        An initial 5-task smoke test (ledger transfer with conservation of funds, JSON article boundary parsing, pure rate-limit quota, bounds-checked byte tokenization, and invoice discount/tax) run with 3 isolated LLM workers. A larger multi-step <strong>Software Evolution Benchmark</strong> (including Dafny, idiomatic Rust+serde, and TypeScript+Zod) is planned for Phase 3.
       </p>
 
       <div class="table-wrap">
@@ -861,14 +861,19 @@
           <p>Annotate a struct with <code>@boundary(json)</code> and Axiom generates a strict parser that validates JSON shape, integer ranges, and every refinement predicate at the edge.</p>
         </div>
         <div class="card">
-          <span class="card-icon">JSON DIAGNOSTICS</span>
-          <h3>Built for automated repair loops</h3>
-          <p>Stable <code>AX-*</code> error codes, AST node IDs, expected predicates, concrete Z3 counterexamples, and <code>suggested_fix_kind</code> hints guide agents straight to the fix.</p>
+          <span class="card-icon">PROTECTED SPECS</span>
+          <h3>Anti-gaming contract compatibility</h3>
+          <p><code>AX-SPEC-001</code> rejects contradictory/vacuous preconditions, and <code>axiomc check-compat old.ax new.ax</code> uses Z3 to block agents from tightening <code>requires</code>, weakening <code>ensures</code>, or escalating capabilities.</p>
         </div>
         <div class="card">
-          <span class="card-icon">SAFE RUST BACKEND</span>
-          <h3>Native speed without unsafe code</h3>
-          <p>Generated code starts with <code>#![forbid(unsafe_code)]</code> and compiles via Cargo to native binaries or WebAssembly.</p>
+          <span class="card-icon">SEMANTIC AGENT API</span>
+          <h3>Query the program graph, not raw text</h3>
+          <p><code>axiomc query</code> (<code>summary</code>, <code>contract</code>, <code>callers</code>, <code>capabilities</code>) returns compact JSON so agents inspect contracts and effects without loading entire files into context.</p>
+        </div>
+        <div class="card">
+          <span class="card-icon">VERIFICATION MANIFEST</span>
+          <h3>Explicit guarantees, zero hand-waving</h3>
+          <p><code>axiomc check --format=json</code> emits a <code>verification_manifest</code> listing exactly what is <code>proved_statically</code>, <code>checked_at_runtime</code>, and <code>not_checked</code> (with opt-in <code>--prove-overflow</code>).</p>
         </div>
       </div>
 
@@ -937,14 +942,20 @@ brew install z3
 # Build the compiler
 cargo build -p axiom-cli
 
-# Verify with machine-readable JSON diagnostics
+# Verify with JSON diagnostics & verification manifest
 ./target/debug/axiomc check examples/01_safe_math.ax --format=json
 
-# Compile to safe Rust and run natively
-./target/debug/axiomc run examples/01_safe_math.ax
+# Opt into static integer-overflow proofs
+./target/debug/axiomc check examples/01_safe_math.ax --prove-overflow
 
-# Compile to WebAssembly
-./target/debug/axiomc build examples/01_safe_math.ax --target=wasm</code></pre>
+# Enforce protected specs against agent gaming
+./target/debug/axiomc check-compat old.ax new.ax --format=json
+
+# Query contracts, callers, or capabilities as compact JSON
+./target/debug/axiomc query contract examples/01_safe_math.ax safe_divide
+
+# Compile to safe Rust (offline-capable) and run natively
+./target/debug/axiomc run examples/02_realworld_articles.ax</code></pre>
           </div>
 
           <h3 style="margin-top: 20px;">2. The 4-Step Agent Workflow</h3>
@@ -995,8 +1006,9 @@ cargo build -p axiom-cli
    and `Map[K, V]` (`map_new`, `map_insert`, `map_get`, `map_contains`,
    `map_remove`, `map_len`).
 10. After writing code, run `axiomc check &lt;file&gt; --format=json`.
-   If Z3 reports a counterexample, add a guard or tighten
-   `requires(...)` rather than weakening `ensures(...)`.</code></pre>
+   If Z3 reports a counterexample, fix the implementation or add a
+   runtime guard — never weaken `ensures(...)`, tighten `requires(...)`,
+   or add capabilities without approval (`axiomc check-compat` enforces this).</code></pre>
           </div>
         </div>
       </div>
@@ -1055,7 +1067,7 @@ cargo build -p axiom-cli
       <span class="eyebrow" style="color: var(--warn); background: rgba(251,191,36,0.1); border-color: rgba(251,191,36,0.3);">Current State &amp; Remaining Gaps</span>
       <h2>Where Axiom's Limitations Are Today</h2>
       <p class="lead">
-        Axiom is a working v0.2 compiler with <strong>69 passing unit tests</strong>, ~20 ms persistent Z3 checks, offline Cargo builds (~0.35s incremental), <code>Map[K, V]</code>, nested <code>@boundary(json)</code>, and 5 wired capabilities. Here is what is missing before broad production use:
+        Axiom is a working v0.2 compiler with <strong>72 passing unit tests</strong>, ~20 ms persistent Z3 checks, explicit verification manifests, Z3 contract-compatibility checks, semantic queries, offline Cargo builds (~0.35s incremental), <code>Map[K, V]</code>, nested <code>@boundary(json)</code>, and 5 wired capabilities. Here is what is missing before broad production use:
       </p>
 
       <div class="lim-grid">
@@ -1080,7 +1092,7 @@ cargo build -p axiom-cli
         <div class="lim-card">
           <h3>Verification &amp; Codegen <span class="pill warn">v0.2</span></h3>
           <ul>
-            <li><strong>Overflow is runtime-checked, not SMT-proved:</strong> Arithmetic uses mathematical ints in Z3 and checked panicking helpers in Rust.</li>
+            <li><strong>Overflow proofs are opt-in:</strong> By default, arithmetic is checked at runtime; pass <code>--prove-overflow</code> to prove fixed-width bounds statically in Z3.</li>
             <li><strong>Regions erased in codegen:</strong> Static escape checks are enforced on returns and assignments, but generated Rust still uses heap <code>.clone()</code> instead of bumpalo slices.</li>
             <li><strong>Loop invariants:</strong> Loops support <code>decreases</code> termination and arbitrary-iteration havoc, but not explicit <code>invariant(...)</code> clauses yet.</li>
           </ul>
@@ -1093,7 +1105,7 @@ cargo build -p axiom-cli
       <span class="eyebrow">Progress, Test Suite &amp; Roadmap</span>
       <h2>Where We Are &amp; What's Next</h2>
       <p class="lead">
-        <strong>Phase 1</strong> and <strong>Phase 2</strong> are complete and verified by <strong>69 passing unit tests</strong> across the workspace plus 3 end-to-end runnable examples (21 Z3 proofs).
+        <strong>Phase 1</strong> and <strong>Phase 2</strong> are complete and verified by <strong>72 passing unit tests</strong> across the workspace plus 3 end-to-end runnable examples (21 Z3 proofs).
       </p>
 
       <div class="table-wrap" style="margin-bottom: 22px;">
@@ -1108,8 +1120,8 @@ cargo build -p axiom-cli
           <tbody>
             <tr>
               <td><code>axiom-smt</code></td>
-              <td><span class="pill ok">21 passed</span></td>
-              <td>Refinements (let, assign, call-site), <code>requires</code>/<code>ensures</code>, <code>(ite ...)</code> branch joins, index bounds, division-by-zero, loop havoc &amp; <code>decreases</code> termination, persistent Z3 session</td>
+              <td><span class="pill ok">24 passed</span></td>
+              <td>Refinements (let, assign, call-site), <code>requires</code>/<code>ensures</code>, vacuity checks (<code>AX-SPEC-001</code>), <code>check-compat</code> anti-gaming, <code>--prove-overflow</code>, <code>(ite ...)</code> branch joins, index bounds, division-by-zero, loop havoc &amp; <code>decreases</code> termination</td>
             </tr>
             <tr>
               <td><code>axiom-effects</code></td>
@@ -1164,9 +1176,9 @@ cargo build -p axiom-cli
         <div class="phase" style="border-color: rgba(192, 132, 252, 0.45);">
           <div class="phase-label">PHASE 3 &bull; NEXT</div>
           <div>
-            <h3>Build a Significant End-to-End Test App</h3>
+            <h3>8-Step Software Evolution Benchmark &amp; Reference App</h3>
             <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.93rem;">
-              Stress-test Axiom on a real multi-feature application (e.g., a verified JSON-backed ledger/task engine, a stateful protocol core, or a local-first CLI tool using <code>FsRead</code>/<code>FsWrite</code>, <code>Map</code>, nested <code>@boundary(json)</code>, and Z3 contracts) to surface real-world ergonomic or verification gaps.
+              Build a real evolving billing/ledger system across 8 sequential requirement changes (transfers &rarr; fees &rarr; refunds &rarr; multi-currency &rarr; daily limits &rarr; freezes &rarr; idempotency &rarr; policy changes), comparing Axiom (+ <code>check-compat</code>) against TypeScript+Zod, idiomatic Rust+serde, and Dafny on requirement preservation and repair cost.
             </p>
           </div>
         </div>
@@ -1192,7 +1204,7 @@ cargo build -p axiom-cli
 
     <footer>
       <span>Axiom Language &bull; Apache-2.0 &bull; <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener">github.com/dawalama/axiom-lang</a></span>
-      <span>69 unit tests passing &bull; <code>crates/axiom-*</code> &amp; <code>runtime/axiom-rt</code></span>
+      <span>72 unit tests passing &bull; <code>crates/axiom-*</code> &amp; <code>runtime/axiom-rt</code></span>
     </footer>
   </main>
 

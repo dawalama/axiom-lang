@@ -33,9 +33,11 @@ const HELP: &str = "\
 axiomc - the Axiom compiler
 
 Usage:
-  axiomc check <file.ax|file.ax.json> [--format=json] [--no-proofs] [--timeout-ms N]
+  axiomc check <file.ax|file.ax.json> [--format=json] [--no-proofs] [--strict-termination] [--prove-overflow] [--timeout-ms N]
+  axiomc check-compat <old.ax> <new.ax> [--format=json] [--timeout-ms N]
+  axiomc query <summary|contract|callers|capabilities> <file.ax> [fn_name]
   axiomc ast <file.ax|file.ax.json>
-  axiomc build <file> [--target=native|wasm] [--out-dir DIR] [--skip-proofs]
+  axiomc build <file> [--target=native|wasm] [--out-dir DIR] [--skip-proofs] [--prove-overflow]
   axiomc run <file>
   axiomc --version
 
@@ -56,6 +58,8 @@ fn main() {
     let rest = &args[1..];
     let code = match command.as_str() {
         "check" => cmd_check(rest),
+        "check-compat" => cmd_check_compat(rest),
+        "query" => cmd_query(rest),
         "ast" => cmd_ast(rest),
         "build" => cmd_build(rest, false),
         "run" => cmd_build(rest, true),
@@ -78,6 +82,7 @@ struct Flags {
     format_json: bool,
     no_proofs: bool,
     strict_termination: bool,
+    prove_overflow: bool,
     timeout_ms: u64,
     target: String,
     out_dir: Option<PathBuf>,
@@ -118,6 +123,7 @@ fn parse_flags(args: &[String], run: bool) -> Result<Flags, String> {
             }
             "--no-proofs" | "--skip-proofs" => flags.no_proofs = true,
             "--strict-termination" => flags.strict_termination = true,
+            "--prove-overflow" => flags.prove_overflow = true,
             "--timeout-ms" => {
                 let value = take_value(&mut index)?;
                 flags.timeout_ms = value
@@ -197,6 +203,9 @@ struct CheckOutcome {
     failed: usize,
     unknown: usize,
     solver: Option<String>,
+    proofs_enabled: bool,
+    prove_overflow: bool,
+    strict_termination: bool,
     checked: Option<CheckedProgram>,
     expr_types: Option<std::collections::BTreeMap<axiom_ast::NodeId, axiom_types::Type>>,
 }
@@ -215,6 +224,7 @@ fn check_program(
     no_proofs: bool,
     timeout_ms: u64,
     strict_termination: bool,
+    prove_overflow: bool,
 ) -> CheckOutcome {
     let mut outcome = CheckOutcome {
         diagnostics: Vec::new(),
@@ -222,6 +232,9 @@ fn check_program(
         failed: 0,
         unknown: 0,
         solver: None,
+        proofs_enabled: !no_proofs,
+        prove_overflow,
+        strict_termination,
         checked: None,
         expr_types: None,
     };
@@ -245,6 +258,7 @@ fn check_program(
             timeout_ms,
             file: Some(file.to_string()),
             strict_termination,
+            prove_overflow,
         };
         let verification = axiom_smt::verify(program, &typed.program, &typed.expr_types, &options);
         outcome.proved = verification.proved;
@@ -283,6 +297,35 @@ fn report(outcome: &CheckOutcome, file: &str, format_json: bool) {
             })
             .collect();
         let status = if outcome.has_errors() { "error" } else { "ok" };
+        let mut proved_statically = vec![
+            "type_safety",
+            "match_exhaustiveness",
+            "capability_purity",
+            "region_escape_safety",
+        ];
+        let mut checked_at_runtime = vec!["boundary_json_validation"];
+        let mut not_checked = vec!["floating_point_rounding", "resource_limits"];
+        if outcome.proofs_enabled && outcome.solver.is_some() {
+            proved_statically.extend([
+                "precondition_satisfiability",
+                "requires_ensures_contracts",
+                "refinement_predicates",
+                "division_by_zero",
+                "index_bounds",
+                "loop_decreases_termination",
+            ]);
+            if outcome.prove_overflow {
+                proved_statically.push("integer_overflow");
+            } else {
+                checked_at_runtime.push("integer_overflow");
+            }
+            if !outcome.strict_termination {
+                not_checked.push("loops_without_decreases");
+            }
+        } else {
+            checked_at_runtime.push("integer_overflow");
+            not_checked.push("smt_proofs_skipped");
+        }
         let value = serde_json::json!({
             "status": status,
             "diagnostics": items,
@@ -291,6 +334,11 @@ fn report(outcome: &CheckOutcome, file: &str, format_json: bool) {
                 "failed": outcome.failed,
                 "unknown": outcome.unknown,
                 "solver": outcome.solver,
+            },
+            "verification_manifest": {
+                "proved_statically": proved_statically,
+                "checked_at_runtime": checked_at_runtime,
+                "not_checked": not_checked,
             },
         });
         println!(
@@ -344,6 +392,9 @@ fn cmd_check(args: &[String]) -> i32 {
                 failed: 0,
                 unknown: 0,
                 solver: None,
+                proofs_enabled: !flags.no_proofs,
+                prove_overflow: flags.prove_overflow,
+                strict_termination: flags.strict_termination,
                 checked: None,
                 expr_types: None,
             };
@@ -357,6 +408,7 @@ fn cmd_check(args: &[String]) -> i32 {
         flags.no_proofs,
         flags.timeout_ms,
         flags.strict_termination,
+        flags.prove_overflow,
     );
     report(&outcome, &file, flags.format_json);
     if outcome.has_errors() {
@@ -421,6 +473,7 @@ fn cmd_build(args: &[String], run: bool) -> i32 {
         flags.no_proofs,
         flags.timeout_ms,
         flags.strict_termination,
+        flags.prove_overflow,
     );
     report(&outcome, &file, false);
     if outcome.has_errors() {
@@ -582,4 +635,324 @@ axiom-rt = {{ path = "axiom-rt" }}
     }
     fs::write(src.join("main.rs"), main_rs).map_err(|e| format!("cannot write main.rs: {e}"))?;
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Contract compatibility & semantic agent queries
+// ---------------------------------------------------------------------------
+
+fn cmd_check_compat(args: &[String]) -> i32 {
+    let mut format_json = false;
+    let mut timeout_ms = 5_000u64;
+    let mut files: Vec<PathBuf> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        if arg == "--format=json" {
+            format_json = true;
+        } else if arg == "--format" {
+            i += 1;
+            if args.get(i).map(String::as_str) == Some("json") {
+                format_json = true;
+            }
+        } else if let Some(val) = arg.strip_prefix("--timeout-ms=") {
+            timeout_ms = val.parse().unwrap_or(5_000);
+        } else if arg == "--timeout-ms" {
+            i += 1;
+            if let Some(val) = args.get(i) {
+                timeout_ms = val.parse().unwrap_or(5_000);
+            }
+        } else if arg.starts_with('-') {
+            eprintln!("axiomc check-compat: unknown flag `{arg}`");
+            return 2;
+        } else {
+            files.push(PathBuf::from(arg));
+        }
+        i += 1;
+    }
+    if files.len() != 2 {
+        eprintln!("axiomc check-compat: expected <old.ax> <new.ax>");
+        return 2;
+    }
+
+    let old_prog = match load_program(&files[0]) {
+        Ok(p) => p,
+        Err(diags) => {
+            for d in diags {
+                eprintln!("{d}");
+            }
+            return 1;
+        }
+    };
+    let new_prog = match load_program(&files[1]) {
+        Ok(p) => p,
+        Err(diags) => {
+            for d in diags {
+                eprintln!("{d}");
+            }
+            return 1;
+        }
+    };
+    let old_typed = axiom_types::check(&old_prog);
+    let new_typed = axiom_types::check(&new_prog);
+    if old_typed.has_errors() || new_typed.has_errors() {
+        for d in old_typed.diagnostics.iter().chain(new_typed.diagnostics.iter()) {
+            eprintln!("{d}");
+        }
+        return 1;
+    }
+
+    let new_file = files[1].display().to_string();
+    let compat = axiom_smt::check_compat(
+        &old_prog,
+        &old_typed.program,
+        &old_typed.expr_types,
+        &new_prog,
+        &new_typed.program,
+        &new_typed.expr_types,
+        &axiom_smt::VerifyOptions {
+            timeout_ms,
+            file: Some(new_file.clone()),
+            ..axiom_smt::VerifyOptions::default()
+        },
+    );
+    let outcome = CheckOutcome {
+        diagnostics: compat.diagnostics,
+        proved: compat.proved,
+        failed: compat.failed,
+        unknown: compat.unknown,
+        solver: compat.solver,
+        proofs_enabled: true,
+        prove_overflow: false,
+        strict_termination: false,
+        checked: None,
+        expr_types: None,
+    };
+    report(&outcome, &new_file, format_json);
+    if outcome.has_errors() { 1 } else { 0 }
+}
+
+fn cmd_query(args: &[String]) -> i32 {
+    if args.len() < 2 {
+        eprintln!("axiomc query: usage: axiomc query <summary|contract|callers|capabilities> <file.ax> [fn_name]");
+        return 2;
+    }
+    let kind = args[0].as_str();
+    let path = PathBuf::from(&args[1]);
+    let target_fn = args.get(2).map(String::as_str);
+
+    let program = match load_program(&path) {
+        Ok(p) => p,
+        Err(diags) => {
+            for d in diags {
+                eprintln!("{d}");
+            }
+            return 1;
+        }
+    };
+    let typed = axiom_types::check(&program);
+    if typed.has_errors() {
+        for d in typed.diagnostics {
+            eprintln!("{d}");
+        }
+        return 1;
+    }
+
+    let fn_json = |sig: &axiom_types::FnSig| {
+        let params: Vec<serde_json::Value> = sig
+            .params
+            .iter()
+            .map(|p| match p {
+                axiom_types::ParamInfo::Value { name, ty } => serde_json::json!({
+                    "kind": "value", "name": name, "type": ty.to_string()
+                }),
+                axiom_types::ParamInfo::Cap { name, cap } => serde_json::json!({
+                    "kind": "cap", "name": name, "cap": cap
+                }),
+                axiom_types::ParamInfo::Region { name } => serde_json::json!({
+                    "kind": "region", "name": name
+                }),
+            })
+            .collect();
+        serde_json::json!({
+            "name": sig.name,
+            "node_id": sig.decl_id,
+            "params": params,
+            "returns": sig.ret.to_string(),
+            "capabilities": sig.caps,
+            "pure": sig.caps.is_empty(),
+            "requires": sig.requires.iter().map(|e| e.to_source()).collect::<Vec<_>>(),
+            "ensures": sig.ensures.iter().map(|e| e.to_source()).collect::<Vec<_>>(),
+        })
+    };
+
+    let output = match kind {
+        "summary" => {
+            let functions: Vec<serde_json::Value> =
+                typed.program.fns.values().map(fn_json).collect();
+            let refinements: Vec<serde_json::Value> = typed
+                .program
+                .aliases
+                .values()
+                .map(|a| {
+                    serde_json::json!({
+                        "name": a.name,
+                        "base": a.base.to_string(),
+                        "predicate": a.predicate.as_ref().map(|p| p.to_source()),
+                    })
+                })
+                .collect();
+            let boundaries: Vec<&str> = typed
+                .program
+                .structs
+                .values()
+                .filter(|s| s.boundary.is_some())
+                .map(|s| s.name.as_str())
+                .collect();
+            serde_json::json!({
+                "file": path.display().to_string(),
+                "functions": functions,
+                "refinements": refinements,
+                "json_boundaries": boundaries,
+            })
+        }
+        "contract" => {
+            let Some(name) = target_fn else {
+                eprintln!("axiomc query contract: missing <fn_name>");
+                return 2;
+            };
+            match typed.program.fns.get(name) {
+                Some(sig) => fn_json(sig),
+                None => {
+                    eprintln!("axiomc query contract: unknown function `{name}`");
+                    return 1;
+                }
+            }
+        }
+        "capabilities" => {
+            if let Some(name) = target_fn {
+                match typed.program.fns.get(name) {
+                    Some(sig) => serde_json::json!({
+                        "function": sig.name,
+                        "capabilities": sig.caps,
+                        "pure": sig.caps.is_empty(),
+                    }),
+                    None => {
+                        eprintln!("axiomc query capabilities: unknown function `{name}`");
+                        return 1;
+                    }
+                }
+            } else {
+                let map: serde_json::Map<String, serde_json::Value> = typed
+                    .program
+                    .fns
+                    .values()
+                    .map(|sig| {
+                        (
+                            sig.name.clone(),
+                            serde_json::json!({ "capabilities": sig.caps, "pure": sig.caps.is_empty() }),
+                        )
+                    })
+                    .collect();
+                serde_json::Value::Object(map)
+            }
+        }
+        "callers" => {
+            let Some(name) = target_fn else {
+                eprintln!("axiomc query callers: missing <fn_name>");
+                return 2;
+            };
+            let mut callers = Vec::new();
+            for f in program.functions() {
+                if block_calls(&f.body, name) {
+                    callers.push(f.name.clone());
+                }
+            }
+            serde_json::json!({
+                "callee": name,
+                "callers": callers,
+            })
+        }
+        other => {
+            eprintln!("axiomc query: unknown query kind `{other}` (expected summary, contract, callers, or capabilities)");
+            return 2;
+        }
+    };
+
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&output).unwrap_or_default()
+    );
+    0
+}
+
+fn block_calls(block: &axiom_ast::Block, target: &str) -> bool {
+    block.stmts.iter().any(|s| stmt_calls(s, target))
+}
+
+fn stmt_calls(stmt: &axiom_ast::Stmt, target: &str) -> bool {
+    match &stmt.kind {
+        axiom_ast::StmtKind::Let { init, .. } => expr_calls(init, target),
+        axiom_ast::StmtKind::Assign { value, .. } => expr_calls(value, target),
+        axiom_ast::StmtKind::ExprStmt { expr } => expr_calls(expr, target),
+        axiom_ast::StmtKind::If {
+            cond,
+            then_block,
+            else_block,
+        } => {
+            expr_calls(cond, target)
+                || block_calls(then_block, target)
+                || else_block
+                    .as_ref()
+                    .map(|b| block_calls(b, target))
+                    .unwrap_or(false)
+        }
+        axiom_ast::StmtKind::While {
+            cond,
+            decreases,
+            body,
+        } => {
+            expr_calls(cond, target)
+                || decreases
+                    .as_ref()
+                    .map(|e| expr_calls(e, target))
+                    .unwrap_or(false)
+                || block_calls(body, target)
+        }
+        axiom_ast::StmtKind::For { iter, body, .. } => {
+            expr_calls(iter, target) || block_calls(body, target)
+        }
+        axiom_ast::StmtKind::Match { subject, arms } => {
+            expr_calls(subject, target) || arms.iter().any(|a| block_calls(&a.body, target))
+        }
+        axiom_ast::StmtKind::Region { body, .. } => block_calls(body, target),
+        axiom_ast::StmtKind::Return { value } => expr_calls(value, target),
+    }
+}
+
+fn expr_calls(expr: &axiom_ast::Expr, target: &str) -> bool {
+    match &expr.kind {
+        axiom_ast::ExprKind::Call { callee, args } => {
+            let direct = matches!(&callee.kind, axiom_ast::ExprKind::Ident { name } if name == target);
+            direct || expr_calls(callee, target) || args.iter().any(|a| expr_calls(a, target))
+        }
+        axiom_ast::ExprKind::Field { base, .. } => expr_calls(base, target),
+        axiom_ast::ExprKind::StructLit { fields, .. } => {
+            fields.iter().any(|f| expr_calls(&f.value, target))
+        }
+        axiom_ast::ExprKind::EnumCtor { payload, .. } => payload
+            .as_ref()
+            .map(|p| expr_calls(p, target))
+            .unwrap_or(false),
+        axiom_ast::ExprKind::Binary { left, right, .. } => {
+            expr_calls(left, target) || expr_calls(right, target)
+        }
+        axiom_ast::ExprKind::Unary { expr, .. }
+        | axiom_ast::ExprKind::Try { expr } => expr_calls(expr, target),
+        axiom_ast::ExprKind::Index { base, index } => {
+            expr_calls(base, target) || expr_calls(index, target)
+        }
+        axiom_ast::ExprKind::Paren { inner } => expr_calls(inner, target),
+        _ => false,
+    }
 }
