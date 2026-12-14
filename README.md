@@ -4,7 +4,7 @@
 
 Axiom pairs a **probabilistic generator (an LLM agent)** with an **unforgiving deterministic verifier (compiler + Z3 SMT solver)**. Domain invariants, error handling, index bounds, loop termination, and capability boundaries are verified before anything runs, and programs compile to `#![forbid(unsafe_code)]` native binaries or WebAssembly modules via safe Rust.
 
-> **Interactive Visual Explainer:** Open [`docs/index.html`](docs/index.html) in a browser for an interactive walkthrough of the compiler pipeline, an AI self-healing loop simulator, benchmark results, and the software readiness roadmap.
+> **Interactive Visual Explainer:** View the live site at **[dawalama.github.io/axiom-lang](https://dawalama.github.io/axiom-lang/)** (source: [`docs/index.html`](docs/index.html)) for an interactive walkthrough of the compiler pipeline, an AI self-healing loop simulator, benchmark results, and the software readiness roadmap.
 
 ---
 
