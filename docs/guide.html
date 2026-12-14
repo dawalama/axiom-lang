@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agent &amp; Developer Guide — Axiom v0.4</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <div class="nav-inner">
+      <a class="brand" href="index.html">
+        <span class="brand-badge">Ax</span>
+        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.4</span></span>
+      </a>
+      <nav>
+        <a href="index.html">Overview</a>
+        <a href="guide.html" class="active">Agent Guide</a>
+        <a href="benchmarks.html">Benchmarks &amp; Tests</a>
+        <a href="roadmap.html">Readiness &amp; Roadmap</a>
+        <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener" class="gh-link">GitHub &nearr;</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section style="margin-top: 12px;">
+      <span class="eyebrow">Hands-On Playbook</span>
+      <h1>How to Be Productive With Axiom</h1>
+      <p class="lead">
+        Treat <strong>types, capabilities, and contracts as the protected specification</strong>, let an LLM agent iterate against <code>axiomc check --format=json</code> and <code>axiomc diff</code>, and ship verified artifacts with <code>--profile=verified-release</code>.
+      </p>
+
+      <div class="two-col">
+        <div>
+          <h3>1. CLI Quickstart &amp; Verification Profiles</h3>
+          <div class="copy-wrap">
+            <button class="copy-btn" data-copy="cli-code">Copy</button>
+            <pre><code id="cli-code"># Install Z3 (macOS) &amp; build axiomc
+brew install z3
+cargo build -p axiom-cli
+
+# Fast dev check (~20ms) with JSON verification_manifest
+./target/debug/axiomc check examples/01_safe_math.ax --format=json
+
+# Strict release build: forbids --no-proofs, enforces overflow
+# &amp; termination proofs, and emits SHA-256 axiom.manifest.json
+./target/debug/axiomc build examples/02_realworld_articles.ax \
+  --profile=verified-release --target=rust-lib --out-dir ./pkg
+
+# Semantic PR diff (contracts + capabilities + approval gate)
+./target/debug/axiomc diff old.ax new.ax --format=json
+
+# Semantic AST queries &amp; staleness-guarded patching
+./target/debug/axiomc query summary examples/02_realworld_articles.ax
+./target/debug/axiomc query contract examples/01_safe_math.ax safe_divide
+./target/debug/axiomc patch file.ax --node 12 --expr "x + 1" --expected-sha256 &lt;sha256&gt;</code></pre>
+          </div>
+
+          <h3 style="margin-top: 22px;">2. The 4-Step Spec-First Agent Loop</h3>
+          <ol class="steps">
+            <li>
+              <span class="step-num">1</span>
+              <div><strong>Lock the spec:</strong> Define refined types (<code>Title</code>, <code>FeeBps</code>), capability signatures, and <code>requires</code>/<code>ensures</code> contracts.</div>
+            </li>
+            <li>
+              <span class="step-num">2</span>
+              <div><strong>Query &amp; implement:</strong> Agent uses <code>axiomc query</code> to fetch only relevant contracts/callers and drafts the implementation.</div>
+            </li>
+            <li>
+              <span class="step-num">3</span>
+              <div><strong>Verify &amp; diff:</strong> Run <code>axiomc check --profile=verified-release</code> and <code>axiomc diff base.ax new.ax</code> to prove zero contract regressions.</div>
+            </li>
+            <li>
+              <span class="step-num">4</span>
+              <div><strong>Embed the core:</strong> Emit a <code>rust-lib</code> crate or <code>wasm-pkg</code> (+ TypeScript <code>index.d.ts</code>) accompanied by <code>axiom.manifest.json</code>.</div>
+            </li>
+          </ol>
+        </div>
+
+        <div>
+          <h3>3. Starter System Prompt for LLM Agents</h3>
+          <p style="color: var(--muted); font-size: 0.9rem; margin-top: 0;">
+            Paste this into an agent's system prompt so it writes valid canonical Axiom on Turn 1:
+          </p>
+          <div class="copy-wrap">
+            <button class="copy-btn" data-copy="prompt-code">Copy</button>
+            <pre><code id="prompt-code">You are writing Axiom (.ax) code. Follow these strict rules:
+1. Every `let` MUST have an explicit type: `let n: U64 = 0;`
+2. Every function MUST end with an explicit `return &lt;expr&gt;;`
+   (use `return ();` for `Unit`).
+3. Parenthesize all conditions: `if (x &gt; 0) { ... } else { ... }`
+   and `while (i &lt; n) invariant (i &lt;= n) decreases (n - i) { ... }`.
+4. No `null`, no ternary, no `++`, no variable shadowing,
+   no methods (use builtins like `utf8_len(s)`, `bytes_get(b, i)`).
+5. Use `?` for canonical `Result`/`Option` error propagation:
+   `let x: U64 = parse_u64_bytes(raw)?;`
+6. Every `match` on `Option`, `Result`, `Bool`, or `enum` must be
+   100% exhaustive.
+7. `@boundary(json)` on `struct Foo` exposes
+   `Foo_parse_json(raw: Bytes) -&gt; Result[Foo, Str]`.
+8. Capabilities: `Logger` (`log`, `log_warn`), `Clock` (`clock_now`),
+   `FsRead` (`fs_read`), `FsWrite` (`fs_write`), `Random` (`random_u64`).
+9. Collections: `List[T]` (`list_new`, `list_push`, `list_get`, `list_len`)
+   and `Map[K, V]` (`map_new`, `map_insert`, `map_get`, `map_contains`,
+   `map_remove`, `map_len`).
+10. After writing code, run `axiomc check &lt;file&gt; --format=json`
+    and `axiomc diff &lt;base&gt; &lt;file&gt; --format=json`.
+    Never tighten `requires(...)`, weaken `ensures(...)`, or add
+    capabilities without explicit human approval.</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <span class="eyebrow">Host Integration</span>
+      <h2>Embedding an Axiom Core Into Rust or Web Apps</h2>
+      <p class="lead">
+        Keep UI, HTTP, and OS glue in Next.js, Axum, or Tauri — and import your verified Axiom core as a normal Rust crate or TypeScript-typed Wasm package.
+      </p>
+
+      <div class="two-col">
+        <div>
+          <h3>Rust Host (Axum / Tauri / CLI)</h3>
+          <pre><code># 1. Build the verified Rust library crate
+axiomc build ledger.ax --profile=verified-release \
+  --target=rust-lib --out-dir ./crates/ledger_core
+
+# 2. Import in your host Cargo.toml
+# ledger_core = { path = "crates/ledger_core" }
+
+# 3. Call verified functions &amp; @boundary(json) parsers
+use ledger_core::{transfer_with_fee, TransferRequest_parse_json};
+let req = TransferRequest_parse_json(payload)?;
+let out = transfer_with_fee(bal, recv, req.amount, req.fee_bps);</code></pre>
+        </div>
+        <div>
+          <h3>Verification Profiles Compared</h3>
+          <div class="table-wrap" style="margin-top: 0;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Guarantee</th>
+                  <th><code>dev</code></th>
+                  <th><code>verified-release</code></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>Type &amp; capability checks</td><td>Required</td><td>Required</td></tr>
+                <tr><td><code>--no-proofs</code> allowed?</td><td>Yes</td><td><span class="pill err">Forbidden</span></td></tr>
+                <tr><td>Static overflow proofs</td><td>Opt-in</td><td><span class="pill ok">Required</span></td></tr>
+                <tr><td>Strict loop termination</td><td>Opt-in</td><td><span class="pill ok">Required</span></td></tr>
+                <tr><td><code>--compat-base</code> gate</td><td>Optional</td><td>Supported</td></tr>
+                <tr><td><code>axiom.manifest.json</code></td><td>Emitted</td><td><span class="pill ok">Emitted (SHA-256)</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      <span>Axiom v0.4 &bull; <a href="index.html">Overview</a> &bull; <a href="benchmarks.html">Benchmarks</a> &bull; <a href="roadmap.html">Roadmap</a></span>
+      <span><a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener">github.com/dawalama/axiom-lang</a></span>
+    </footer>
+  </main>
+
+  <script>
+    document.querySelectorAll('.copy-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const target = document.getElementById(btn.dataset.copy);
+        if (!target) return;
+        try {
+          await navigator.clipboard.writeText(target.textContent);
+          const old = btn.textContent;
+          btn.textContent = 'Copied!';
+          setTimeout(() => (btn.textContent = old), 1400);
+        } catch {
+          btn.textContent = 'Select & Copy';
+        }
+      });
+    });
+  </script>
+</body>
+</html>

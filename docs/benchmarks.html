@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Benchmarks &amp; Verification Suite — Axiom v0.4</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <div class="nav-inner">
+      <a class="brand" href="index.html">
+        <span class="brand-badge">Ax</span>
+        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.4</span></span>
+      </a>
+      <nav>
+        <a href="index.html">Overview</a>
+        <a href="guide.html">Agent Guide</a>
+        <a href="benchmarks.html" class="active">Benchmarks &amp; Tests</a>
+        <a href="roadmap.html">Readiness &amp; Roadmap</a>
+        <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener" class="gh-link">GitHub &nearr;</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <!-- EVOLUTION SUITE -->
+    <section style="margin-top: 12px;">
+      <span class="eyebrow">benchmarks/evolution-eval/</span>
+      <h1>Software Evolution Suite &amp; Verification Evidence</h1>
+      <p class="lead">
+        Generating a greenfield snippet is easy. The real test is whether an autonomous agent can evolve a system across sequential requirement changes without accumulating <strong>correctness debt</strong>.
+      </p>
+
+      <div class="cards">
+        <div class="card">
+          <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">BENCHMARK A: ADDITIVE</span>
+          <h3>8-Step Evolving Ledger</h3>
+          <p>9 multi-file modules (<code>types.ax</code> &rarr; <code>step1_transfer.ax</code> &hellip; <code>step8_policy_change.ax</code>): transfers, fees, refunds, multi-currency, daily limits, freezes, <code>Map</code> idempotency, and tiered fee policy with loop-invariant batch settlement. Discharges <strong>29 Z3 proofs</strong> + <strong>56 <code>check-compat</code> proofs</strong> with 0 regressions.</p>
+        </div>
+        <div class="card">
+          <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">BENCHMARK B: TRANSFORMATIVE</span>
+          <h3>In-Place Refactor Verification</h3>
+          <p><code>step9_transformative_refactor.ax</code> rewrites existing <code>transfer</code>, <code>transfer_with_fee</code>, and <code>tiered_fee_bps</code> internals in place. <code>axiomc diff step8 step9</code> proves all contracts preserved with <code>spec_approval_required: false</code>.</p>
+        </div>
+        <div class="card">
+          <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">SPEC MUTATION COVERAGE</span>
+          <h3>100% Behavioral Mutant Rejection</h3>
+          <p>Automated spec-mutation tests inject zero-fee, max-fee, no-op transfer, and opposite-direction transfer mutants into the ledger specs — Z3 rejects 4/4 behavioral mutants statically.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5-TASK SMOKE TEST -->
+    <section>
+      <span class="eyebrow">Initial 5-Task Smoke Test &bull; benchmarks/llm-eval/</span>
+      <h2>LLM Smoke Test: Axiom vs. TypeScript vs. Rust</h2>
+      <p class="lead">
+        A small 5-task smoke test (ledger transfer, JSON article boundary, pure rate-limit quota, byte tokenization, invoice discount/tax) run with 3 isolated LLM workers. Note: Rust was restricted to <code>std</code>-only (inflating JSON LOC), and checker speed is only a small fraction of end-to-end LLM latency. A controlled multi-model study against <strong>Dafny, Verus, Rust+serde, and TypeScript+Zod</strong> is planned for Phase 5.
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Metric (5 Tasks)</th>
+              <th>TypeScript (<code>tsc --strict</code>)</th>
+              <th>Rust (<code>rustc</code> std-only)</th>
+              <th>Axiom (<code>axiomc + Z3</code>)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Lines of code</strong></td>
+              <td>195 LOC</td>
+              <td>427 LOC <span style="color: var(--muted); font-size: 0.82rem;">(manual JSON parser)</span></td>
+              <td><span class="pill ok">174 LOC</span> <span style="color: var(--muted); font-size: 0.82rem;">(<code>@boundary(json)</code> + <code>?</code>)</span></td>
+            </tr>
+            <tr>
+              <td><strong>Check latency (median)</strong></td>
+              <td>467.9 ms</td>
+              <td>78.8 ms</td>
+              <td><span class="pill ok">19.6 ms</span> <span style="color: var(--muted); font-size: 0.82rem;">(21 Z3 proofs)</span></td>
+            </tr>
+            <tr>
+              <td><strong>Turns to pass checker</strong></td>
+              <td>1 turn</td>
+              <td>1 turn</td>
+              <td><span class="pill ok">1 turn</span></td>
+            </tr>
+            <tr>
+              <td><strong>Static guarantees proved</strong></td>
+              <td>Types only</td>
+              <td>Types + memory safety</td>
+              <td><span class="pill ok">21 Z3 proofs</span></td>
+            </tr>
+            <tr>
+              <td><strong>Adversarial bugs surviving</strong></td>
+              <td><span class="pill err">4 / 14 failed</span> <span style="color: var(--muted); font-size: 0.82rem;">(fractional cents, unsafe int overflow)</span></td>
+              <td><span class="pill ok">0 / 12 failed</span></td>
+              <td><span class="pill ok">0 logic/bounds/purity bugs</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 81-TEST SUITE -->
+    <section>
+      <span class="eyebrow">Verified in CI &bull; cargo test --workspace</span>
+      <h2>81-Test Compiler, Verifier &amp; Differential Suite</h2>
+      <p class="lead">
+        All 81 tests run on every commit alongside <code>cargo fmt --check</code> and <code>cargo clippy -- -D warnings</code>.
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Crate / Suite</th>
+              <th>Tests</th>
+              <th>What It Verifies</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>axiom-smt</code></td>
+              <td><span class="pill ok">28 passed</span></td>
+              <td>Refinements (let, assign, call-site), <code>requires</code>/<code>ensures</code>, vacuity &amp; triviality (<code>AX-SPEC-001/002</code>), <code>check-compat</code>, <code>--prove-overflow</code>, loop <code>invariant</code> &amp; <code>decreases</code>, <code>(ite)</code> joins, TCB mutation suite</td>
+            </tr>
+            <tr>
+              <td><code>axiom-effects</code></td>
+              <td><span class="pill ok">13 passed</span></td>
+              <td>Capability purity (<code>Logger</code>, <code>Clock</code>, <code>FsRead</code>, <code>FsWrite</code>, <code>Random</code>), region scoping, local-region escape checks on returns and outer assignments</td>
+            </tr>
+            <tr>
+              <td><code>axiom-types</code></td>
+              <td><span class="pill ok">12 passed</span></td>
+              <td>Explicit types, no shadowing, no dropped non-<code>Unit</code> values, exhaustive <code>match</code>, <code>?</code> propagation, <code>Map[K, V]</code>, <code>&lt;Struct&gt;_parse_json</code></td>
+            </tr>
+            <tr>
+              <td><code>axiom-parser</code></td>
+              <td><span class="pill ok">11 passed</span></td>
+              <td>Strict canonical grammar, rejection of ternary/<code>++</code>/untyped <code>let</code>, lossless JSON AST round-trip, 2,000-case malformed-input fuzzing</td>
+            </tr>
+            <tr>
+              <td><code>axiom-codegen-rust</code></td>
+              <td><span class="pill ok">7 passed</span></td>
+              <td><code>#![forbid(unsafe_code)]</code> Rust output, checked math, capability/region threading, <code>?</code>, <code>BTreeMap</code>, nested <code>@boundary(json)</code></td>
+            </tr>
+            <tr>
+              <td><code>axiom-rt</code></td>
+              <td><span class="pill ok">5 passed</span></td>
+              <td>Bumpalo arenas, Euclidean division matching SMT semantics, bounds-checked byte slicing, JSON boundary helpers</td>
+            </tr>
+            <tr>
+              <td><code>axiom-cli</code> (integration)</td>
+              <td><span class="pill ok">5 passed</span></td>
+              <td><code>--profile=verified-release</code> + SHA-256 <code>axiom.manifest.json</code>, <code>axiomc diff</code> transformative refactor, spec-mutation coverage, differential runtime vs. SMT semantics, real Rust host consuming <code>rust-lib</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer>
+      <span>Axiom v0.4 &bull; <a href="index.html">Overview</a> &bull; <a href="guide.html">Agent Guide</a> &bull; <a href="roadmap.html">Roadmap</a></span>
+      <span><a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener">github.com/dawalama/axiom-lang</a></span>
+    </footer>
+  </main>
+</body>
+</html>

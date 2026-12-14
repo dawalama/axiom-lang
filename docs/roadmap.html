@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Software Readiness &amp; Roadmap — Axiom v0.4</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <div class="nav-inner">
+      <a class="brand" href="index.html">
+        <span class="brand-badge">Ax</span>
+        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.4</span></span>
+      </a>
+      <nav>
+        <a href="index.html">Overview</a>
+        <a href="guide.html">Agent Guide</a>
+        <a href="benchmarks.html">Benchmarks &amp; Tests</a>
+        <a href="roadmap.html" class="active">Readiness &amp; Roadmap</a>
+        <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener" class="gh-link">GitHub &nearr;</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section style="margin-top: 12px;">
+      <span class="eyebrow">Honest Scope &amp; Prioritization</span>
+      <h1>Software Readiness Matrix &amp; Current Limitations</h1>
+      <p class="lead">
+        A single, non-redundant view of what Axiom v0.4 handles well today, what is still missing, and what is intentionally out of scope until the core thesis is proven.
+      </p>
+
+      <div class="cards">
+        <div class="card" style="border-color: rgba(110, 231, 183, 0.4);">
+          <h3 style="display: flex; justify-content: space-between; align-items: center;">
+            Ready Today <span class="pill ok">READY NOW</span>
+          </h3>
+          <ul>
+            <li><strong style="color: var(--text);">Verified Core Libraries:</strong> Multi-file <code>import</code>s + <code>--target=rust-lib|wasm-pkg</code> (with <code>index.d.ts</code> and SHA-256 <code>axiom.manifest.json</code>) embedded in Rust or Web hosts.</li>
+            <li><strong style="color: var(--text);">Business Logic &amp; State Engines:</strong> Billing/ledger math, quotas, authz policies, and accumulating <code>while ... invariant(...) decreases(...)</code> loops.</li>
+            <li><strong style="color: var(--text);">JSON Trust-Boundary Validators:</strong> Nested <code>@boundary(json)</code> structs, <code>List[T]</code>, <code>Option[T]</code>, and refined domain types validated at ingress.</li>
+            <li><strong style="color: var(--text);">Local CLI &amp; File Tools:</strong> Single-binary utilities using <code>FsRead</code>, <code>FsWrite</code>, <code>Clock</code>, <code>Random</code>, <code>Logger</code>, <code>Map[K, V]</code>, and <code>List[T]</code>.</li>
+            <li><strong style="color: var(--text);">Autonomous Evolution Gates:</strong> <code>--profile=verified-release</code>, <code>axiomc diff</code>, <code>check-compat</code>, and staleness-guarded <code>patch</code>.</li>
+          </ul>
+        </div>
+
+        <div class="card" style="border-color: rgba(251, 191, 36, 0.38);">
+          <h3 style="display: flex; justify-content: space-between; align-items: center;">
+            Current Limitations <span class="pill warn">GAPS</span>
+          </h3>
+          <ul>
+            <li><strong style="color: var(--text);">Expressiveness:</strong> No user-defined generics, traits, closures, <code>break</code>/<code>continue</code>, or external package registry yet.</li>
+            <li><strong style="color: var(--text);">Symbolic counterexamples:</strong> Z3 models for uninterpreted sorts (e.g., <code>Str!val!0</code>) are symbolic SMT models rather than executable string witnesses.</li>
+            <li><strong style="color: var(--text);">Region codegen:</strong> Static escape checks are enforced on returns and assignments, while generated Rust uses heap <code>.clone()</code> instead of bumpalo slices.</li>
+            <li><strong style="color: var(--text);">Overflow defaults:</strong> Enforced statically under <code>--profile=verified-release</code>; checked at runtime by default in <code>dev</code> profile.</li>
+          </ul>
+        </div>
+
+        <div class="card" style="border-color: rgba(248, 113, 113, 0.38);">
+          <h3 style="display: flex; justify-content: space-between; align-items: center;">
+            Not Ready Yet <span class="pill err">OUT OF SCOPE</span>
+          </h3>
+          <ul>
+            <li><strong style="color: var(--text);">Standalone Web Servers &amp; DBs:</strong> <code>NetListen</code>, <code>NetHttp</code>, <code>DbRead</code>, <code>DbWrite</code> have no runtime builtins; no async I/O or connection pooling.</li>
+            <li><strong style="color: var(--text);">Browser Frontend UI Apps:</strong> No JS/DOM bindings or reactive UI framework.</li>
+            <li><strong style="color: var(--text);">Native Desktop GUI Apps:</strong> No widget/GPU toolkit or OS integration (use Tauri/Rust host + Axiom <code>rust-lib</code> instead).</li>
+            <li><strong style="color: var(--text);">High-Throughput Zero-Copy / ML:</strong> No threads/concurrency, bumpalo codegen, SIMD, or IEEE-754 float proofs.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <span class="eyebrow">Milestones</span>
+      <h2>Roadmap</h2>
+      <div class="roadmap">
+        <div class="phase" style="border-color: rgba(110, 231, 183, 0.35);">
+          <div class="phase-label" style="color: var(--accent);">v0.1 – v0.2 &bull; COMPLETE</div>
+          <div>
+            <h3>Sound Verifier, Persistent Z3 &amp; Core Stdlib</h3>
+            <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.92rem;">
+              Canonical AST, capability purity, persistent Z3 <code>(push 1)/(pop 1)</code> sessions, SMT <code>(ite)</code> joins, offline Cargo builds, <code>?</code> propagation, <code>Map[K, V]</code>, 5 wired capabilities, and nested <code>@boundary(json)</code>.
+            </p>
+          </div>
+        </div>
+
+        <div class="phase" style="border-color: rgba(110, 231, 183, 0.35);">
+          <div class="phase-label" style="color: var(--accent);">v0.3 – v0.4 &bull; COMPLETE</div>
+          <div>
+            <h3>Correctness-Debt Governance &amp; Embeddable Core</h3>
+            <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.92rem;">
+              Multi-file <code>import</code>s, <code>--target=rust-lib|wasm-pkg</code> (+ TypeScript <code>.d.ts</code>), loop <code>invariant(...)</code>, <code>--profile=verified-release</code> + SHA-256 <code>axiom.manifest.json</code>, <code>axiomc diff</code>, <code>query</code>/<code>patch</code>/<code>fix</code>, <code>AX-SPEC-001/002</code>, differential &amp; spec-mutation tests, and real Rust host integration.
+            </p>
+          </div>
+        </div>
+
+        <div class="phase" style="border-color: rgba(192, 132, 252, 0.45);">
+          <div class="phase-label">PHASE 5 &bull; NEXT (v0.5)</div>
+          <div>
+            <h3>Multi-Model Evolution Study (Dafny / Verus), Generics &amp; Hybrid Fuzzing</h3>
+            <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.92rem;">
+              Run controlled multi-model evolution benchmarks measuring <strong>regression escape rate</strong> and <strong>human intervention rate</strong> against Dafny, Verus, idiomatic Rust+serde, and TypeScript+Zod; add user-defined generics and closures; pair Z3 with automatic property-based fuzzing for non-decidable code.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout">
+        <h3 style="margin-bottom: 6px; color: var(--accent);">The Pragmatic Strategy for Production Web &amp; Desktop Apps</h3>
+        <p style="margin: 0; color: var(--text); font-size: 0.94rem;">
+          Axiom owns the correctness-critical core (business rules, authz policies, financial math, state transitions, JSON trust boundaries) compiled into a safe Rust crate or Wasm+TS package. Battle-tested ecosystems (Next.js, Axum, Tauri, Postgres) own UI, HTTP, and OS integration.
+        </p>
+      </div>
+    </section>
+
+    <footer>
+      <span>Axiom v0.4 &bull; <a href="index.html">Overview</a> &bull; <a href="guide.html">Agent Guide</a> &bull; <a href="benchmarks.html">Benchmarks</a></span>
+      <span><a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener">github.com/dawalama/axiom-lang</a></span>
+    </footer>
+  </main>
+</body>
+</html>
