@@ -78,7 +78,7 @@ An initial 5-task smoke test (ledger transfer with conservation of funds, JSON a
 brew install z3            # macOS
 # sudo apt-get install z3  # Debian/Ubuntu
 
-# Run the full test suite (89 tests: 82 unit + 7 integration tests including verified-release evolution, differential runtime, host boundary enforcement, and @test runner)
+# Run the full test suite (91 tests: 84 unit + 7 integration tests including verified-release evolution, differential runtime, host boundary enforcement, and @test runner)
 cargo test --workspace
 
 # Build the compiler

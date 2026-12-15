@@ -639,6 +639,7 @@ struct Builder<'a> {
     assuming: HashSet<String>,
     pending: Vec<Diagnostic>,
     in_spec: bool,
+    str_literals: BTreeMap<String, String>,
 }
 
 impl<'a> Builder<'a> {
@@ -668,6 +669,7 @@ impl<'a> Builder<'a> {
             assuming: HashSet::new(),
             pending: Vec::new(),
             in_spec: false,
+            str_literals: BTreeMap::new(),
         }
     }
 
@@ -1581,13 +1583,23 @@ impl<'a> Builder<'a> {
     }
 
     fn string_literal(&mut self, value: &str) -> String {
+        if let Some(existing) = self.str_literals.get(value) {
+            return existing.clone();
+        }
         self.declare_sort("Str");
         self.declare_fun("utf8_len", &["Str"], "Int");
         let sym = self.fresh("s");
         self.declare_const(&sym, "Str");
-        // Byte length, matching `axiom_rt::utf8_len` (and `str_to_bytes`).
+        // Byte length, matching `axiom_rt::utf8_len` (and `str_to_bytes`),
+        // plus pairwise distinctness against all other interned string literals.
         let len = value.len();
-        self.assume(&format!("(= (utf8_len {sym}) {len})"));
+        self.decls
+            .push(format!("(assert (= (utf8_len {sym}) {len}))"));
+        for other_sym in self.str_literals.values() {
+            self.decls
+                .push(format!("(assert (not (= {sym} {other_sym})))"));
+        }
+        self.str_literals.insert(value.to_string(), sym.clone());
         sym
     }
 
@@ -2090,6 +2102,129 @@ impl<'a> Builder<'a> {
                 }
                 None => self.opaque(&ty, "unwrap"),
             },
+            "map_new" => {
+                let term = self.opaque(&ty, "map_new");
+                self.assume_bounds(&term);
+                self.declare_fun("map_len", &["Map"], "Int");
+                self.decls
+                    .push(format!("(assert (= (map_len {}) 0))", term.smt));
+                if let Type::Map(k, _) = self.checked.resolve_named(&ty) {
+                    let ksort = self.sort_of(&k);
+                    let has_fn = format!("map_has_{}", sanitize(&ksort));
+                    let arr_sort = format!("(Array {ksort} Bool)");
+                    self.declare_fun(&has_fn, &["Map"], &arr_sort);
+                    self.decls.push(format!(
+                        "(assert (= ({has_fn} {}) ((as const {arr_sort}) false)))",
+                        term.smt
+                    ));
+                }
+                term
+            }
+            "map_contains" => {
+                if args.len() >= 2 {
+                    let m = self.translate(&args[0]);
+                    let k = self.translate(&args[1]);
+                    let ksort = self.sort_of(&k.ty);
+                    let has_fn = format!("map_has_{}", sanitize(&ksort));
+                    let arr_sort = format!("(Array {ksort} Bool)");
+                    self.declare_fun(&has_fn, &["Map"], &arr_sort);
+                    Term {
+                        smt: format!("(select ({has_fn} {}) {})", m.smt, k.smt),
+                        ty: Type::Bool,
+                    }
+                } else {
+                    self.opaque(&Type::Bool, "map_contains")
+                }
+            }
+            "map_insert" => {
+                if args.len() >= 3 {
+                    let m = self.translate(&args[0]);
+                    let k = self.translate(&args[1]);
+                    let v = self.translate(&args[2]);
+                    let ksort = self.sort_of(&k.ty);
+                    let vsort = self.sort_of(&v.ty);
+                    let has_fn = format!("map_has_{}", sanitize(&ksort));
+                    let val_fn = format!("map_val_{}_{}", sanitize(&ksort), sanitize(&vsort));
+                    let has_arr = format!("(Array {ksort} Bool)");
+                    let val_arr = format!("(Array {ksort} {vsort})");
+                    self.declare_fun(&has_fn, &["Map"], &has_arr);
+                    self.declare_fun(&val_fn, &["Map"], &val_arr);
+                    self.declare_fun("map_len", &["Map"], "Int");
+                    let out = self.opaque(&ty, "map_ins");
+                    self.assume_bounds(&out);
+                    self.decls.push(format!(
+                        "(assert (= ({has_fn} {}) (store ({has_fn} {}) {} true)))",
+                        out.smt, m.smt, k.smt
+                    ));
+                    self.decls.push(format!(
+                        "(assert (= ({val_fn} {}) (store ({val_fn} {}) {} {})))",
+                        out.smt, m.smt, k.smt, v.smt
+                    ));
+                    self.decls.push(format!(
+                        "(assert (= (map_len {}) (ite (select ({has_fn} {}) {}) (map_len {}) (+ (map_len {}) 1))))",
+                        out.smt, m.smt, k.smt, m.smt, m.smt
+                    ));
+                    out
+                } else {
+                    self.opaque(&ty, "map_ins")
+                }
+            }
+            "map_remove" => {
+                if args.len() >= 2 {
+                    let m = self.translate(&args[0]);
+                    let k = self.translate(&args[1]);
+                    let ksort = self.sort_of(&k.ty);
+                    let has_fn = format!("map_has_{}", sanitize(&ksort));
+                    let has_arr = format!("(Array {ksort} Bool)");
+                    self.declare_fun(&has_fn, &["Map"], &has_arr);
+                    self.declare_fun("map_len", &["Map"], "Int");
+                    let out = self.opaque(&ty, "map_rem");
+                    self.assume_bounds(&out);
+                    self.decls.push(format!(
+                        "(assert (= ({has_fn} {}) (store ({has_fn} {}) {} false)))",
+                        out.smt, m.smt, k.smt
+                    ));
+                    self.decls.push(format!(
+                        "(assert (= (map_len {}) (ite (select ({has_fn} {}) {}) (- (map_len {}) 1) (map_len {}))))",
+                        out.smt, m.smt, k.smt, m.smt, m.smt
+                    ));
+                    out
+                } else {
+                    self.opaque(&ty, "map_rem")
+                }
+            }
+            "map_get" => {
+                if args.len() >= 2 {
+                    let m = self.translate(&args[0]);
+                    let k = self.translate(&args[1]);
+                    let ksort = self.sort_of(&k.ty);
+                    let has_fn = format!("map_has_{}", sanitize(&ksort));
+                    let has_arr = format!("(Array {ksort} Bool)");
+                    self.declare_fun(&has_fn, &["Map"], &has_arr);
+                    self.declare_fun("tag_of", &["Int"], "Int");
+                    let out = self.opaque(&ty, "map_get");
+                    self.assume_bounds(&out);
+                    self.decls.push(format!(
+                        "(assert (= (tag_of {}) (ite (select ({has_fn} {}) {}) 1 0)))",
+                        out.smt, m.smt, k.smt
+                    ));
+                    if let Type::Option(inner) = self.checked.resolve_named(&ty) {
+                        let vsort = self.sort_of(&inner);
+                        let val_fn = format!("map_val_{}_{}", sanitize(&ksort), sanitize(&vsort));
+                        let val_arr = format!("(Array {ksort} {vsort})");
+                        let proj = format!("some_val_{}", sanitize(&vsort));
+                        self.declare_fun(&val_fn, &["Map"], &val_arr);
+                        self.declare_fun(&proj, &["Int"], &vsort);
+                        self.decls.push(format!(
+                            "(assert (=> (select ({has_fn} {}) {}) (= ({proj} {}) (select ({val_fn} {}) {}))))",
+                            m.smt, k.smt, out.smt, m.smt, k.smt
+                        ));
+                    }
+                    out
+                } else {
+                    self.opaque(&ty, "map_get")
+                }
+            }
             "parse_u64_bytes" | "bytes_get" | "bytes_slice" | "bytes_to_str" | "list_new"
             | "list_push" => {
                 for arg in args {
@@ -3495,6 +3630,91 @@ fn buggy_sub(a: U64, b: U64) -> Result[U64, Str]
         return Err("underflow");
     }
     return Ok(a);
+}
+"#,
+        );
+        assert!(
+            bad.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+            "{:?}",
+            bad.diagnostics
+        );
+    }
+
+    #[test]
+    fn string_literal_equality_and_distinctness() {
+        if skip_without_z3() {
+            return;
+        }
+        let ok = verify_source(
+            r#"
+fn lookup_rate(code: Str) -> Result[U64, Str]
+    ensures (code != "US-CA" or (is_ok(result) and unwrap_ok(result) == 825))
+    ensures (code != "US-OR" or (is_ok(result) and unwrap_ok(result) == 0))
+    ensures ((code == "US-CA" or code == "US-OR") or is_err(result))
+{
+    if (code == "US-CA") {
+        return Ok(825);
+    } else if (code == "US-OR") {
+        return Ok(0);
+    } else {
+        return Err("unsupported");
+    }
+}
+"#,
+        );
+        assert!(!ok.has_errors(), "{:?}", ok.diagnostics);
+
+        let bad = verify_source(
+            r#"
+fn buggy_rate(code: Str) -> Result[U64, Str]
+    ensures (code != "US-CA" or (is_ok(result) and unwrap_ok(result) == 825))
+{
+    if (code == "US-CA") {
+        return Ok(0);
+    } else {
+        return Err("unsupported");
+    }
+}
+"#,
+        );
+        assert!(
+            bad.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+            "{:?}",
+            bad.diagnostics
+        );
+    }
+
+    #[test]
+    fn map_array_theory_proves_membership_get_and_idempotency() {
+        if skip_without_z3() {
+            return;
+        }
+        let ok = verify_source(
+            r#"
+fn record_once(seen: Map[Str, U64], key: Str, amount: U64) -> Result[Map[Str, U64], Str]
+    ensures (not map_contains(seen, key) or is_err(result))
+    ensures (map_contains(seen, key) or is_ok(result))
+    ensures (not is_ok(result) or map_contains(unwrap_ok(result), key))
+    ensures (not is_ok(result) or is_some(map_get(unwrap_ok(result), key)))
+    ensures (not is_ok(result) or unwrap_some(map_get(unwrap_ok(result), key)) == amount)
+    ensures (not is_ok(result) or map_len(unwrap_ok(result)) == map_len(seen) + 1)
+{
+    if (map_contains(seen, key)) {
+        return Err("duplicate");
+    }
+    return Ok(map_insert(seen, key, amount));
+}
+"#,
+        );
+        assert!(!ok.has_errors(), "{:?}", ok.diagnostics);
+
+        let bad = verify_source(
+            r#"
+fn buggy_record(seen: Map[Str, U64], key: Str, amount: U64) -> Result[Map[Str, U64], Str]
+    ensures (not map_contains(seen, key) or is_err(result))
+    ensures (not is_ok(result) or map_contains(unwrap_ok(result), key))
+{
+    return Ok(seen);
 }
 "#,
         );
