@@ -153,7 +153,8 @@ fn main(cap log: Logger, cap clk: Clock) -> Unit {
 ```
 
 - **Types**: `U8`, `U32`, `U64`, `I64`, `F64`, `Bool`, `Str`, `Bytes`, `Unit`, `List[T]`, `Map[K, V]`, `Option[T]`, `Result[T, E]`, `struct`, `enum`, and refined `type Alias = Base where (predicate);`.
-- **Control flow**: `if (cond) { ... } else { ... }`, `while (cond) decreases (metric) { ... }`, `for item in (items) { ... }`, exhaustive `match (value) { ... }`, `?` error propagation, explicit `return`.
+- **Maps & quantifier-free specs**: `map_new()`, `map_insert(m, k, v)`, `map_remove(m, k)`, `map_contains(m, k) -> Bool`, `map_get(m, k) -> Option[V]` (unwrap with `is_some(x)` / `unwrap_some(x)`), and `map_len(m) -> U64`. Express exact Map frame conditions with quantifier-free equality (`updated == map_insert(m, k, v)`) rather than `forall`.
+- **Control flow**: `if (cond) { ... } else if (cond) { ... } else { ... }`, `while (cond) invariant (pred) decreases (metric) { ... }`, `for item in (items) { ... }`, `break`/`continue`, exhaustive `match (value) { Pat => { ... } }` (trailing comma optional), `?` error propagation, explicit `return`.
 - **Capabilities**: `Logger` (`log`, `log_warn`), `Clock` (`clock_now`), `FsRead` (`fs_read`), `FsWrite` (`fs_write`), `Random` (`random_u64`), plus capability tokens for `DbRead`, `DbWrite`, `NetHttp`, `NetListen`.
 - **Regions**: `region r` parameters, `region r { ... }` blocks, `own[r] T` / `borrow[r] T` with static escape checks on returns and outer-variable assignments (`AX-REGION-002`).
 

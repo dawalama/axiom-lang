@@ -1062,9 +1062,8 @@ impl Parser {
                     break;
                 }
                 arms.push(self.parse_match_arm()?);
-                if self.eat_punct(",").is_none() {
-                    break;
-                }
+                // Trailing comma after a block-bodied match arm is optional.
+                let _ = self.eat_punct(",");
             }
             let close = self.expect_punct("}")?;
             return Some(Stmt {
@@ -1500,6 +1499,19 @@ impl Parser {
             }
             Tok::Ident(name) => {
                 self.bump();
+                if (name == "forall" || name == "exists") && self.check_punct("(") {
+                    let mut diag = Diagnostic::error(
+                        "AX-PARSE-002",
+                        "parse_error",
+                        format!(
+                            "quantifier `{name}` is not supported; express collection frame conditions using quantifier-free equality (e.g., `updated == map_insert(m, k, v)`)"
+                        ),
+                    )
+                    .at(id, token.span)
+                    .with_fix_kind("use_quantifier_free_equality");
+                    diag.file = self.file.clone();
+                    self.diagnostics.push(diag);
+                }
                 if self.check_punct("{") {
                     return self.parse_struct_literal(name, token.span, id);
                 }
@@ -1779,5 +1791,32 @@ fn make() -> Article {
         let json = serde_json::to_string(&program).expect("serialize");
         let decoded: Program = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(program, decoded);
+    }
+
+    #[test]
+    fn match_arms_allow_optional_commas_and_quantifiers_give_actionable_error() {
+        let _ = ok(r#"
+enum S { A, B }
+fn f(s: S) -> U64 {
+    match (s) {
+        S::A => { return 1; }
+        S::B => { return 2; }
+    }
+}
+"#);
+        let parsed = parse(
+            r#"
+fn g(m: Map[Str, U64]) -> Bool
+    ensures (forall (k: Str) (map_contains(m, k)))
+{
+    return true;
+}
+"#,
+        );
+        assert!(
+            parsed.diagnostics.iter().any(|d| d.id == "AX-PARSE-002"),
+            "{:?}",
+            parsed.diagnostics
+        );
     }
 }

@@ -1574,12 +1574,35 @@ impl<'a> BodyChecker<'a> {
                             Type::Bool
                         }
                     } else {
-                        self.error(
-                            "AX-TYPE-003",
-                            format!("cannot compare `{l}` with `{r}`"),
-                            expr.id,
-                            expr.span,
-                        );
+                        let (msg, fix_kind) = match (&l, &r) {
+                            (Type::Option(inner), other) | (other, Type::Option(inner))
+                                if self.env.resolve_named(inner) == *other =>
+                            {
+                                (
+                                    format!(
+                                        "cannot compare `{l}` with `{r}`; unwrap the Option first (e.g., `is_some(x) and unwrap_some(x) == ...`)"
+                                    ),
+                                    Some("unwrap_option_with_unwrap_some"),
+                                )
+                            }
+                            (Type::Result(inner, _), other) | (other, Type::Result(inner, _))
+                                if self.env.resolve_named(inner) == *other =>
+                            {
+                                (
+                                    format!(
+                                        "cannot compare `{l}` with `{r}`; unwrap the Result first (e.g., `is_ok(x) and unwrap_ok(x) == ...`)"
+                                    ),
+                                    Some("unwrap_result_with_unwrap_ok"),
+                                )
+                            }
+                            _ => (format!("cannot compare `{l}` with `{r}`"), None),
+                        };
+                        let mut diag = Diagnostic::error("AX-TYPE-003", "type_error", msg)
+                            .at(expr.id, expr.span);
+                        if let Some(kind) = fix_kind {
+                            diag = diag.with_fix_kind(kind);
+                        }
+                        self.diagnostics.push(diag);
                         Type::Bool
                     }
                 } else {
@@ -2539,6 +2562,28 @@ fn f(r: Result[U64, Str]) -> U64 {
 }
 "#,
             "AX-TYPE-011",
+        );
+    }
+
+    #[test]
+    fn comparing_option_with_inner_suggests_unwrap_some() {
+        let parsed = axiom_parser::parse(
+            r#"
+fn f(m: Map[Str, U64], k: Str, v: U64) -> Bool {
+    return map_get(m, k) == v;
+}
+"#,
+        );
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let checked = check(&parsed.program);
+        let diag = checked
+            .diagnostics
+            .iter()
+            .find(|d| d.id == "AX-TYPE-003")
+            .expect("expected AX-TYPE-003");
+        assert_eq!(
+            diag.suggested_fix_kind.as_deref(),
+            Some("unwrap_option_with_unwrap_some")
         );
     }
 }
