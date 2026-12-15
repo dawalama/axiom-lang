@@ -248,7 +248,12 @@ fn process_refund(
 }
 
 // End-to-End Verified Checkout Orchestration (JSON ingress -> quote -> gift card -> loyalty)
-fn execute_checkout(raw: Bytes, gift_balance: Money) -> Result[CheckoutOutcome, Str] {
+fn execute_checkout(raw: Bytes, gift_balance: Money) -> Result[CheckoutOutcome, Str]
+    ensures (not is_ok(result) or unwrap_ok(result).quote.total == unwrap_ok(result).quote.discounted + unwrap_ok(result).quote.shipping + unwrap_ok(result).quote.tax)
+    ensures (not is_ok(result) or unwrap_ok(result).payment.gift_used + unwrap_ok(result).payment.card_charge == unwrap_ok(result).quote.total)
+    ensures (not is_ok(result) or unwrap_ok(result).payment.gift_used + unwrap_ok(result).payment.gift_remaining == gift_balance)
+    ensures (not is_ok(result) or unwrap_ok(result).points_earned == unwrap_ok(result).payment.card_charge / 100)
+{
     let req: CheckoutRequest = CheckoutRequest_parse_json(raw)?;
     let subtotal: Money = line_total(req.unit_cents, req.qty);
     let quote: Quote = checkout_quote(subtotal, req.pct, req.coupon_cents, req.tax_bps, req.is_express);
@@ -369,6 +374,7 @@ fn record_refund_tx(
     ensures (not is_ok(result) or is_some(map_get(unwrap_ok(result), refund_id)))
     ensures (not is_ok(result) or unwrap_some(map_get(unwrap_ok(result), refund_id)) == amount)
     ensures (not is_ok(result) or map_len(unwrap_ok(result)) == map_len(seen) + 1)
+    ensures (not is_ok(result) or unwrap_ok(result) == map_insert(seen, refund_id, amount))
 {
     if (map_contains(seen, refund_id)) {
         return Err("duplicate refund_id");

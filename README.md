@@ -53,7 +53,7 @@ cargo run --offline --manifest-path examples/checkout-app/Cargo.toml
 brew install z3            # macOS
 # sudo apt-get install z3  # Debian/Ubuntu
 
-# Run the full test suite (91 tests: 84 unit + 7 integration tests including verified-release evolution, differential runtime, host boundary enforcement, and @test runner)
+# Run the full test suite (92 tests: 85 unit + 7 integration tests including verified-release evolution, Map frame conditions, differential runtime, host boundary enforcement, and @test runner)
 cargo test --workspace
 
 # Build the compiler

@@ -2145,12 +2145,17 @@ impl<'a> Builder<'a> {
                     let vsort = self.sort_of(&v.ty);
                     let has_fn = format!("map_has_{}", sanitize(&ksort));
                     let val_fn = format!("map_val_{}_{}", sanitize(&ksort), sanitize(&vsort));
+                    let ins_fn = format!("map_ins_f_{}_{}", sanitize(&ksort), sanitize(&vsort));
                     let has_arr = format!("(Array {ksort} Bool)");
                     let val_arr = format!("(Array {ksort} {vsort})");
                     self.declare_fun(&has_fn, &["Map"], &has_arr);
                     self.declare_fun(&val_fn, &["Map"], &val_arr);
+                    self.declare_fun(&ins_fn, &["Map", &ksort, &vsort], "Map");
                     self.declare_fun("map_len", &["Map"], "Int");
-                    let out = self.opaque(&ty, "map_ins");
+                    let out = Term {
+                        smt: format!("({ins_fn} {} {} {})", m.smt, k.smt, v.smt),
+                        ty,
+                    };
                     self.assume_bounds(&out);
                     self.decls.push(format!(
                         "(assert (= ({has_fn} {}) (store ({has_fn} {}) {} true)))",
@@ -2175,10 +2180,15 @@ impl<'a> Builder<'a> {
                     let k = self.translate(&args[1]);
                     let ksort = self.sort_of(&k.ty);
                     let has_fn = format!("map_has_{}", sanitize(&ksort));
+                    let rem_fn = format!("map_rem_f_{}", sanitize(&ksort));
                     let has_arr = format!("(Array {ksort} Bool)");
                     self.declare_fun(&has_fn, &["Map"], &has_arr);
+                    self.declare_fun(&rem_fn, &["Map", &ksort], "Map");
                     self.declare_fun("map_len", &["Map"], "Int");
-                    let out = self.opaque(&ty, "map_rem");
+                    let out = Term {
+                        smt: format!("({rem_fn} {} {})", m.smt, k.smt),
+                        ty,
+                    };
                     self.assume_bounds(&out);
                     self.decls.push(format!(
                         "(assert (= ({has_fn} {}) (store ({has_fn} {}) {} false)))",
@@ -3722,6 +3732,48 @@ fn buggy_record(seen: Map[Str, U64], key: Str, amount: U64) -> Result[Map[Str, U
             bad.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
             "{:?}",
             bad.diagnostics
+        );
+    }
+
+    #[test]
+    fn map_frame_condition_rejects_corrupting_other_entries() {
+        if skip_without_z3() {
+            return;
+        }
+        let ok = verify_source(
+            r#"
+fn record_exact(seen: Map[Str, U64], key: Str, amount: U64) -> Result[Map[Str, U64], Str]
+    ensures (not map_contains(seen, key) or is_err(result))
+    ensures (map_contains(seen, key) or is_ok(result))
+    ensures (not is_ok(result) or unwrap_ok(result) == map_insert(seen, key, amount))
+{
+    if (map_contains(seen, key)) {
+        return Err("duplicate");
+    }
+    return Ok(map_insert(seen, key, amount));
+}
+"#,
+        );
+        assert!(!ok.has_errors(), "{:?}", ok.diagnostics);
+
+        let corrupt = verify_source(
+            r#"
+fn record_corrupt(seen: Map[Str, U64], key: Str, amount: U64) -> Result[Map[Str, U64], Str]
+    ensures (not map_contains(seen, key) or is_err(result))
+    ensures (not is_ok(result) or unwrap_ok(result) == map_insert(seen, key, amount))
+{
+    if (map_contains(seen, key)) {
+        return Err("duplicate");
+    }
+    let tampered: Map[Str, U64] = map_insert(seen, "old_refund", 0);
+    return Ok(map_insert(tampered, key, amount));
+}
+"#,
+        );
+        assert!(
+            corrupt.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+            "{:?}",
+            corrupt.diagnostics
         );
     }
 }

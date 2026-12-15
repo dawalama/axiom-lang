@@ -95,7 +95,7 @@
         </table>
       </div>
       <p style="color: var(--muted); font-size: 0.9rem; margin-top: 12px;">
-        <strong>Key takeaway:</strong> Comparing full validation pipelines apples-to-apples, all three toolchains pass 56/56 hidden adversarial cases with 0 retries. Rust's 354-line unit test suite catches all 12/12 injected regressions dynamically (643 LOC total), TypeScript's 329-line test suite catches 11/12 dynamically and lets 1 regression (<code>M3_tax_includes_shipping</code>) escape (838 LOC total), and Axiom catches all 12/12 statically across the entire input domain in 390 LOC total with 332 Z3 proofs (including string-literal dispatch and <code>Map[Str, U64]</code> Array-theory idempotency). Run the live Rust host app embedding this verified core via <code>cargo run --offline --manifest-path examples/checkout-app/Cargo.toml</code>.
+        <strong>Key takeaway:</strong> Rust + unit tests and Axiom achieved identical 12/12 defect detection and 56/56 hidden test accuracy, while TypeScript let 1 regression (<code>M3_tax_includes_shipping</code>) escape its 329-line test suite. Axiom achieved that parity statically before execution across the entire input domain with <strong>39.3% less total code than Rust</strong> (395 vs. 643 LOC) and <strong>53.5% less than TypeScript</strong> (395 vs. 838 LOC), 0 separately authored unit tests, and exact Map frame conditions. Run the live Rust host app embedding this verified core via <code>cargo run --offline --manifest-path examples/checkout-app/Cargo.toml</code>.
       </p>
     </section>
 
@@ -126,12 +126,12 @@
       </div>
     </section>
 
-    <!-- 91-TEST SUITE -->
+    <!-- 92-TEST SUITE -->
     <section>
       <span class="eyebrow">Verified in CI &bull; cargo test --workspace</span>
-      <h2>91-Test Compiler, Verifier &amp; Differential Suite</h2>
+      <h2>92-Test Compiler, Verifier &amp; Differential Suite</h2>
       <p class="lead">
-        All 91 tests run on every commit alongside <code>cargo fmt --check</code> and <code>cargo clippy -- -D warnings</code>.
+        All 92 tests run on every commit alongside <code>cargo fmt --check</code> and <code>cargo clippy -- -D warnings</code>.
       </p>
 
       <div class="table-wrap">
@@ -146,7 +146,7 @@
           <tbody>
             <tr>
               <td><code>axiom-smt</code></td>
-              <td><span class="pill ok">35 passed</span></td>
+              <td><span class="pill ok">36 passed</span></td>
               <td>Refinements (let, assign, call-site), <code>struct</code> invariants (<code>AX-PROOF-009</code>), <code>Result</code>/<code>Option</code> payload specs (<code>is_ok</code>/<code>unwrap_ok</code>), interned string-literal equality/distinctness, quantifier-free <code>Map[K, V]</code> Array theory (<code>select</code>/<code>store</code>), <code>requires</code>/<code>ensures</code>, short-circuit <code>and</code>/<code>or</code> path guards, vacuity &amp; triviality (<code>AX-SPEC-001/002</code>), <code>check-compat</code>, <code>--prove-overflow</code>, loop <code>invariant</code> &amp; <code>decreases</code>, <code>(ite)</code> joins, TCB mutation suite</td>
             </tr>
             <tr>
