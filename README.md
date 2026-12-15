@@ -65,8 +65,8 @@ Three isolated smaller-model (`flash`) workers implemented an 8-ticket **Statefu
 Each audit includes a committed `README.md` and one-command `run_audit.sh` reproduction & differential harness (all findings below were reproduced locally against the pinned upstream commits; none are claimed as upstream-confirmed/patched):
 
 - **`iamkun/dayjs` (~47k ★, `7e639f3`)** ([`benchmarks/dayjs-audit/`](benchmarks/dayjs-audit/README.md)): **490/490 Z3 proofs** under `--profile=verified-release`, **520/520** post-1900 differential assertions (across 10 representative dates) matched, and **2 locally reproduced early-year findings** (`startOf("year")`/`startOf("month")` teleport years `0..99` by +1,900 years so `y50.isSame(y50, "year") === false` and `y50.isAfter(y50, "year") === true`; leap-year `0000` `daysInMonth()` returns `28` instead of `29`), plus a documented semantic difference (Day.js default permissive normalization of `2023-02-29` vs. Axiom's strict `CalendarDate` invariant).
-- **`npm/node-semver` (`b37b033`)** ([`benchmarks/semver-audit/`](benchmarks/semver-audit/README.md)): **305/305 Z3 proofs** under `--profile=verified-release` (numeric core subset with single numeric prerelease; excludes alphanumeric prereleases & build metadata), **1,045/1,045** standard differential vectors matched, and **3 locally reproduced findings** (`inc()` `MAX_SAFE_INTEGER` overflow returning invalid version & sticking; `compare()` `f64` collapse on `>= 2^53`; `satisfies("9007199254740991.0.0", "^9007199254740991.0.0") === false`).
-- **`boinkor-net/governor` (`v0.10.4`, `c14b7ff`)** ([`benchmarks/governor-audit/`](benchmarks/governor-audit/README.md)): **98/98 Z3 proofs** under `--profile=verified-release` (0 `unsafe`; bounded to `1ns..=1,000s` replenishment & `1..=100k` burst plus pre-multiply `n > max_burst` guard), **112/112** standard GCRA differential vectors matched, and **3 locally reproduced `--release` Rust findings** (`check_n(213_505)` on a 1/day, burst=10 limiter returns `Ok(Ok(()))` via `u64` mul wrap-around; `Quota::per_second(2_000_000_000) == 0ns`; `burst_size_replenished_in()` `u128 as u64` truncation).
+- **`npm/node-semver` (`b37b033`)** ([`benchmarks/semver-audit/`](benchmarks/semver-audit/README.md)): **295/295 Z3 proofs** under `--profile=verified-release` (numeric core subset with single numeric prerelease; excludes alphanumeric prereleases & build metadata), **1,045/1,045** standard differential vectors matched, and **3 locally reproduced findings** (`inc()` `MAX_SAFE_INTEGER` overflow returning invalid version & sticking; `compare()` `f64` collapse on `>= 2^53`; `satisfies("9007199254740991.0.0", "^9007199254740991.0.0") === false`).
+- **`boinkor-net/governor` (`v0.10.4`, `c14b7ff`)** ([`benchmarks/governor-audit/`](benchmarks/governor-audit/README.md)): **98/98 Z3 proofs** under `--profile=verified-release` (0 `unsafe`; bounded to `1ns..=1,000s` replenishment & `1..=100k` burst plus pre-multiply `n > max_burst` guard), **112/112** standard GCRA differential vectors matched, and **3 locally reproduced `--release` Rust arithmetic edge-case findings** (including `u64` mul wrap-around in `check_n` on extreme `n`; pending upstream report).
 
 ---
 
@@ -77,7 +77,7 @@ Each audit includes a committed `README.md` and one-command `run_audit.sh` repro
 brew install z3            # macOS
 # sudo apt-get install z3  # Debian/Ubuntu
 
-# Run the full test suite (107 tests: 98 unit + 9 integration tests including adversarial soundness probes, path-scoped pure-function congruence, literal range checks, missing-Z3 release-mode gate, randomized differential soundness, verified-release evolution, Map frame conditions, host boundary enforcement, and @test runner; MSRV Rust 1.85)
+# Run the full test suite (108 tests: 98 unit + 10 integration tests including adversarial soundness probes, path-scoped pure-function congruence, literal & match-pattern range checks, unsigned unary-neg rejection, missing-Z3 release-mode gate, automated `axiomc audit --mutations`, randomized differential soundness, verified-release evolution, Map frame conditions, host boundary enforcement, and @test runner; MSRV Rust 1.85 verified in CI)
 cargo test --workspace
 
 # Build the compiler
@@ -106,6 +106,7 @@ axiomc ast   <file.ax|file.ax.json>
 axiomc build <file> [--profile=dev|verified-release] [--compat-base <old.ax>] [--target=native|wasm|rust-lib|wasm-pkg] [--out-dir DIR] [--skip-proofs] [--prove-overflow]
 axiomc run   <file>
 axiomc test  <file> [--profile=dev|verified-release] [--format=json] [--no-proofs]
+axiomc audit --mutations <file.ax> [--profile=dev|verified-release] [--limit N] [--format=json]
 ```
 
 Example JSON diagnostic:

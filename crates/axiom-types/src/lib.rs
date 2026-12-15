@@ -1173,9 +1173,10 @@ impl<'a> BodyChecker<'a> {
         match pattern {
             Pattern::Wildcard => {}
             Pattern::Binding { name } => self.declare(name, subject.clone(), node, span),
-            Pattern::IntLit { .. } => {
+            Pattern::IntLit { value } => {
+                let resolved = self.env.resolve_named(subject);
                 if !matches!(
-                    subject,
+                    resolved,
                     Type::U8 | Type::U32 | Type::U64 | Type::I64 | Type::Error
                 ) {
                     self.error(
@@ -1184,6 +1185,21 @@ impl<'a> BodyChecker<'a> {
                         node,
                         span,
                     );
+                } else {
+                    let out_of_range = match resolved {
+                        Type::U8 => *value > u8::MAX as u64,
+                        Type::U32 => *value > u32::MAX as u64,
+                        Type::I64 => *value > i64::MAX as u64,
+                        _ => false,
+                    };
+                    if out_of_range {
+                        self.error(
+                            "AX-TYPE-016",
+                            format!("integer pattern `{value}` is out of range for `{resolved}`"),
+                            node,
+                            span,
+                        );
+                    }
                 }
             }
             Pattern::BoolLit { .. } => {
@@ -1408,12 +1424,14 @@ impl<'a> BodyChecker<'a> {
                     }
                     let ty = self.check_expr(inner, expected_num.as_ref());
                     let resolved = self.env.resolve_named(&ty);
-                    if resolved.is_numeric() || resolved.is_error() {
+                    if matches!(resolved, Type::I64 | Type::F64 | Type::Error) {
                         resolved
                     } else {
                         self.error(
                             "AX-TYPE-011",
-                            format!("unary `-` requires a numeric operand, found `{ty}`"),
+                            format!(
+                                "unary `-` requires a signed numeric operand (`I64` or `F64`), found `{ty}`"
+                            ),
                             expr.id,
                             expr.span,
                         );
@@ -2621,6 +2639,15 @@ fn f(m: Map[Str, U64], k: Str, v: U64) -> Bool {
         assert_err(
             "fn f() -> U32 { let x: U32 = 5000000000; return x; }",
             "AX-TYPE-016",
+        );
+        assert_err(
+            "fn f(x: U8) -> U8 { match (x) { 300 => { return 1; } _ => { return 0; } } }",
+            "AX-TYPE-016",
+        );
+        assert_err("fn f(a: U64) -> U64 { return -a; }", "AX-TYPE-011");
+        assert_err(
+            "fn f() -> U64 { let x: U64 = -5; return x; }",
+            "AX-TYPE-011",
         );
         assert_ok("fn f() -> U8 { let x: U8 = 255; return x; }");
     }

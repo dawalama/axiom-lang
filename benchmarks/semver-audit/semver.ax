@@ -145,9 +145,9 @@ fn lemma_compare_transitive(a: Version, b: Version, c: Version) -> Bool
 // SafeInt overflow checks and returns Err on overflow.
 fn inc(v: Version, rel: ReleaseType) -> Result[Version, Str]
     ensures (not is_ok(result) or compare(unwrap_ok(result), v) == 1)
-    ensures (not (rel == ReleaseType::Major and v.major < 9007199254740991) or (is_ok(result) and unwrap_ok(result).minor == 0 and unwrap_ok(result).patch == 0 and not unwrap_ok(result).has_pre))
-    ensures (not (rel == ReleaseType::Minor and v.minor < 9007199254740991) or (is_ok(result) and unwrap_ok(result).major == v.major and unwrap_ok(result).patch == 0 and not unwrap_ok(result).has_pre))
-    ensures (not (rel == ReleaseType::Patch and v.patch < 9007199254740991) or (is_ok(result) and unwrap_ok(result).major == v.major and unwrap_ok(result).minor == v.minor and not unwrap_ok(result).has_pre))
+    ensures (not (rel == ReleaseType::Major and v.major < 9007199254740991) or (is_ok(result) and unwrap_ok(result).minor == 0 and unwrap_ok(result).patch == 0 and not unwrap_ok(result).has_pre and (((v.minor != 0 or v.patch != 0 or not v.has_pre) and unwrap_ok(result).major == v.major + 1) or (v.minor == 0 and v.patch == 0 and v.has_pre and unwrap_ok(result).major == v.major))))
+    ensures (not (rel == ReleaseType::Minor and v.minor < 9007199254740991) or (is_ok(result) and unwrap_ok(result).major == v.major and unwrap_ok(result).patch == 0 and not unwrap_ok(result).has_pre and (((v.patch != 0 or not v.has_pre) and unwrap_ok(result).minor == v.minor + 1) or (v.patch == 0 and v.has_pre and unwrap_ok(result).minor == v.minor))))
+    ensures (not (rel == ReleaseType::Patch and v.patch < 9007199254740991) or (is_ok(result) and unwrap_ok(result).major == v.major and unwrap_ok(result).minor == v.minor and not unwrap_ok(result).has_pre and ((not v.has_pre and unwrap_ok(result).patch == v.patch + 1) or (v.has_pre and unwrap_ok(result).patch == v.patch))))
     ensures (not (rel == ReleaseType::Premajor and v.major < 9007199254740991) or (is_ok(result) and unwrap_ok(result).major == v.major + 1 and unwrap_ok(result).has_pre))
     ensures (not (rel == ReleaseType::Preminor and v.minor < 9007199254740991) or (is_ok(result) and unwrap_ok(result).minor == v.minor + 1 and unwrap_ok(result).has_pre))
     ensures (not (rel == ReleaseType::Prepatch and v.patch < 9007199254740991) or (is_ok(result) and unwrap_ok(result).patch == v.patch + 1 and unwrap_ok(result).has_pre))
@@ -336,9 +336,7 @@ fn diff(v1: Version, v2: Version) -> DiffKind
 fn satisfies_caret(v: Version, target: Version) -> Bool
     ensures (compare(v, target) >= 0 or result == false)
     ensures (compare(v, target) != 0 or result == true)
-    ensures (target.major == 0 or (not result or v.major == target.major))
-    ensures (target.major != 0 or target.minor == 0 or (not result or (v.major == 0 and v.minor == target.minor)))
-    ensures (target.major != 0 or target.minor != 0 or (not result or (v.major == 0 and v.minor == 0 and v.patch == target.patch)))
+    ensures (result == (compare(v, target) >= 0 and not (v.has_pre and (not target.has_pre or compare_main(v, target) != 0)) and ((target.major > 0 and v.major == target.major) or (target.major == 0 and target.minor > 0 and v.major == 0 and v.minor == target.minor) or (target.major == 0 and target.minor == 0 and v.major == 0 and v.minor == 0 and v.patch == target.patch))))
 {
     if (compare(v, target) < 0) {
         return false;

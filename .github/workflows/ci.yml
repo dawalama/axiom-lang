@@ -26,3 +26,11 @@ jobs:
           for example in examples/*.ax; do
             cargo run -p axiom-cli -- check "$example" --profile=verified-release
           done
+
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.85.0
+      - name: Check workspace on MSRV 1.85
+        run: cargo check --workspace --all-targets

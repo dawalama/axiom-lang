@@ -43,6 +43,7 @@ Usage:
   axiomc build <file> [--profile=dev|verified-release] [--compat-base <old.ax>] [--target=native|wasm|rust-lib|wasm-pkg] [--out-dir DIR] [--skip-proofs] [--prove-overflow]
   axiomc run <file>
   axiomc test <file> [--profile=dev|verified-release] [--format=json] [--no-proofs]
+  axiomc audit --mutations <file.ax> [--profile=dev|verified-release] [--limit N] [--format=json]
   axiomc --version
 
 Exit codes: 0 success, 1 diagnostics or build failure, 2 usage error.
@@ -71,6 +72,7 @@ fn main() {
         "build" => cmd_build(rest, false),
         "run" => cmd_build(rest, true),
         "test" => cmd_test(rest),
+        "audit" => cmd_audit(rest),
         other => {
             eprintln!("axiomc: unknown command `{other}`");
             eprintln!("{HELP}");
@@ -2042,4 +2044,369 @@ fn sha256_hex(data: &[u8]) -> String {
         hex.push_str(&format!("{word:08x}"));
     }
     hex
+}
+
+// ---------------------------------------------------------------------------
+// `axiomc audit --mutations` — Automated Specification Adequacy / Mutation Coverage
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+struct AstMutantSite {
+    fn_name: String,
+    node_id: axiom_ast::NodeId,
+    description: String,
+    kind: MutationKind,
+}
+
+#[derive(Clone, Debug)]
+enum MutationKind {
+    FlipBinOp(axiom_ast::BinOp),
+    FlipBool(bool),
+    PerturbInt(u64),
+    ReturnErr,
+}
+
+fn collect_mutants_block(fn_name: &str, block: &axiom_ast::Block, out: &mut Vec<AstMutantSite>) {
+    for stmt in &block.stmts {
+        collect_mutants_stmt(fn_name, stmt, out);
+    }
+}
+
+fn collect_mutants_stmt(fn_name: &str, stmt: &axiom_ast::Stmt, out: &mut Vec<AstMutantSite>) {
+    use axiom_ast::StmtKind;
+    match &stmt.kind {
+        StmtKind::Let { init, .. } => collect_mutants_expr(fn_name, init, out),
+        StmtKind::Assign { value, .. } => collect_mutants_expr(fn_name, value, out),
+        StmtKind::ExprStmt { expr } => collect_mutants_expr(fn_name, expr, out),
+        StmtKind::Return { value } => {
+            if let axiom_ast::ExprKind::EnumCtor { variant, .. } = &value.kind {
+                if variant == "Ok" {
+                    out.push(AstMutantSite {
+                        fn_name: fn_name.to_string(),
+                        node_id: value.id,
+                        description: "replace `Ok(...)` return with `Err(\"mutant\")`".to_string(),
+                        kind: MutationKind::ReturnErr,
+                    });
+                }
+            }
+            collect_mutants_expr(fn_name, value, out);
+        }
+        StmtKind::If {
+            cond,
+            then_block,
+            else_block,
+        } => {
+            collect_mutants_expr(fn_name, cond, out);
+            collect_mutants_block(fn_name, then_block, out);
+            if let Some(eb) = else_block {
+                collect_mutants_block(fn_name, eb, out);
+            }
+        }
+        StmtKind::While { cond, body, .. } => {
+            collect_mutants_expr(fn_name, cond, out);
+            collect_mutants_block(fn_name, body, out);
+        }
+        StmtKind::For { body, .. } | StmtKind::Region { body, .. } => {
+            collect_mutants_block(fn_name, body, out);
+        }
+        StmtKind::Match { arms, .. } => {
+            for arm in arms {
+                collect_mutants_block(fn_name, &arm.body, out);
+            }
+        }
+        StmtKind::Break | StmtKind::Continue => {}
+    }
+}
+
+fn collect_mutants_expr(fn_name: &str, expr: &axiom_ast::Expr, out: &mut Vec<AstMutantSite>) {
+    use axiom_ast::{BinOp, ExprKind};
+    match &expr.kind {
+        ExprKind::Binary { op, left, right } => {
+            let flipped = match op {
+                BinOp::Lt => Some((BinOp::Le, "< -> <=")),
+                BinOp::Le => Some((BinOp::Lt, "<= -> <")),
+                BinOp::Gt => Some((BinOp::Ge, "> -> >=")),
+                BinOp::Ge => Some((BinOp::Gt, ">= -> >")),
+                BinOp::Eq => Some((BinOp::Ne, "== -> !=")),
+                BinOp::Ne => Some((BinOp::Eq, "!= -> ==")),
+                BinOp::Add => Some((BinOp::Sub, "+ -> -")),
+                BinOp::Sub => Some((BinOp::Add, "- -> +")),
+                _ => None,
+            };
+            if let Some((new_op, desc)) = flipped {
+                out.push(AstMutantSite {
+                    fn_name: fn_name.to_string(),
+                    node_id: expr.id,
+                    description: format!("flip `{desc}` in `{}`", expr.to_source()),
+                    kind: MutationKind::FlipBinOp(new_op),
+                });
+            }
+            collect_mutants_expr(fn_name, left, out);
+            collect_mutants_expr(fn_name, right, out);
+        }
+        ExprKind::BoolLit { value } => {
+            out.push(AstMutantSite {
+                fn_name: fn_name.to_string(),
+                node_id: expr.id,
+                description: format!("flip bool `{value}` -> `{}`", !value),
+                kind: MutationKind::FlipBool(!value),
+            });
+        }
+        ExprKind::IntLit { value: 1 } => {
+            out.push(AstMutantSite {
+                fn_name: fn_name.to_string(),
+                node_id: expr.id,
+                description: "perturb literal `1` -> `2`".to_string(),
+                kind: MutationKind::PerturbInt(2),
+            });
+        }
+        ExprKind::Unary { expr: inner, .. }
+        | ExprKind::Try { expr: inner }
+        | ExprKind::Paren { inner }
+        | ExprKind::Field { base: inner, .. } => collect_mutants_expr(fn_name, inner, out),
+        ExprKind::Call { args, .. } => {
+            for a in args {
+                collect_mutants_expr(fn_name, a, out);
+            }
+        }
+        ExprKind::StructLit { fields, .. } => {
+            for f in fields {
+                collect_mutants_expr(fn_name, &f.value, out);
+            }
+        }
+        ExprKind::EnumCtor {
+            payload: Some(p), ..
+        } => {
+            collect_mutants_expr(fn_name, p, out);
+        }
+        ExprKind::Index { base, index } => {
+            collect_mutants_expr(fn_name, base, out);
+            collect_mutants_expr(fn_name, index, out);
+        }
+        _ => {}
+    }
+}
+
+fn apply_mutant_block(block: &mut axiom_ast::Block, site: &AstMutantSite) -> bool {
+    for stmt in &mut block.stmts {
+        if apply_mutant_stmt(stmt, site) {
+            return true;
+        }
+    }
+    false
+}
+
+fn apply_mutant_stmt(stmt: &mut axiom_ast::Stmt, site: &AstMutantSite) -> bool {
+    use axiom_ast::StmtKind;
+    match &mut stmt.kind {
+        StmtKind::Let { init, .. } => apply_mutant_expr(init, site),
+        StmtKind::Assign { value, .. } => apply_mutant_expr(value, site),
+        StmtKind::ExprStmt { expr } => apply_mutant_expr(expr, site),
+        StmtKind::Return { value } => apply_mutant_expr(value, site),
+        StmtKind::If {
+            cond,
+            then_block,
+            else_block,
+        } => {
+            apply_mutant_expr(cond, site)
+                || apply_mutant_block(then_block, site)
+                || else_block
+                    .as_mut()
+                    .map(|eb| apply_mutant_block(eb, site))
+                    .unwrap_or(false)
+        }
+        StmtKind::While { cond, body, .. } => {
+            apply_mutant_expr(cond, site) || apply_mutant_block(body, site)
+        }
+        StmtKind::For { body, .. } | StmtKind::Region { body, .. } => {
+            apply_mutant_block(body, site)
+        }
+        StmtKind::Match { arms, .. } => arms
+            .iter_mut()
+            .any(|arm| apply_mutant_block(&mut arm.body, site)),
+        StmtKind::Break | StmtKind::Continue => false,
+    }
+}
+
+fn apply_mutant_expr(expr: &mut axiom_ast::Expr, site: &AstMutantSite) -> bool {
+    if expr.id == site.node_id {
+        match &site.kind {
+            MutationKind::FlipBinOp(new_op) => {
+                if let axiom_ast::ExprKind::Binary { op, .. } = &mut expr.kind {
+                    *op = *new_op;
+                    return true;
+                }
+            }
+            MutationKind::FlipBool(v) => {
+                expr.kind = axiom_ast::ExprKind::BoolLit { value: *v };
+                return true;
+            }
+            MutationKind::PerturbInt(v) => {
+                expr.kind = axiom_ast::ExprKind::IntLit { value: *v };
+                return true;
+            }
+            MutationKind::ReturnErr => {
+                let err_str = axiom_ast::Expr {
+                    id: expr.id + 100_000,
+                    span: expr.span,
+                    kind: axiom_ast::ExprKind::StrLit {
+                        value: "mutant".to_string(),
+                    },
+                };
+                expr.kind = axiom_ast::ExprKind::EnumCtor {
+                    enum_name: None,
+                    variant: "Err".to_string(),
+                    payload: Some(Box::new(err_str)),
+                };
+                return true;
+            }
+        }
+    }
+    use axiom_ast::ExprKind;
+    match &mut expr.kind {
+        ExprKind::Binary { left, right, .. } => {
+            apply_mutant_expr(left, site) || apply_mutant_expr(right, site)
+        }
+        ExprKind::Unary { expr: inner, .. }
+        | ExprKind::Try { expr: inner }
+        | ExprKind::Paren { inner }
+        | ExprKind::Field { base: inner, .. } => apply_mutant_expr(inner, site),
+        ExprKind::Call { args, .. } => args.iter_mut().any(|a| apply_mutant_expr(a, site)),
+        ExprKind::StructLit { fields, .. } => fields
+            .iter_mut()
+            .any(|f| apply_mutant_expr(&mut f.value, site)),
+        ExprKind::EnumCtor { payload, .. } => payload
+            .as_mut()
+            .map(|p| apply_mutant_expr(p, site))
+            .unwrap_or(false),
+        ExprKind::Index { base, index } => {
+            apply_mutant_expr(base, site) || apply_mutant_expr(index, site)
+        }
+        _ => false,
+    }
+}
+
+fn cmd_audit(args: &[String]) -> i32 {
+    let mut mutations = false;
+    let mut format_json = false;
+    let mut profile = "verified-release".to_string();
+    let mut limit: usize = 50;
+    let mut file: Option<String> = None;
+
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        if a == "--mutations" {
+            mutations = true;
+        } else if a == "--format=json" {
+            format_json = true;
+        } else if let Some(val) = a.strip_prefix("--profile=") {
+            profile = val.to_string();
+        } else if a == "--limit" && i + 1 < args.len() {
+            i += 1;
+            limit = args[i].parse().unwrap_or(50);
+        } else if let Some(val) = a.strip_prefix("--limit=") {
+            limit = val.parse().unwrap_or(50);
+        } else if !a.starts_with("--") && file.is_none() {
+            file = Some(a.clone());
+        } else {
+            eprintln!("axiomc audit: unknown flag `{a}`");
+            return 2;
+        }
+        i += 1;
+    }
+
+    if !mutations {
+        eprintln!("axiomc audit: pass `--mutations <file.ax>`");
+        return 2;
+    }
+    let Some(file) = file else {
+        eprintln!("axiomc audit: missing input file");
+        return 2;
+    };
+
+    let (program, _) = match load_program_with_sources(Path::new(&file)) {
+        Ok(loaded) => loaded,
+        Err(diags) => {
+            for d in diags {
+                eprintln!("{d}");
+            }
+            return 1;
+        }
+    };
+
+    let strict = profile == "verified-release";
+    let baseline = check_program(&program, &file, false, 5_000, strict, strict, strict);
+    if baseline.has_errors() {
+        report(&baseline, &file, format_json);
+        return 1;
+    }
+
+    let mut sites = Vec::new();
+    for item in &program.items {
+        if let axiom_ast::Item::Fn(f) = item {
+            if !f.ensures.is_empty() {
+                collect_mutants_block(&f.name, &f.body, &mut sites);
+            }
+        }
+    }
+    sites.truncate(limit);
+
+    let mut killed = 0usize;
+    let mut surviving = Vec::new();
+    for site in &sites {
+        let mut mutated = program.clone();
+        for item in &mut mutated.items {
+            if let axiom_ast::Item::Fn(f) = item {
+                if f.name == site.fn_name && apply_mutant_block(&mut f.body, site) {
+                    break;
+                }
+            }
+        }
+        let outcome = check_program(&mutated, &file, false, 5_000, strict, strict, strict);
+        if outcome.has_errors() {
+            killed += 1;
+        } else {
+            surviving.push(serde_json::json!({
+                "function": site.fn_name,
+                "ast_node_id": site.node_id,
+                "mutation": site.description,
+            }));
+        }
+    }
+
+    let total = sites.len();
+    let survived = surviving.len();
+    let pct = if total == 0 {
+        100.0
+    } else {
+        ((killed as f64) / (total as f64)) * 100.0
+    };
+
+    if format_json {
+        let out = serde_json::json!({
+            "status": if survived == 0 { "ok" } else { "warning" },
+            "file": file,
+            "profile": profile,
+            "mutants_total": total,
+            "mutants_killed": killed,
+            "mutants_survived": survived,
+            "spec_coverage_pct": (pct * 10.0).round() / 10.0,
+            "surviving_mutants": surviving,
+        });
+        println!("{}", serde_json::to_string_pretty(&out).unwrap());
+    } else {
+        println!(
+            "axiomc audit --mutations ({file}): {killed}/{total} mutants killed ({pct:.1}% specification coverage)"
+        );
+        for s in &surviving {
+            println!(
+                "  SURVIVED [{}] node {}: {}",
+                s["function"].as_str().unwrap_or(""),
+                s["ast_node_id"],
+                s["mutation"].as_str().unwrap_or("")
+            );
+        }
+    }
+    0
 }

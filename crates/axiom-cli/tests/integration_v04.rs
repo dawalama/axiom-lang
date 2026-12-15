@@ -745,3 +745,67 @@ fn run_differential_checks() -> Unit {{
     assert_eq!(report["passed"], 1);
     assert_eq!(report["failed"], 0);
 }
+
+#[test]
+fn audit_mutations_reports_spec_coverage_and_surviving_mutants() {
+    let tmp = unique_temp_dir("audit_mutations");
+    let strong = tmp.join("strong.ax");
+    let weak = tmp.join("weak.ax");
+
+    fs::write(
+        &strong,
+        r#"
+fn add_one(x: U64) -> U64
+    requires (x < 100)
+    ensures (result == x + 1)
+{
+    return x + 1;
+}
+"#,
+    )
+    .unwrap();
+
+    fs::write(
+        &weak,
+        r#"
+fn weak_discount(price: U64) -> U64
+    requires (price >= 10 and price <= 1000)
+    ensures (result <= price)
+{
+    return price - 1;
+}
+"#,
+    )
+    .unwrap();
+
+    let out_strong = Command::new(axiomc())
+        .args([
+            "audit",
+            "--mutations",
+            strong.to_str().unwrap(),
+            "--format=json",
+        ])
+        .output()
+        .expect("run axiomc audit on strong spec");
+    assert!(out_strong.status.success());
+    let j_strong: serde_json::Value = serde_json::from_slice(&out_strong.stdout).unwrap();
+    assert!(j_strong["mutants_total"].as_u64().unwrap() >= 2);
+    assert_eq!(j_strong["mutants_survived"], 0);
+    assert_eq!(j_strong["spec_coverage_pct"], 100.0);
+
+    let out_weak = Command::new(axiomc())
+        .args([
+            "audit",
+            "--mutations",
+            weak.to_str().unwrap(),
+            "--format=json",
+        ])
+        .output()
+        .expect("run axiomc audit on weak spec");
+    assert!(out_weak.status.success());
+    let j_weak: serde_json::Value = serde_json::from_slice(&out_weak.stdout).unwrap();
+    assert!(
+        j_weak["mutants_survived"].as_u64().unwrap() >= 1,
+        "weak spec should allow a mutant to survive: {j_weak}"
+    );
+}
