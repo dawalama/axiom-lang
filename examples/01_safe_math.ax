@@ -17,6 +17,7 @@ fn area(shape: Shape) -> F64 {
 
 fn safe_divide(a: I64, b: I64) -> I64
     requires (b != 0)
+    requires (a > -9223372036854775807 or b != -1)
     ensures (result * b <= a)
 {
     return a / b;

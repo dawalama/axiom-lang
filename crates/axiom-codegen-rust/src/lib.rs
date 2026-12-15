@@ -838,8 +838,13 @@ impl<'a> Generator<'a> {
             }
             ExprKind::Binary { op, left, right } => self.binary(*op, left, right, expr),
             ExprKind::Unary { op, expr: inner } => {
+                let is_i64 = self
+                    .expr_type(expr)
+                    .map(|t| matches!(self.checked.resolve_named(t), Type::I64))
+                    .unwrap_or(false);
                 let inner = self.expr(inner);
                 match op {
+                    UnOp::Neg if is_i64 => format!("axiom_rt::neg_i64({inner})"),
                     UnOp::Neg => format!("(-{inner})"),
                     UnOp::Not => format!("(!{inner})"),
                 }

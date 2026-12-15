@@ -11,7 +11,7 @@
     <div class="nav-inner">
       <a class="brand" href="index.html">
         <span class="brand-badge">Ax</span>
-        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.6</span></span>
+        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.7</span></span>
       </a>
       <nav>
         <a href="index.html">Overview</a>
@@ -105,15 +105,32 @@
           </div>
         </div>
 
-        <div class="phase" style="border-color: rgba(192, 132, 252, 0.45);">
-          <div class="phase-label">NEXT &bull; v0.7</div>
+        <div class="phase" style="border-color: rgba(110, 231, 183, 0.35);">
+          <div class="phase-label" style="color: var(--accent);">v0.7 &bull; COMPLETE</div>
           <div>
-            <h3>Multi-Model Study (Dafny / Verus), Generics, Closures &amp; Resource-Scoped Capabilities</h3>
+            <h3>Soundness Closure, Differential Gate &amp; Stateful Domain Transfer</h3>
             <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.92rem;">
-              Extend frozen-compiler benchmarks across multiple LLM families and Dafny/Verus baselines with token &amp; cost telemetry; add user-defined generics, closures, resource-scoped capabilities (<code>FsRead["/app/config/*"]</code>), and hybrid Z3 + property-based fuzzing for non-decidable code.
+              Sound <code>break</code>/<code>continue</code> loop-context verification, call-graph recursion rejection (<code>AX-PROOF-010</code>), contradictory <code>ensures</code> rejection (<code>AX-SPEC-003</code>), uninterpreted <code>F64</code> + spec exclusion (<code>AX-SMT-004</code>), <code>I64::MIN / -1</code> / <code>% -1</code> / unary <code>-</code> overflow checks, fail-hard missing-Z3 <code>verified-release</code>, pre-declared SMT builtins, MSRV Rust 1.85, CI <code>verified-release</code> over all examples, randomized differential soundness gate (100 tests), and the <code>flash</code> stateful workflow study.
             </p>
           </div>
         </div>
+
+        <div class="phase" style="border-color: rgba(192, 132, 252, 0.45);">
+          <div class="phase-label">NEXT &bull; v0.8</div>
+          <div>
+            <h3>Multi-Model Study (Dafny / Verus), Generics, Closures &amp; Resource-Scoped Capabilities</h3>
+            <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.92rem;">
+              Extend frozen-compiler benchmarks across multiple LLM families and Dafny/Verus baselines with token &amp; cost telemetry; add function-level recursive <code>decreases</code>, user-defined generics, closures, resource-scoped capabilities (<code>FsRead["/app/config/*"]</code>), and borrow-based region lowering.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout">
+        <h3 style="margin-bottom: 6px; color: var(--accent);">Verification Scope &amp; Known Limitations</h3>
+        <p style="margin: 0; color: var(--text); font-size: 0.92rem;">
+          <strong><code>F64</code></strong> is uninterpreted in SMT and excluded from contracts/refinements (<code>AX-SMT-004</code>); use fixed-point integers for verified math. <strong>Recursion</strong> is rejected by SMT (<code>AX-PROOF-010</code>) pending function-level <code>decreases</code>. <strong><code>for</code> loops</strong> havoc assigned variables without invariants (use <code>while ... invariant(...) decreases(...)</code>). <strong>Regions</strong> are statically checked (<code>AX-REGION-002</code>) and currently lower to <code>.clone()</code> at runtime.
+        </p>
       </div>
 
       <div class="callout">
@@ -125,7 +142,7 @@
     </section>
 
     <footer>
-      <span>Axiom v0.6 &bull; <a href="index.html">Overview</a> &bull; <a href="guide.html">Agent Guide</a> &bull; <a href="benchmarks.html">Benchmarks</a></span>
+      <span>Axiom v0.7 &bull; <a href="index.html">Overview</a> &bull; <a href="guide.html">Agent Guide</a> &bull; <a href="benchmarks.html">Benchmarks</a></span>
       <span><a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener">github.com/dawalama/axiom-lang</a></span>
     </footer>
   </main>

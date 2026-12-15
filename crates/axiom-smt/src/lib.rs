@@ -26,9 +26,13 @@ pub struct VerifyOptions {
     /// Reject `while` loops that lack a `decreases(...)` metric and require
     /// every metric to be proven non-negative and strictly decreasing.
     pub strict_termination: bool,
-    /// Prove fixed-width integer arithmetic (`+`, `-`, `*`) cannot overflow or
-    /// underflow statically in Z3 instead of relying solely on runtime checks.
+    /// Prove fixed-width integer arithmetic (`+`, `-`, `*`, `/`, `%`, unary `-`)
+    /// cannot overflow or underflow statically in Z3 instead of relying solely
+    /// on runtime checks.
     pub prove_overflow: bool,
+    /// Require Z3 to be installed and runnable; missing solver becomes a fatal
+    /// `AX-SMT-001` error (enabled by `--profile=verified-release`).
+    pub require_solver: bool,
 }
 
 impl Default for VerifyOptions {
@@ -38,6 +42,7 @@ impl Default for VerifyOptions {
             file: None,
             strict_termination: false,
             prove_overflow: false,
+            require_solver: false,
         }
     }
 }
@@ -197,17 +202,28 @@ pub fn verify(
         ..VerifyResult::default()
     };
     if solver.is_none() {
-        result.diagnostics.push(Diagnostic::warning(
-            "AX-SMT-001",
-            "solver_unavailable",
-            "Z3 was not found on PATH; refinement and contract proofs were skipped. Install Z3 to enable verification.",
-        ));
+        let diag = if options.require_solver {
+            result.failed += 1;
+            Diagnostic::error(
+                "AX-SMT-001",
+                "solver_unavailable",
+                "Z3 was not found on PATH; --profile=verified-release requires Z3 to discharge verification obligations.",
+            )
+        } else {
+            Diagnostic::warning(
+                "AX-SMT-001",
+                "solver_unavailable",
+                "Z3 was not found on PATH; refinement and contract proofs were skipped. Install Z3 to enable verification.",
+            )
+        };
+        result.diagnostics.push(diag);
         return result;
     }
 
     let mut session = match Z3Session::spawn(options.timeout_ms) {
         Ok(session) => session,
         Err(error) => {
+            result.failed += 1;
             result
                 .diagnostics
                 .push(Diagnostic::error("AX-SMT-003", "solver_error", error));
@@ -215,11 +231,28 @@ pub fn verify(
         }
     };
 
+    let recursive_fns = find_recursive_functions(program);
+
     for f in program.functions() {
         let Some(sig) = checked.fns.get(&f.name) else {
             continue;
         };
-        let mut builder = Builder::new(checked, expr_types, options, f, sig);
+        if recursive_fns.contains(&f.name) {
+            result.failed += 1;
+            let mut diag = Diagnostic::error(
+                "AX-PROOF-010",
+                "recursive_termination_unproved",
+                format!(
+                    "function `{}` is recursive; recursive termination proofs are not yet supported in SMT verification",
+                    f.name
+                ),
+            )
+            .at(f.id, f.span)
+            .with_fix_kind("rewrite_with_terminating_loop");
+            diag.file = options.file.clone();
+            result.diagnostics.push(diag);
+        }
+        let mut builder = Builder::new(checked, expr_types, options, &recursive_fns, f, sig);
         builder.run();
         let (diags, proved, failed, unknown) = builder.finish(&mut session);
         result.diagnostics.extend(diags);
@@ -252,11 +285,21 @@ pub fn check_compat(
         ..VerifyResult::default()
     };
     if solver.is_none() {
-        result.diagnostics.push(Diagnostic::warning(
-            "AX-SMT-001",
-            "solver_unavailable",
-            "Z3 was not found on PATH; contract compatibility proofs were skipped.",
-        ));
+        let diag = if options.require_solver {
+            result.failed += 1;
+            Diagnostic::error(
+                "AX-SMT-001",
+                "solver_unavailable",
+                "Z3 was not found on PATH; contract compatibility proofs require Z3.",
+            )
+        } else {
+            Diagnostic::warning(
+                "AX-SMT-001",
+                "solver_unavailable",
+                "Z3 was not found on PATH; contract compatibility proofs were skipped.",
+            )
+        };
+        result.diagnostics.push(diag);
         return result;
     }
     let mut session = match Z3Session::spawn(options.timeout_ms) {
@@ -342,8 +385,23 @@ pub fn check_compat(
         }
 
         // 3. Build shared SMT context for old and new contracts.
-        let mut old_b = Builder::new(old_checked, old_expr_types, options, old_fn, old_sig);
-        let mut new_b = Builder::new(new_checked, new_expr_types, options, new_fn, new_sig);
+        let empty_rec: HashSet<String> = HashSet::new();
+        let mut old_b = Builder::new(
+            old_checked,
+            old_expr_types,
+            options,
+            &empty_rec,
+            old_fn,
+            old_sig,
+        );
+        let mut new_b = Builder::new(
+            new_checked,
+            new_expr_types,
+            options,
+            &empty_rec,
+            new_fn,
+            new_sig,
+        );
         old_b.in_spec = true;
         new_b.in_spec = true;
 
@@ -620,10 +678,18 @@ enum Outcome {
     Error(String),
 }
 
+#[derive(Clone)]
+struct LoopContext {
+    invariants: Vec<Expr>,
+    decreases: Option<(Expr, String, NodeId, Span, String)>,
+    has_break: bool,
+}
+
 struct Builder<'a> {
     checked: &'a CheckedProgram,
     expr_types: &'a BTreeMap<NodeId, Type>,
     options: &'a VerifyOptions,
+    recursive_fns: &'a HashSet<String>,
     sig: FnSig,
     fn_span: Span,
     body: &'a Block,
@@ -640,6 +706,8 @@ struct Builder<'a> {
     pending: Vec<Diagnostic>,
     in_spec: bool,
     str_literals: BTreeMap<String, String>,
+    loop_stack: Vec<LoopContext>,
+    reported_float_specs: HashSet<NodeId>,
 }
 
 impl<'a> Builder<'a> {
@@ -647,13 +715,15 @@ impl<'a> Builder<'a> {
         checked: &'a CheckedProgram,
         expr_types: &'a BTreeMap<NodeId, Type>,
         options: &'a VerifyOptions,
+        recursive_fns: &'a HashSet<String>,
         f: &'a FnDecl,
         sig: &FnSig,
     ) -> Self {
-        Self {
+        let mut b = Self {
             checked,
             expr_types,
             options,
+            recursive_fns,
             sig: sig.clone(),
             fn_span: f.span,
             body: &f.body,
@@ -670,7 +740,27 @@ impl<'a> Builder<'a> {
             pending: Vec::new(),
             in_spec: false,
             str_literals: BTreeMap::new(),
-        }
+            loop_stack: Vec::new(),
+            reported_float_specs: HashSet::new(),
+        };
+        b.predeclare_builtins();
+        b
+    }
+
+    fn predeclare_builtins(&mut self) {
+        self.declare_sort("Str");
+        self.declare_sort("Bytes");
+        self.declare_sort("List");
+        self.declare_sort("Map");
+        self.declare_sort("F64");
+        self.declare_fun("utf8_len", &["Str"], "Int");
+        self.declare_fun("bytes_len", &["Bytes"], "Int");
+        self.declare_fun("list_len", &["List"], "Int");
+        self.declare_fun("map_len", &["Map"], "Int");
+        self.declare_fun("tag_of", &["Int"], "Int");
+        self.declare_fun("str_concat", &["Str", "Str"], "Str");
+        self.declare_fun("str_to_bytes_f", &["Str"], "Bytes");
+        self.declare_fun("int_to_str_f", &["Int"], "Str");
     }
 
     // -- setup --------------------------------------------------------------
@@ -745,7 +835,7 @@ impl<'a> Builder<'a> {
         // Custom sorts must be declared before they are referenced.
         let sorts: Vec<&str> = args.iter().copied().chain(std::iter::once(ret)).collect();
         for sort in sorts {
-            if matches!(sort, "Str" | "Bytes" | "List") {
+            if matches!(sort, "Str" | "Bytes" | "List" | "Map" | "F64") {
                 self.declare_sort(sort);
             }
         }
@@ -764,7 +854,10 @@ impl<'a> Builder<'a> {
             | Type::Unit
             | Type::Never
             | Type::Error => "Int".to_string(),
-            Type::F64 => "Real".to_string(),
+            Type::F64 => {
+                self.declare_sort("F64");
+                "F64".to_string()
+            }
             Type::Bool => "Bool".to_string(),
             Type::Str => {
                 self.declare_sort("Str");
@@ -1077,6 +1170,7 @@ impl<'a> Builder<'a> {
                 let cond_term = self.translate(cond).smt;
                 self.assume(&cond_term);
 
+                self.in_spec = true;
                 let metric = decreases.as_ref().map(|metric| {
                     (
                         self.translate(metric).smt,
@@ -1085,6 +1179,7 @@ impl<'a> Builder<'a> {
                         metric.to_source(),
                     )
                 });
+                self.in_spec = prev_spec;
                 match &metric {
                     Some((before, node, span, source)) => self.obligation(
                         format!("(>= {before} 0)"),
@@ -1107,50 +1202,80 @@ impl<'a> Builder<'a> {
                     None => {}
                 }
 
-                self.walk_block(body);
-                let env_body = self.env.clone();
+                let loop_decreases = match (&metric, decreases) {
+                    (Some((before, node, span, source)), Some(metric_expr)) => Some((
+                        metric_expr.clone(),
+                        before.clone(),
+                        *node,
+                        *span,
+                        source.clone(),
+                    )),
+                    _ => None,
+                };
+                self.loop_stack.push(LoopContext {
+                    invariants: invariants.clone(),
+                    decreases: loop_decreases,
+                    has_break: false,
+                });
+                let body_diverges = self.walk_block(body);
+                let loop_ctx = self.loop_stack.pop().unwrap_or(LoopContext {
+                    invariants: Vec::new(),
+                    decreases: None,
+                    has_break: false,
+                });
 
-                // Prove each loop invariant is preserved after the body.
-                self.in_spec = true;
-                for inv in invariants {
-                    let goal = self.translate(inv);
-                    self.obligation(
-                        goal.smt,
-                        ObligationKind::LoopInvariantPreservation,
-                        inv.id,
-                        inv.span,
-                        inv.to_source(),
-                        "preserve_loop_invariant_in_body",
-                    );
-                }
-                self.in_spec = prev_spec;
-
-                if let Some((before, node, span, source)) = &metric {
-                    if let Some(metric_expr) = decreases {
-                        let after = self.translate(metric_expr).smt;
+                // Prove each loop invariant is preserved and termination metric
+                // decreases on the sequential fallthrough path. (`continue` and
+                // `break` paths check their own obligations at the jump site.)
+                if !body_diverges {
+                    self.in_spec = true;
+                    for inv in invariants {
+                        let goal = self.translate(inv);
                         self.obligation(
-                            format!("(< {after} {before})"),
-                            ObligationKind::TerminationDecrease,
-                            *node,
-                            *span,
-                            source.clone(),
-                            "adjust_decreases_metric",
+                            goal.smt,
+                            ObligationKind::LoopInvariantPreservation,
+                            inv.id,
+                            inv.span,
+                            inv.to_source(),
+                            "preserve_loop_invariant_in_body",
                         );
+                    }
+                    self.in_spec = prev_spec;
+
+                    if let Some((before, node, span, source)) = &metric {
+                        if let Some(metric_expr) = decreases {
+                            self.in_spec = true;
+                            let after = self.translate(metric_expr).smt;
+                            self.in_spec = prev_spec;
+                            self.obligation(
+                                format!("(< {after} {before})"),
+                                ObligationKind::TerminationDecrease,
+                                *node,
+                                *span,
+                                source.clone(),
+                                "adjust_decreases_metric",
+                            );
+                        }
                     }
                 }
 
-                // 3. Post-loop: havoc modified variables and assume both the
-                // loop invariants and the negated loop condition.
+                // 3. Post-loop: havoc ALL variables assigned anywhere in the loop
+                // body (including inside `break` branches), assume loop invariants
+                // (verified on entry, end-of-body, `continue`, and `break`), and
+                // assume `¬cond` ONLY when no `break` can exit the loop early.
                 self.assumptions.truncate(mark);
-                self.env = self.join_envs(&env_before, &env_body, &env_before);
+                self.env = env_before;
+                self.havoc_names(&assigned);
                 self.in_spec = true;
                 for inv in invariants {
                     let term = self.translate(inv);
                     self.assume(&term.smt);
                 }
                 self.in_spec = prev_spec;
-                let cond_after = self.translate(cond).smt;
-                self.assume(&neg(&cond_after));
+                if !loop_ctx.has_break {
+                    let cond_after = self.translate(cond).smt;
+                    self.assume(&neg(&cond_after));
+                }
                 false
             }
             StmtKind::For { item, iter, body } => {
@@ -1177,10 +1302,16 @@ impl<'a> Builder<'a> {
                 };
                 self.assume_bounds(&item_term);
                 self.env.insert(item.clone(), item_term);
+                self.loop_stack.push(LoopContext {
+                    invariants: Vec::new(),
+                    decreases: None,
+                    has_break: false,
+                });
                 self.walk_block(body);
-                let env_body = self.env.clone();
+                self.loop_stack.pop();
                 self.assumptions.truncate(mark);
-                self.env = self.join_envs(&env_before, &env_body, &env_before);
+                self.env = env_before;
+                self.havoc_names(&assigned);
                 false
             }
             StmtKind::Match { subject, arms } => {
@@ -1206,7 +1337,59 @@ impl<'a> Builder<'a> {
                 self.check_return(&term, value.id, value.span);
                 true
             }
-            StmtKind::Break | StmtKind::Continue => true,
+            StmtKind::Break => {
+                if let Some(ctx) = self.loop_stack.last_mut() {
+                    ctx.has_break = true;
+                    let invariants = ctx.invariants.clone();
+                    let prev_spec = self.in_spec;
+                    self.in_spec = true;
+                    for inv in &invariants {
+                        let goal = self.translate(inv);
+                        self.obligation(
+                            goal.smt,
+                            ObligationKind::LoopInvariantPreservation,
+                            inv.id,
+                            inv.span,
+                            inv.to_source(),
+                            "preserve_loop_invariant_before_break",
+                        );
+                    }
+                    self.in_spec = prev_spec;
+                }
+                true
+            }
+            StmtKind::Continue => {
+                if let Some(ctx) = self.loop_stack.last().cloned() {
+                    let prev_spec = self.in_spec;
+                    self.in_spec = true;
+                    for inv in &ctx.invariants {
+                        let goal = self.translate(inv);
+                        self.obligation(
+                            goal.smt,
+                            ObligationKind::LoopInvariantPreservation,
+                            inv.id,
+                            inv.span,
+                            inv.to_source(),
+                            "preserve_loop_invariant_before_continue",
+                        );
+                    }
+                    self.in_spec = prev_spec;
+                    if let Some((metric_expr, before, node, span, source)) = ctx.decreases {
+                        self.in_spec = true;
+                        let after = self.translate(&metric_expr).smt;
+                        self.in_spec = prev_spec;
+                        self.obligation(
+                            format!("(< {after} {before})"),
+                            ObligationKind::TerminationDecrease,
+                            node,
+                            span,
+                            source,
+                            "adjust_decreases_metric",
+                        );
+                    }
+                }
+                true
+            }
         }
     }
 
@@ -1382,33 +1565,6 @@ impl<'a> Builder<'a> {
         out
     }
 
-    fn join_envs(
-        &mut self,
-        before: &HashMap<String, Term>,
-        a: &HashMap<String, Term>,
-        b: &HashMap<String, Term>,
-    ) -> HashMap<String, Term> {
-        let mut out = HashMap::new();
-        for (name, old) in before {
-            let term = match (a.get(name), b.get(name)) {
-                (Some(x), Some(y)) if x.smt == y.smt => x.clone(),
-                _ => {
-                    let sort = self.sort_of(&old.ty);
-                    let sym = self.fresh(&format!("join_{name}"));
-                    self.declare_const(&sym, &sort);
-                    let term = Term {
-                        smt: sym,
-                        ty: old.ty.clone(),
-                    };
-                    self.assume_bounds(&term);
-                    term
-                }
-            };
-            out.insert(name.clone(), term);
-        }
-        out
-    }
-
     fn havoc_names(&mut self, names: &HashSet<String>) {
         for name in names {
             if let Some(old) = self.env.get(name).cloned() {
@@ -1433,15 +1589,26 @@ impl<'a> Builder<'a> {
             .get(&expr.id)
             .cloned()
             .unwrap_or(Type::Error);
+        if self.in_spec
+            && matches!(self.checked.resolve_named(&ty), Type::F64)
+            && self.reported_float_specs.insert(expr.id)
+        {
+            let mut diag = Diagnostic::error(
+                "AX-SMT-004",
+                "float_in_spec_unsupported",
+                "floating-point (`F64`) expressions cannot appear in contracts, refinements, or loop invariants (IEEE-754 arithmetic is not modeled as exact real arithmetic)",
+            )
+            .at(expr.id, expr.span)
+            .with_fix_kind("use_fixed_point_integer_in_spec");
+            diag.file = self.options.file.clone();
+            self.pending.push(diag);
+        }
         match &expr.kind {
             ExprKind::IntLit { value } => Term {
                 smt: int_lit(*value),
                 ty,
             },
-            ExprKind::FloatLit { value } => Term {
-                smt: real_lit(*value),
-                ty: Type::F64,
-            },
+            ExprKind::FloatLit { .. } => self.opaque(&Type::F64, "f64_lit"),
             ExprKind::BoolLit { value } => Term {
                 smt: value.to_string(),
                 ty,
@@ -1507,6 +1674,23 @@ impl<'a> Builder<'a> {
             ExprKind::Binary { op, left, right } => self.translate_binary(*op, left, right, &ty),
             ExprKind::Unary { op, expr: inner } => {
                 let term = self.translate(inner);
+                if matches!(self.checked.resolve_named(&ty), Type::F64) {
+                    return self.opaque(&Type::F64, "f64_neg");
+                }
+                if matches!(op, UnOp::Neg)
+                    && self.options.prove_overflow
+                    && !self.in_spec
+                    && matches!(self.checked.resolve_named(&ty), Type::I64)
+                {
+                    self.obligation(
+                        format!("(not (= {} (- 9223372036854775808)))", term.smt),
+                        ObligationKind::ArithmeticOverflow,
+                        expr.id,
+                        expr.span,
+                        format!("-{} within I64 bounds", inner.to_source()),
+                        "add_overflow_guard_or_narrow_input_type",
+                    );
+                }
                 let smt = match op {
                     UnOp::Neg => format!("(- {})", term.smt),
                     UnOp::Not => format!("(not {})", term.smt),
@@ -1633,8 +1817,18 @@ impl<'a> Builder<'a> {
                 ty: ty.clone(),
             };
         }
-        let l = self.translate(left).smt;
-        let r = self.translate(right).smt;
+        let l_term = self.translate(left);
+        let r_term = self.translate(right);
+        if matches!(self.checked.resolve_named(&l_term.ty), Type::F64)
+            || matches!(self.checked.resolve_named(&r_term.ty), Type::F64)
+            || matches!(self.checked.resolve_named(ty), Type::F64)
+        {
+            // F64 is uninterpreted in SMT so IEEE-754 rounding differences can
+            // never be unsoundly proved equal to exact real arithmetic.
+            return self.opaque(ty, "f64_op");
+        }
+        let l = l_term.smt;
+        let r = r_term.smt;
         let smt = match op {
             BinOp::Add | BinOp::Sub | BinOp::Mul => {
                 let op_smt = match op {
@@ -1673,6 +1867,23 @@ impl<'a> Builder<'a> {
                     format!("{} != 0", right.to_source()),
                     "add_nonzero_guard",
                 );
+                if self.options.prove_overflow
+                    && !self.in_spec
+                    && matches!(self.checked.resolve_named(ty), Type::I64)
+                {
+                    self.obligation(
+                        format!("(not (and (= {l} (- 9223372036854775808)) (= {r} (- 1))))"),
+                        ObligationKind::ArithmeticOverflow,
+                        left.id,
+                        left.span.merge(right.span),
+                        format!(
+                            "{} / {} within I64 bounds",
+                            left.to_source(),
+                            right.to_source()
+                        ),
+                        "add_overflow_guard_or_narrow_input_type",
+                    );
+                }
                 // Euclidean division theorem: a = b*q + r with 0 <= r < |b|,
                 // hence q*b <= a whenever b != 0.
                 self.assume(&format!(
@@ -1689,6 +1900,23 @@ impl<'a> Builder<'a> {
                     format!("{} != 0", right.to_source()),
                     "add_nonzero_guard",
                 );
+                if self.options.prove_overflow
+                    && !self.in_spec
+                    && matches!(self.checked.resolve_named(ty), Type::I64)
+                {
+                    self.obligation(
+                        format!("(not (and (= {l} (- 9223372036854775808)) (= {r} (- 1))))"),
+                        ObligationKind::ArithmeticOverflow,
+                        left.id,
+                        left.span.merge(right.span),
+                        format!(
+                            "{} % {} within I64 bounds",
+                            left.to_source(),
+                            right.to_source()
+                        ),
+                        "add_overflow_guard_or_narrow_input_type",
+                    );
+                }
                 format!("(mod {l} {r})")
             }
             BinOp::Eq => format!("(= {l} {r})"),
@@ -1900,26 +2128,29 @@ impl<'a> Builder<'a> {
                     value_index += 1;
                 }
             }
-            let prev_spec = self.in_spec;
-            self.in_spec = true;
-            let saved = self.override_callee_params(&sig, &arg_terms);
-            let saved_result = self.env.insert("result".to_string(), result.clone());
-            let ensures = sig.ensures.clone();
-            for ens in &ensures {
-                let term = self.translate(ens);
-                self.assume(&term.smt);
-            }
-            self.restore_env(saved);
-            match saved_result {
-                Some(old) => {
-                    self.env.insert("result".to_string(), old);
+            // Never assume postconditions of an unverified recursive callee.
+            if !self.recursive_fns.contains(&name) {
+                let prev_spec = self.in_spec;
+                self.in_spec = true;
+                let saved = self.override_callee_params(&sig, &arg_terms);
+                let saved_result = self.env.insert("result".to_string(), result.clone());
+                let ensures = sig.ensures.clone();
+                for ens in &ensures {
+                    let term = self.translate(ens);
+                    self.assume(&term.smt);
                 }
-                None => {
-                    self.env.remove("result");
+                self.restore_env(saved);
+                match saved_result {
+                    Some(old) => {
+                        self.env.insert("result".to_string(), old);
+                    }
+                    None => {
+                        self.env.remove("result");
+                    }
                 }
+                self.in_spec = prev_spec;
+                self.assume_refinement(&result);
             }
-            self.in_spec = prev_spec;
-            self.assume_refinement(&result);
             return result;
         }
 
@@ -1933,10 +2164,11 @@ impl<'a> Builder<'a> {
                 match args.first() {
                     Some(arg) => {
                         let term = self.translate(arg);
-                        Term {
-                            smt: format!("(utf8_len {})", term.smt),
-                            ty: Type::U64,
-                        }
+                        let smt = format!("(utf8_len {})", term.smt);
+                        self.decls.push(format!(
+                            "(assert (and (>= {smt} 0) (<= {smt} 18446744073709551615)))"
+                        ));
+                        Term { smt, ty: Type::U64 }
                     }
                     None => self.opaque(&ty, "len"),
                 }
@@ -1946,10 +2178,11 @@ impl<'a> Builder<'a> {
                 match args.first() {
                     Some(arg) => {
                         let term = self.translate(arg);
-                        Term {
-                            smt: format!("(bytes_len {})", term.smt),
-                            ty: Type::U64,
-                        }
+                        let smt = format!("(bytes_len {})", term.smt);
+                        self.decls.push(format!(
+                            "(assert (and (>= {smt} 0) (<= {smt} 18446744073709551615)))"
+                        ));
+                        Term { smt, ty: Type::U64 }
                     }
                     None => self.opaque(&ty, "len"),
                 }
@@ -1959,10 +2192,11 @@ impl<'a> Builder<'a> {
                 match args.first() {
                     Some(arg) => {
                         let term = self.translate(arg);
-                        Term {
-                            smt: format!("(list_len {})", term.smt),
-                            ty: Type::U64,
-                        }
+                        let smt = format!("(list_len {})", term.smt);
+                        self.decls.push(format!(
+                            "(assert (and (>= {smt} 0) (<= {smt} 18446744073709551615)))"
+                        ));
+                        Term { smt, ty: Type::U64 }
                     }
                     None => self.opaque(&ty, "len"),
                 }
@@ -1972,10 +2206,11 @@ impl<'a> Builder<'a> {
                 match args.first() {
                     Some(arg) => {
                         let term = self.translate(arg);
-                        Term {
-                            smt: format!("(map_len {})", term.smt),
-                            ty: Type::U64,
-                        }
+                        let smt = format!("(map_len {})", term.smt);
+                        self.decls.push(format!(
+                            "(assert (and (>= {smt} 0) (<= {smt} 18446744073709551615)))"
+                        ));
+                        Term { smt, ty: Type::U64 }
                     }
                     None => self.opaque(&ty, "len"),
                 }
@@ -2314,6 +2549,7 @@ impl<'a> Builder<'a> {
                 self.checked,
                 self.expr_types,
                 self.options,
+                self.recursive_fns,
                 &dummy_fn,
                 &self.sig,
             );
@@ -2357,6 +2593,31 @@ impl<'a> Builder<'a> {
                 format!("(and {})", triv_b.assumptions.join(" "))
             };
             let goal = format!("(and {})", ens_goals.join(" "));
+            // Check postcondition satisfiability: reject contradictory `ensures`.
+            if let Ok(sat_out) =
+                session.check_sat(&triv_b.decls, &format!("(and {assumptions} {goal})"))
+            {
+                let first = sat_out
+                    .lines()
+                    .map(str::trim)
+                    .find(|l| !l.is_empty())
+                    .unwrap_or("");
+                if first == "unsat" {
+                    failed += 1;
+                    let mut diag = Diagnostic::error(
+                        "AX-SPEC-003",
+                        "unsatisfiable_postcondition",
+                        format!(
+                            "postcondition(s) on `{}` are contradictory or unsatisfiable under its preconditions and return type",
+                            self.sig.name
+                        ),
+                    )
+                    .at(self.sig.decl_id, self.fn_span)
+                    .with_fix_kind("fix_contradictory_postconditions");
+                    diag.file = self.options.file.clone();
+                    diagnostics.push(diag);
+                }
+            }
             if let Ok(output) = session.query(&triv_b.decls, &assumptions, &goal) {
                 let first = output
                     .lines()
@@ -2614,15 +2875,140 @@ fn int_lit(value: i64) -> String {
     }
 }
 
-fn real_lit(value: f64) -> String {
-    if !value.is_finite() {
-        return "0.0".to_string();
+/// Detects all directly or mutually recursive functions via call-graph reachability.
+fn find_recursive_functions(program: &Program) -> HashSet<String> {
+    let mut graph: HashMap<String, HashSet<String>> = HashMap::new();
+    for f in program.functions() {
+        let mut callees = HashSet::new();
+        collect_calls_in_block(&f.body, &mut callees);
+        graph.insert(f.name.clone(), callees);
     }
-    let text = format!("{value}");
-    if text.contains('.') || text.contains('e') || text.contains('E') {
-        text
-    } else {
-        format!("{text}.0")
+    let mut recursive = HashSet::new();
+    for start in graph.keys() {
+        let mut visited = HashSet::new();
+        let mut stack: Vec<String> = graph
+            .get(start)
+            .into_iter()
+            .flat_map(|s| s.iter().cloned())
+            .collect();
+        while let Some(curr) = stack.pop() {
+            if &curr == start {
+                recursive.insert(start.clone());
+                break;
+            }
+            if visited.insert(curr.clone()) {
+                if let Some(nexts) = graph.get(&curr) {
+                    for n in nexts {
+                        stack.push(n.clone());
+                    }
+                }
+            }
+        }
+    }
+    recursive
+}
+
+fn collect_calls_in_block(block: &Block, out: &mut HashSet<String>) {
+    for stmt in &block.stmts {
+        collect_calls_in_stmt(stmt, out);
+    }
+}
+
+fn collect_calls_in_stmt(stmt: &Stmt, out: &mut HashSet<String>) {
+    match &stmt.kind {
+        StmtKind::Let { init, .. } => {
+            collect_calls_in_expr(init, out);
+        }
+        StmtKind::Assign { value, .. } => {
+            collect_calls_in_expr(value, out);
+        }
+        StmtKind::ExprStmt { expr } | StmtKind::Return { value: expr } => {
+            collect_calls_in_expr(expr, out);
+        }
+        StmtKind::If {
+            cond,
+            then_block,
+            else_block,
+        } => {
+            collect_calls_in_expr(cond, out);
+            collect_calls_in_block(then_block, out);
+            if let Some(eb) = else_block {
+                collect_calls_in_block(eb, out);
+            }
+        }
+        StmtKind::While {
+            cond,
+            invariants,
+            decreases,
+            body,
+        } => {
+            collect_calls_in_expr(cond, out);
+            for inv in invariants {
+                collect_calls_in_expr(inv, out);
+            }
+            if let Some(d) = decreases {
+                collect_calls_in_expr(d, out);
+            }
+            collect_calls_in_block(body, out);
+        }
+        StmtKind::For { iter, body, .. } => {
+            collect_calls_in_expr(iter, out);
+            collect_calls_in_block(body, out);
+        }
+        StmtKind::Match { subject, arms } => {
+            collect_calls_in_expr(subject, out);
+            for arm in arms {
+                collect_calls_in_block(&arm.body, out);
+            }
+        }
+        StmtKind::Region { body, .. } => collect_calls_in_block(body, out),
+        StmtKind::Break | StmtKind::Continue => {}
+    }
+}
+
+fn collect_calls_in_expr(expr: &Expr, out: &mut HashSet<String>) {
+    match &expr.kind {
+        ExprKind::Call { callee, args } => {
+            if let ExprKind::Ident { name } = &callee.kind {
+                out.insert(name.clone());
+            } else {
+                collect_calls_in_expr(callee, out);
+            }
+            for arg in args {
+                collect_calls_in_expr(arg, out);
+            }
+        }
+        ExprKind::Binary { left, right, .. } => {
+            collect_calls_in_expr(left, out);
+            collect_calls_in_expr(right, out);
+        }
+        ExprKind::Unary { expr: inner, .. }
+        | ExprKind::Try { expr: inner }
+        | ExprKind::Paren { inner }
+        | ExprKind::Field { base: inner, .. } => {
+            collect_calls_in_expr(inner, out);
+        }
+        ExprKind::Index { base, index } => {
+            collect_calls_in_expr(base, out);
+            collect_calls_in_expr(index, out);
+        }
+        ExprKind::StructLit { fields, .. } => {
+            for f in fields {
+                collect_calls_in_expr(&f.value, out);
+            }
+        }
+        ExprKind::EnumCtor { payload, .. } => {
+            if let Some(p) = payload {
+                collect_calls_in_expr(p, out);
+            }
+        }
+        ExprKind::IntLit { .. }
+        | ExprKind::FloatLit { .. }
+        | ExprKind::BoolLit { .. }
+        | ExprKind::StrLit { .. }
+        | ExprKind::BytesLit { .. }
+        | ExprKind::Unit
+        | ExprKind::Ident { .. } => {}
     }
 }
 
@@ -3775,5 +4161,355 @@ fn record_corrupt(seen: Map[Str, U64], key: Str, amount: U64) -> Result[Map[Str,
             "{:?}",
             corrupt.diagnostics
         );
+    }
+
+    #[test]
+    fn soundness_probe_break_cannot_bypass_postcondition() {
+        if z3_version().is_none() {
+            return;
+        }
+        // Probe p2_break: setting x = 100 and breaking must NOT verify `result <= 10`.
+        let bad_no_inv = verify_source(
+            r#"
+fn p2_break(flag: Bool) -> U64
+    ensures (result <= 10)
+{
+    let x: U64 = 0;
+    while (x < 10) decreases (10 - x) {
+        if (flag) {
+            x = 100;
+            break;
+        }
+        x = x + 1;
+    }
+    return x;
+}
+"#,
+        );
+        assert!(
+            bad_no_inv
+                .diagnostics
+                .iter()
+                .any(|d| d.id == "AX-PROOF-001"),
+            "break without invariant must not prove result <= 10: {:?}",
+            bad_no_inv.diagnostics
+        );
+
+        // Even with invariant(x <= 10), breaking after x = 100 must fail AX-PROOF-008.
+        let bad_with_inv = verify_source(
+            r#"
+fn p2_break_inv(flag: Bool) -> U64
+    ensures (result <= 10)
+{
+    let x: U64 = 0;
+    while (x < 10)
+        invariant (x <= 10)
+        decreases (10 - x)
+    {
+        if (flag) {
+            x = 100;
+            break;
+        }
+        x = x + 1;
+    }
+    return x;
+}
+"#,
+        );
+        assert!(
+            bad_with_inv
+                .diagnostics
+                .iter()
+                .any(|d| d.id == "AX-PROOF-008"),
+            "break violating invariant must fail AX-PROOF-008: {:?}",
+            bad_with_inv.diagnostics
+        );
+
+        // Valid early break that preserves invariant must pass, while NOT assuming ¬cond (x == 10).
+        let valid_break = verify_source(
+            r#"
+fn valid_early_break(flag: Bool) -> U64
+    ensures (result <= 10)
+{
+    let x: U64 = 0;
+    while (x < 10)
+        invariant (x <= 10)
+        decreases (10 - x)
+    {
+        if (flag) {
+            break;
+        }
+        x = x + 1;
+    }
+    return x;
+}
+"#,
+        );
+        assert!(!valid_break.has_errors(), "{:?}", valid_break.diagnostics);
+    }
+
+    #[test]
+    fn soundness_probe_continue_must_preserve_invariant_and_decrease() {
+        if z3_version().is_none() {
+            return;
+        }
+        // Probe p3b_continue: continuing without decreasing must fail AX-TERM-003.
+        let hangs = verify_source(
+            r#"
+fn p3b_continue(flag: Bool) -> U64 {
+    let x: U64 = 0;
+    while (x < 10)
+        invariant (x <= 10)
+        decreases (10 - x)
+    {
+        if (flag) {
+            continue;
+        }
+        x = x + 1;
+    }
+    return x;
+}
+"#,
+        );
+        assert!(
+            hangs.diagnostics.iter().any(|d| d.id == "AX-TERM-003"),
+            "non-decreasing continue must fail AX-TERM-003: {:?}",
+            hangs.diagnostics
+        );
+
+        // Continuing after advancing x (strictly decreasing) must pass.
+        let valid = verify_source(
+            r#"
+fn valid_continue(flag: Bool) -> U64
+    ensures (result == 10)
+{
+    let x: U64 = 0;
+    while (x < 10)
+        invariant (x <= 10)
+        decreases (10 - x)
+    {
+        x = x + 1;
+        if (flag) {
+            continue;
+        }
+    }
+    return x;
+}
+"#,
+        );
+        assert!(!valid.has_errors(), "{:?}", valid.diagnostics);
+    }
+
+    #[test]
+    fn soundness_probe_recursion_and_contradictory_ensures_rejected() {
+        if z3_version().is_none() {
+            return;
+        }
+        // Probe p4_recursion: self-recursive function claiming contradictory ensures.
+        let rec = verify_source(
+            r#"
+fn p4_rec(x: I64) -> I64
+    ensures (result == x + 1)
+    ensures (result == 7)
+{
+    return p4_rec(x);
+}
+"#,
+        );
+        assert!(
+            rec.diagnostics.iter().any(|d| d.id == "AX-PROOF-010"),
+            "recursive function must be rejected with AX-PROOF-010: {:?}",
+            rec.diagnostics
+        );
+
+        // Mutual recursion must also be rejected.
+        let mutual = verify_source(
+            r#"
+fn even(n: U64) -> Bool {
+    if (n == 0) { return true; }
+    return odd(n - 1);
+}
+fn odd(n: U64) -> Bool {
+    if (n == 0) { return false; }
+    return even(n - 1);
+}
+"#,
+        );
+        assert!(
+            mutual.diagnostics.iter().any(|d| d.id == "AX-PROOF-010"),
+            "mutual recursion must be rejected with AX-PROOF-010: {:?}",
+            mutual.diagnostics
+        );
+
+        // Contradictory ensures on a non-recursive function must fail AX-SPEC-003.
+        let contra = verify_source(
+            r#"
+fn impossible(x: I64) -> I64
+    ensures (result > 10)
+    ensures (result < 5)
+{
+    return x;
+}
+"#,
+        );
+        assert!(
+            contra.diagnostics.iter().any(|d| d.id == "AX-SPEC-003"),
+            "contradictory ensures must fail AX-SPEC-003: {:?}",
+            contra.diagnostics
+        );
+    }
+
+    #[test]
+    fn soundness_probe_f64_rejected_in_specs_and_uninterpreted_in_body() {
+        if z3_version().is_none() {
+            return;
+        }
+        // Direct F64 in ensures must be rejected with AX-SMT-004.
+        let in_spec = verify_source(
+            r#"
+fn bad_float_spec() -> F64
+    ensures (result == 0.3)
+{
+    return 0.1 + 0.2;
+}
+"#,
+        );
+        assert!(
+            in_spec.diagnostics.iter().any(|d| d.id == "AX-SMT-004"),
+            "F64 in ensures must fail AX-SMT-004: {:?}",
+            in_spec.diagnostics
+        );
+
+        // Indirect F64 comparison in body must NOT prove `0.1 + 0.2 == 0.3`.
+        let indirect = verify_source(
+            r#"
+fn sneak_float() -> U64
+    ensures (result == 1)
+{
+    if (0.1 + 0.2 == 0.3) {
+        return 1;
+    } else {
+        return 2;
+    }
+}
+"#,
+        );
+        assert!(
+            indirect.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+            "F64 comparison must be uninterpreted and not prove 0.1 + 0.2 == 0.3: {:?}",
+            indirect.diagnostics
+        );
+    }
+
+    #[test]
+    fn soundness_probe_i64_min_div_rem_neg_overflow() {
+        if z3_version().is_none() {
+            return;
+        }
+        let check_strict = |src: &str| {
+            let parsed = axiom_parser::parse(src);
+            assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+            let typed = axiom_types::check(&parsed.program);
+            assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+            verify(
+                &parsed.program,
+                &typed.program,
+                &typed.expr_types,
+                &VerifyOptions {
+                    prove_overflow: true,
+                    strict_termination: true,
+                    require_solver: true,
+                    ..VerifyOptions::default()
+                },
+            )
+        };
+
+        let bad_div = check_strict(
+            r#"
+fn div_i64(a: I64, b: I64) -> I64
+    requires (b != 0)
+{
+    return a / b;
+}
+"#,
+        );
+        assert!(
+            bad_div.diagnostics.iter().any(|d| d.id == "AX-PROOF-006"),
+            "I64::MIN / -1 must fail AX-PROOF-006: {:?}",
+            bad_div.diagnostics
+        );
+
+        let bad_rem = check_strict(
+            r#"
+fn rem_i64(a: I64, b: I64) -> I64
+    requires (b != 0)
+{
+    return a % b;
+}
+"#,
+        );
+        assert!(
+            bad_rem.diagnostics.iter().any(|d| d.id == "AX-PROOF-006"),
+            "I64::MIN % -1 must fail AX-PROOF-006: {:?}",
+            bad_rem.diagnostics
+        );
+
+        let bad_neg = check_strict(
+            r#"
+fn neg_i64(a: I64) -> I64 {
+    return -a;
+}
+"#,
+        );
+        assert!(
+            bad_neg.diagnostics.iter().any(|d| d.id == "AX-PROOF-006"),
+            "-I64::MIN must fail AX-PROOF-006: {:?}",
+            bad_neg.diagnostics
+        );
+
+        let safe_all = check_strict(
+            r#"
+fn safe_ops(a: I64, b: I64) -> I64
+    requires (b != 0)
+    requires (a > -9223372036854775807)
+{
+    let q: I64 = a / b;
+    let r: I64 = a % b;
+    let n: I64 = -a;
+    if (q == r) { return n; }
+    return q;
+}
+"#,
+        );
+        assert!(!safe_all.has_errors(), "{:?}", safe_all.diagnostics);
+    }
+
+    #[test]
+    fn soundness_probe_int_to_str_before_requires_no_undeclared_utf8_len() {
+        if z3_version().is_none() {
+            return;
+        }
+        let ok = verify_source(
+            r#"
+fn helper(x: I64) -> I64
+    requires (x >= 0)
+    ensures (result == x)
+{
+    return x;
+}
+
+fn caller(a: I64) -> I64
+    requires (a >= 0)
+{
+    let s: Str = int_to_str(a);
+    let n: U64 = utf8_len(s);
+    if (n >= 1) {
+        return helper(a);
+    }
+    return 0;
+}
+"#,
+        );
+        assert!(!ok.has_errors(), "{:?}", ok.diagnostics);
     }
 }

@@ -11,7 +11,7 @@
     <div class="nav-inner">
       <a class="brand" href="index.html">
         <span class="brand-badge">Ax</span>
-        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.6</span></span>
+        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.7</span></span>
       </a>
       <nav>
         <a href="index.html">Overview</a>
@@ -191,12 +191,12 @@
       </div>
     </section>
 
-    <!-- 92-TEST SUITE -->
+    <!-- 100-TEST SUITE -->
     <section>
-      <span class="eyebrow">Verified in CI &bull; cargo test --workspace</span>
-      <h2>92-Test Compiler, Verifier &amp; Differential Suite</h2>
+      <span class="eyebrow">Verified in CI &bull; cargo test --workspace &bull; MSRV Rust 1.85</span>
+      <h2>100-Test Compiler, Soundness Probe &amp; Differential Suite</h2>
       <p class="lead">
-        All 92 tests run on every commit alongside <code>cargo fmt --check</code> and <code>cargo clippy -- -D warnings</code>.
+        All 100 tests and all <code>examples/*.ax</code> under <code>--profile=verified-release</code> run on every commit alongside <code>cargo fmt --check</code> and <code>cargo clippy -- -D warnings</code>.
       </p>
 
       <div class="table-wrap">
@@ -211,8 +211,8 @@
           <tbody>
             <tr>
               <td><code>axiom-smt</code></td>
-              <td><span class="pill ok">36 passed</span></td>
-              <td>Refinements (let, assign, call-site), <code>struct</code> invariants (<code>AX-PROOF-009</code>), <code>Result</code>/<code>Option</code> payload specs (<code>is_ok</code>/<code>unwrap_ok</code>), interned string-literal equality/distinctness, quantifier-free <code>Map[K, V]</code> Array theory (<code>select</code>/<code>store</code>), <code>requires</code>/<code>ensures</code>, short-circuit <code>and</code>/<code>or</code> path guards, vacuity &amp; triviality (<code>AX-SPEC-001/002</code>), <code>check-compat</code>, <code>--prove-overflow</code>, loop <code>invariant</code> &amp; <code>decreases</code>, <code>(ite)</code> joins, TCB mutation suite</td>
+              <td><span class="pill ok">42 passed</span></td>
+              <td>Refinements, <code>struct</code> invariants (<code>AX-PROOF-009</code>), <code>Result</code>/<code>Option</code> payload specs, interned strings, <code>Map[K, V]</code> Array theory &amp; frame conditions, short-circuit path guards, vacuity/triviality/unsat-ensures (<code>AX-SPEC-001/002/003</code>), <code>check-compat</code>, <code>--prove-overflow</code> (incl. <code>I64::MIN / -1</code>, <code>% -1</code>, unary <code>-</code>), <code>while</code>/<code>break</code>/<code>continue</code> soundness probes, recursion call-graph rejection (<code>AX-PROOF-010</code>), <code>F64</code> spec rejection (<code>AX-SMT-004</code>), TCB mutation suite</td>
             </tr>
             <tr>
               <td><code>axiom-effects</code></td>
@@ -241,8 +241,8 @@
             </tr>
             <tr>
               <td><code>axiom-cli</code> (integration)</td>
-              <td><span class="pill ok">7 passed</span></td>
-              <td><code>--profile=verified-release</code> + SHA-256 <code>axiom.manifest.json</code>, all 9 evolution stages under strict <code>verified-release</code>, <code>axiomc diff</code> transformative refactor, 5-mutant spec-mutation coverage, differential runtime vs. SMT semantics, real Rust host boundary enforcement, and end-to-end <code>axiomc test</code> (<code>else if</code>, <code>break</code>/<code>continue</code>, <code>struct</code> invariants, <code>_to_json</code>, <code>Result</code> payload specs)</td>
+              <td><span class="pill ok">9 passed</span></td>
+              <td><code>--profile=verified-release</code> + SHA-256 <code>axiom.manifest.json</code>, fail-hard missing-Z3 gate (<code>AX-SMT-001</code>), randomized differential soundness gate, all 9 evolution stages under strict <code>verified-release</code>, <code>axiomc diff</code> transformative refactor, 5-mutant spec-mutation coverage, differential runtime vs. SMT semantics, real Rust host boundary enforcement, and end-to-end <code>axiomc test</code></td>
             </tr>
           </tbody>
         </table>
@@ -250,7 +250,7 @@
     </section>
 
     <footer>
-      <span>Axiom v0.6 &bull; <a href="index.html">Overview</a> &bull; <a href="guide.html">Agent Guide</a> &bull; <a href="roadmap.html">Roadmap</a></span>
+      <span>Axiom v0.7 &bull; <a href="index.html">Overview</a> &bull; <a href="guide.html">Agent Guide</a> &bull; <a href="roadmap.html">Roadmap</a></span>
       <span><a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener">github.com/dawalama/axiom-lang</a></span>
     </footer>
   </main>

@@ -3,7 +3,9 @@ struct RespCommand {
     key: Str,
 }
 
-fn find_space(input: Bytes, start: U64) -> Option[U64] {
+fn find_space(input: Bytes, start: U64) -> Option[U64]
+    ensures (not is_some(result) or unwrap_some(result) < bytes_len(input))
+{
     let index: U64 = start;
     while (index < bytes_len(input)) decreases (bytes_len(input) - index) {
         match (bytes_get(input, index)) {

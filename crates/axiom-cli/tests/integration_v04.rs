@@ -505,3 +505,243 @@ fn test_result_helpers() -> Unit {
     assert_eq!(report["passed"], 3);
     assert_eq!(report["failed"], 0);
 }
+
+fn unique_temp_dir(label: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("axiom_test_{label}_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn verified_release_fails_hard_without_z3() {
+    let tmp = unique_temp_dir("no_z3_release");
+    let src = tmp.join("simple.ax");
+    let out_dir = tmp.join("out");
+    fs::write(
+        &src,
+        r#"
+fn add_one(x: U64) -> U64
+    requires (x < 100)
+    ensures (result == x + 1)
+{
+    return x + 1;
+}
+fn main() -> Unit { return (); }
+"#,
+    )
+    .unwrap();
+
+    // Run `axiomc check --profile=verified-release` with empty PATH (Z3 unavailable).
+    let check_out = Command::new(axiomc())
+        .env("PATH", "")
+        .args([
+            "check",
+            src.to_str().unwrap(),
+            "--profile=verified-release",
+            "--format=json",
+        ])
+        .output()
+        .expect("run axiomc check without z3");
+    assert!(
+        !check_out.status.success(),
+        "verified-release check MUST fail without Z3: stdout={}",
+        String::from_utf8_lossy(&check_out.stdout)
+    );
+    let check_json: serde_json::Value = serde_json::from_slice(&check_out.stdout).unwrap();
+    assert_eq!(check_json["status"], "error");
+    assert!(
+        check_json["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["id"] == "AX-SMT-001"),
+        "expected AX-SMT-001 error: {check_json}"
+    );
+
+    // Run `axiomc build --profile=verified-release` with empty PATH: must fail and NOT write manifest.
+    let build_out = Command::new(axiomc())
+        .env("PATH", "")
+        .args([
+            "build",
+            src.to_str().unwrap(),
+            "--profile=verified-release",
+            "--target=rust-lib",
+            "--out-dir",
+            out_dir.to_str().unwrap(),
+        ])
+        .output()
+        .expect("run axiomc build without z3");
+    assert!(
+        !build_out.status.success(),
+        "verified-release build MUST fail without Z3"
+    );
+    assert!(
+        !out_dir.join("axiom.manifest.json").exists(),
+        "no manifest may be written when Z3 is missing"
+    );
+}
+
+#[test]
+fn randomized_differential_soundness_gate() {
+    // Deterministically generate diverse well-typed Axiom programs covering
+    // branches, loops with break/continue, I64 div/rem/neg, and U64 math.
+    // Every program that passes `--profile=verified-release` MUST execute
+    // across boundary & pseudo-random inputs without panicking or violating
+    // its stated contract at runtime.
+    let tmp = unique_temp_dir("diff_soundness");
+    let src = tmp.join("diff_suite.ax");
+
+    let mut code = String::new();
+    let mut test_calls = String::new();
+    let mut seed: u64 = 0x5EED_CAFE_1234_5678;
+    let mut next_u64 = || -> u64 {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+
+    // Generate 12 parameterized verified functions (loops, breaks, continues, branches, div/rem/neg)
+    for idx in 0..12 {
+        let bound = (next_u64() % 20) + 5;
+        let step = (next_u64() % 3) + 1;
+        let cap = bound + step;
+        match idx % 4 {
+            0 => {
+                // Loop with early break preserving invariant
+                code.push_str(&format!(
+                    r#"
+fn diff_break_{idx}(limit: U64, stop_at: U64) -> U64
+    requires (limit <= {bound})
+    ensures (result <= {bound})
+{{
+    let i: U64 = 0;
+    while (i < limit)
+        invariant (i <= limit)
+        decreases (limit - i)
+    {{
+        if (i == stop_at) {{
+            break;
+        }}
+        i = i + 1;
+    }}
+    return i;
+}}
+"#
+                ));
+                test_calls.push_str(&format!(
+                    "    assert(diff_break_{idx}({bound}, 3) <= {bound});\n    assert(diff_break_{idx}(0, 0) <= {bound});\n"
+                ));
+            }
+            1 => {
+                // Loop with continue preserving invariant and strictly decreasing
+                code.push_str(&format!(
+                    r#"
+fn diff_cont_{idx}(limit: U64) -> U64
+    requires (limit <= {bound})
+    ensures (result <= {bound})
+{{
+    let i: U64 = 0;
+    let acc: U64 = 0;
+    while (i < limit)
+        invariant (i <= limit)
+        invariant (acc <= i)
+        decreases (limit - i)
+    {{
+        i = i + 1;
+        if (i % 2 == 0) {{
+            continue;
+        }}
+        acc = acc + 1;
+    }}
+    return acc;
+}}
+"#
+                ));
+                test_calls.push_str(&format!(
+                    "    assert(diff_cont_{idx}({bound}) <= {bound});\n    assert(diff_cont_{idx}(0) == 0);\n"
+                ));
+            }
+            2 => {
+                // Guarded I64 division, remainder, and negation
+                code.push_str(&format!(
+                    r#"
+fn diff_i64_{idx}(a: I64, b: I64) -> I64
+    requires (a >= -100000 and a <= 100000)
+    requires (b != 0 and b >= -1000 and b <= 1000)
+    ensures (result >= -100000 and result <= 100000)
+    ensures (result * b <= a)
+{{
+    let q: I64 = a / b;
+    let r: I64 = a % b;
+    let neg_r: I64 = -r;
+    if (neg_r > 0) {{
+        return q;
+    }}
+    return q;
+}}
+"#
+                ));
+                let a = (next_u64() % 2000) as i64 - 1000;
+                let b = ((next_u64() % 17) as i64) + 1;
+                test_calls.push_str(&format!(
+                    "    assert(diff_i64_{idx}({a}, {b}) * {b} <= {a});\n    assert(diff_i64_{idx}({a}, -{b}) * (-{b}) <= {a});\n"
+                ));
+            }
+            _ => {
+                // Multi-branch clamping with U64 arithmetic
+                code.push_str(&format!(
+                    r#"
+fn diff_clamp_{idx}(x: U64) -> U64
+    requires (x <= 1000000)
+    ensures (result >= {step} and result <= {cap})
+{{
+    if (x < {step}) {{
+        return {step};
+    }} else if (x > {cap}) {{
+        return {cap};
+    }} else {{
+        return x;
+    }}
+}}
+"#
+                ));
+                test_calls.push_str(&format!(
+                    "    assert(diff_clamp_{idx}(0) >= {step} and diff_clamp_{idx}(0) <= {cap});\n    assert(diff_clamp_{idx}(999999) >= {step} and diff_clamp_{idx}(999999) <= {cap});\n"
+                ));
+            }
+        }
+    }
+
+    code.push_str(&format!(
+        r#"
+@test
+fn run_differential_checks() -> Unit {{
+{test_calls}    return ();
+}}
+"#
+    ));
+    fs::write(&src, &code).unwrap();
+
+    // Must pass `--profile=verified-release` AND execute all runtime assertions with zero panics.
+    let out = Command::new(axiomc())
+        .args([
+            "test",
+            src.to_str().unwrap(),
+            "--profile=verified-release",
+            "--format=json",
+        ])
+        .output()
+        .expect("run differential soundness suite");
+    assert!(
+        out.status.success(),
+        "differential soundness gate failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["status"], "ok");
+    assert_eq!(report["passed"], 1);
+    assert_eq!(report["failed"], 0);
+}

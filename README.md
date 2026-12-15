@@ -14,10 +14,10 @@ When AI agents generate code at scale, **correctness debt** — the growing set 
 - **Capability-based purity** — a function without `cap` parameters is provably pure and cannot log, read the clock, touch the filesystem, generate randomness, or access the network/database.
 - **SMT-verified contracts, refinements, struct invariants & loop invariants** — `where` refinement types, `struct ... invariant (...)`, `requires`/`ensures` contracts (including `is_ok`/`is_err`/`unwrap_ok` and `is_some`/`is_none`/`unwrap_some` payload specs), division-by-zero, index bounds, `while ... invariant(...) decreases(...)` loops, and opt-in `--prove-overflow` are discharged by a persistent Z3 session (`(push 1)`/`(pop 1)`) with `(ite ...)` branch joins.
 - **`@boundary(json)` round-trip trust edges** — annotate a struct with `@boundary(json)` and Axiom generates both `<Struct>_parse_json(raw: Bytes) -> Result[Struct, Str]` (validating JSON shape, nested structs, `List[T]`, `Option[T]`, refinements, and struct invariants) and `<Struct>_to_json(val: Struct) -> Str`.
-- **Protected specifications & anti-gaming** — `AX-SPEC-001` rejects contradictory/vacuous preconditions, `AX-SPEC-002` warns on trivial/tautological postconditions, and `axiomc check-compat <old.ax> <new.ax>` uses Z3 to prove that an edit did not tighten `requires`, weaken `ensures`, or escalate `cap` permissions.
+- **Protected specifications & anti-gaming** — `AX-SPEC-001` rejects contradictory/vacuous preconditions, `AX-SPEC-002` warns on trivial/tautological postconditions, `AX-SPEC-003` rejects contradictory/unsatisfiable postconditions, and `axiomc check-compat <old.ax> <new.ax>` uses Z3 to prove that an edit did not tighten `requires`, weaken `ensures`, or escalate `cap` permissions.
 - **Semantic agent API (read, patch, fix)** — `axiomc query <summary|contract|callers|capabilities>`, `axiomc patch --node <id> --expr <expr>`, and deterministic `axiomc fix` let agents operate on the checked program graph instead of brittle text diffs.
 - **Multi-file modules & embeddable library targets** — `import "relative/file.ax";` composes multi-file projects, and `axiomc build --target=rust-lib|wasm-pkg` emits safe Rust crates with runtime host boundary precondition guards (`*_checked` fallible wrappers) and 64-bit `bigint` TypeScript `.d.ts` packages for embedding into web & desktop shells.
-- **Verified-release profiles & artifact manifests** — `--profile=verified-release` forbids skipping proofs, mandates overflow & termination verification, supports `--compat-base <old.ax>`, and writes `axiom.manifest.json` with SHA-256 hashes of all sources and compiler/solver versions.
+- **Verified-release profiles & artifact manifests** — `--profile=verified-release` fails hard if Z3 is missing (`AX-SMT-001`), forbids skipping proofs, mandates overflow (including `I64::MIN / -1`, `I64::MIN % -1`, `-I64::MIN`) & termination verification, supports `--compat-base <old.ax>`, and writes `axiom.manifest.json` with SHA-256 hashes of all sources and compiler/solver versions.
 - **Semantic PR diffs & staleness-safe patching** — `axiomc diff <old.ax> <new.ax>` reports added/modified/removed functions, Z3 contract preservation, capability deltas, and spec-approval requirements; `axiomc patch --expected-sha256` prevents stale edits.
 - **Machine-readable repair loops** — `axiomc check --format=json` emits stable `AX-*` codes, exact AST node IDs, expected predicates, concrete Z3 counterexamples, and `suggested_fix_kind` hints.
 - **One canonical form** — explicit types on bindings, parenthesized conditions, explicit `return`s, no ternary, no `++`, no methods — minimizing LLM generation entropy.
@@ -69,7 +69,7 @@ Three isolated smaller-model (`flash`) workers implemented an 8-ticket **Statefu
 brew install z3            # macOS
 # sudo apt-get install z3  # Debian/Ubuntu
 
-# Run the full test suite (92 tests: 85 unit + 7 integration tests including verified-release evolution, Map frame conditions, differential runtime, host boundary enforcement, and @test runner)
+# Run the full test suite (100 tests: 91 unit + 9 integration tests including adversarial soundness probes, missing-Z3 release-mode gate, randomized differential soundness, verified-release evolution, Map frame conditions, host boundary enforcement, and @test runner; MSRV Rust 1.85)
 cargo test --workspace
 
 # Build the compiler
@@ -156,6 +156,16 @@ fn main(cap log: Logger, cap clk: Clock) -> Unit {
 - **Control flow**: `if (cond) { ... } else { ... }`, `while (cond) decreases (metric) { ... }`, `for item in (items) { ... }`, exhaustive `match (value) { ... }`, `?` error propagation, explicit `return`.
 - **Capabilities**: `Logger` (`log`, `log_warn`), `Clock` (`clock_now`), `FsRead` (`fs_read`), `FsWrite` (`fs_write`), `Random` (`random_u64`), plus capability tokens for `DbRead`, `DbWrite`, `NetHttp`, `NetListen`.
 - **Regions**: `region r` parameters, `region r { ... }` blocks, `own[r] T` / `borrow[r] T` with static escape checks on returns and outer-variable assignments (`AX-REGION-002`).
+
+---
+
+## Verification Scope & Known Limitations
+
+- **Floating-point (`F64`)**: `F64` is modeled as an uninterpreted sort in SMT and rejected inside contracts, refinements, and loop invariants (`AX-SMT-004`) because IEEE-754 rounding does not match exact real arithmetic. Use fixed-point integers (e.g., cents, basis points) for formally verified math.
+- **Recursion**: Direct and mutual recursion are detected via the call graph and rejected by the SMT verifier (`AX-PROOF-010`) until function-level `decreases` termination clauses are supported.
+- **`for` loops**: `for` loops havoc all variables assigned in their body and do not yet accept loop invariants; use `while (...) invariant (...) decreases (...)` when post-loop invariants are required.
+- **Regions**: Region scoping and non-escape rules are statically verified (`AX-REGION-002`); runtime Rust codegen currently lowers region-owned values via `.clone()`.
+- **Release solver requirement**: `--profile=verified-release` requires Z3 on `PATH` and fails closed (`AX-SMT-001`) without emitting a manifest if Z3 is unavailable.
 
 ---
 

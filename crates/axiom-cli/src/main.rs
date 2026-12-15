@@ -300,6 +300,7 @@ fn check_program(
     timeout_ms: u64,
     strict_termination: bool,
     prove_overflow: bool,
+    require_solver: bool,
 ) -> CheckOutcome {
     let mut outcome = CheckOutcome {
         diagnostics: Vec::new(),
@@ -334,6 +335,7 @@ fn check_program(
             file: Some(file.to_string()),
             strict_termination,
             prove_overflow,
+            require_solver,
         };
         let verification = axiom_smt::verify(program, &typed.program, &typed.expr_types, &options);
         outcome.proved = verification.proved;
@@ -484,6 +486,7 @@ fn cmd_check(args: &[String]) -> i32 {
         flags.timeout_ms,
         flags.strict_termination,
         flags.prove_overflow,
+        flags.profile == "verified-release",
     );
     report(&outcome, &file, flags.format_json);
     if outcome.has_errors() {
@@ -552,6 +555,7 @@ fn cmd_build(args: &[String], run: bool) -> i32 {
         flags.timeout_ms,
         flags.strict_termination,
         flags.prove_overflow,
+        flags.profile == "verified-release",
     );
     let mut compat_summary: Option<serde_json::Value> = None;
     if let Some(base_path) = &flags.compat_base {
@@ -572,6 +576,7 @@ fn cmd_build(args: &[String], run: bool) -> i32 {
                             &axiom_smt::VerifyOptions {
                                 timeout_ms: flags.timeout_ms,
                                 file: Some(file.clone()),
+                                require_solver: flags.profile == "verified-release",
                                 ..axiom_smt::VerifyOptions::default()
                             },
                         );
@@ -797,6 +802,7 @@ fn cmd_test(args: &[String]) -> i32 {
         flags.timeout_ms,
         flags.strict_termination,
         flags.prove_overflow,
+        flags.profile == "verified-release",
     );
     if outcome.has_errors() {
         report(&outcome, &file_str, flags.format_json);
@@ -1561,6 +1567,7 @@ fn cmd_patch(args: &[String]) -> i32 {
         5_000,
         false,
         false,
+        false,
     );
     if in_place && !outcome.has_errors() {
         if let Err(e) = fs::write(&path, &patched) {
@@ -1982,7 +1989,7 @@ fn sha256_hex(data: &[u8]) -> String {
         msg.push(0);
     }
     msg.extend_from_slice(&bit_len.to_be_bytes());
-    for chunk in msg.as_chunks::<64>().0 {
+    for chunk in msg.chunks_exact(64) {
         let mut w = [0u32; 64];
         for i in 0..16 {
             w[i] = u32::from_be_bytes([
