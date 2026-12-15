@@ -69,7 +69,7 @@ cargo build -p axiom-cli
             </li>
             <li>
               <span class="step-num">3</span>
-              <div><strong>Verify &amp; diff:</strong> Run <code>axiomc check --profile=verified-release</code> and <code>axiomc diff base.ax new.ax</code> to prove zero contract regressions.</div>
+              <div><strong>Verify, diff &amp; audit specs:</strong> Run <code>axiomc check --profile=verified-release</code>, <code>axiomc diff base.ax new.ax</code>, and <code>axiomc audit --mutations new.ax</code> to prove zero regressions and verify your contracts are strong enough to reject behavioral bugs.</div>
             </li>
             <li>
               <span class="step-num">4</span>
@@ -104,11 +104,59 @@ cargo build -p axiom-cli
 9. Collections: `List[T]` (`list_new`, `list_push`, `list_get`, `list_len`)
    and `Map[K, V]` (`map_new`, `map_insert`, `map_get`, `map_contains`,
    `map_remove`, `map_len`).
-10. After writing code, run `axiomc check &lt;file&gt; --format=json`
-    and `axiomc diff &lt;base&gt; &lt;file&gt; --format=json`.
+10. After writing code, run `axiomc check &lt;file&gt; --profile=verified-release --format=json`,
+    `axiomc diff &lt;base&gt; &lt;file&gt; --format=json`, and
+    `axiomc audit --mutations &lt;file&gt; --format=json`.
     Never tighten `requires(...)`, weaken `ensures(...)`, or add
     capabilities without explicit human approval.</code></pre>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <span class="eyebrow">Specification Adequacy &bull; Built-In Mutation Auditing</span>
+      <h2>Auditing Your Own Specs with <code>axiomc audit --mutations</code></h2>
+      <p class="lead">
+        Passing Z3 proves your implementation satisfies its contracts — not that your contracts are strong enough. Run <code>axiomc audit --mutations</code> on any project file to automatically inject behavioral mutations into function bodies and measure how many Z3 rejects.
+      </p>
+
+      <div class="two-col">
+        <div>
+          <h3>Run on Your Own Project</h3>
+          <pre><code># Human-readable specification coverage report
+axiomc audit --mutations src/billing.ax
+
+# Machine-readable JSON for CI or autonomous agent loops
+axiomc audit --mutations src/billing.ax \
+  --profile=verified-release \
+  --limit 50 \
+  --format=json</code></pre>
+          <p style="color: var(--muted); font-size: 0.9rem; margin-top: 10px;">
+            <strong>What gets mutated automatically:</strong> relational boundary operators (<code>&lt;</code> &harr; <code>&lt;=</code>, <code>&gt;</code> &harr; <code>&gt;=</code>, <code>==</code> &harr; <code>!=</code>), arithmetic operators (<code>+</code> &harr; <code>-</code>), boolean literals (<code>true</code> &harr; <code>false</code>), off-by-one literals (<code>1</code> &rarr; <code>2</code>), and <code>return Ok(...)</code> &rarr; <code>return Err("mutant")</code>.
+          </p>
+        </div>
+        <div>
+          <h3>Reading the JSON Output</h3>
+          <pre><code>{
+  "status": "warning",
+  "file": "src/workflow_v8.ax",
+  "profile": "verified-release",
+  "mutants_total": 26,
+  "mutants_killed": 25,
+  "mutants_survived": 1,
+  "spec_coverage_pct": 96.2,
+  "surviving_mutants": [
+    {
+      "function": "retry_backoff_ms",
+      "ast_node_id": 462,
+      "mutation": "flip `&gt; -&gt; &gt;=` in `raw &gt; 300000`"
+    }
+  ]
+}</code></pre>
+          <p style="color: var(--muted); font-size: 0.9rem; margin-top: 10px;">
+            <strong>How to act on survivors:</strong> Inspect each surviving mutant. If it changes observable behavior (e.g., skipping a fee or returning <code>Err</code> unconditionally), tighten your <code>ensures(...)</code> contract until Z3 kills it. Equivalent boundary mutants (like <code>raw &gt; 300000</code> vs <code>raw &gt;= 300000</code> when both return <code>300000</code>) can be safely ignored.
+          </p>
         </div>
       </div>
     </section>
