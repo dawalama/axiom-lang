@@ -278,7 +278,6 @@ h3 {
   background: var(--bg-card);
   border-bottom: 1px solid var(--border);
 }
-.tabs { display: flex; gap: 8px; flex-wrap: wrap; }
 .tab-btn {
   background: var(--bg-code);
   color: var(--muted);
@@ -291,31 +290,23 @@ h3 {
   transition: all 0.15s ease;
 }
 .tab-btn:hover { color: var(--text); border-color: var(--border-bright); }
-.tab-btn.active {
+.tab-btn[aria-pressed="true"] {
   color: #0b0e14;
   background: var(--accent);
   border-color: var(--accent);
   font-weight: 700;
 }
 
-.toggle-btn {
-  background: rgba(192, 132, 252, 0.14);
-  color: var(--accent-3);
-  border: 1px solid rgba(192, 132, 252, 0.45);
-  padding: 8px 14px;
-  border-radius: 9px;
-  font-family: var(--mono);
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-.toggle-btn:hover { background: rgba(192, 132, 252, 0.24); }
-.toggle-btn.repaired {
-  background: rgba(110, 231, 183, 0.15);
-  color: var(--accent);
-  border-color: rgba(110, 231, 183, 0.5);
-}
+#demo .lab-bar { justify-content: flex-start; }
+#demo .pane h3 { margin-top: 14px; font-size: 1.3rem; }
+#demo .pane p { color: var(--muted); margin: 0; }
+#demo mark { color: var(--accent); background: rgba(110, 231, 183, 0.12); }
+#discount mark { color: var(--danger); background: rgba(248, 113, 113, 0.12); }
+#restricted mark { color: var(--warn); background: rgba(251, 191, 36, 0.12); }
+#demo pre, #diagnostic-examples pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+#demo .pane { overflow-wrap: anywhere; }
+#demo details pre, #diagnostic-examples h3 { margin-top: 12px; }
+#diagnostic-examples details { margin-top: 16px; }
 
 .lab-grid {
   display: grid;
@@ -350,7 +341,6 @@ h3 {
   font-size: 0.9rem;
   color: var(--muted);
 }
-.lab-caption strong { color: var(--text); }
 
 /* Pills, Code, Cards, Tables */
 .pill {

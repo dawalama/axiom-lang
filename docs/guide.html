@@ -78,6 +78,69 @@ Report the actual proof counts and any errors. Keep the contracts intact.</code>
       </ul>
     </section>
 
+    <section id="diagnostic-examples">
+      <h2>Diagnose a failed check</h2>
+      <p>Each example shows a rejected function and a version that passes <code>axiomc check</code> under <code>verified-release</code>. The title and buffer examples change the return type. For an existing API, <code>axiomc diff</code> flags both changes for approval (<code>AX-COMPAT-002</code>).</p>
+      <details>
+        <summary>Validate a title &middot; AX-PROOF-004</summary>
+        <p>A title must contain 1 to 200 UTF-8 bytes. Check the length and use <code>Result</code> to tell callers when the input is invalid.</p>
+        <h3>Rejected</h3>
+        <pre><code>type Title = Str where (utf8_len(self) &gt;= 1 and utf8_len(self) &lt;= 200);
+
+fn normalize_title(raw: Str) -&gt; Title {
+    return raw;
+}</code></pre>
+        <h3>Verified</h3>
+        <pre><code>type Title = Str where (utf8_len(self) &gt;= 1 and utf8_len(self) &lt;= 200);
+
+fn normalize_title(raw: Str) -&gt; Result[Title, Str] {
+    let n: U64 = utf8_len(raw);
+    if (n &gt;= 1 and n &lt;= 200) {
+        return Ok(raw);
+    } else {
+        return Err(&quot;title must be 1..=200 UTF-8 bytes&quot;);
+    }
+}</code></pre>
+      </details>
+      <details>
+        <summary>Keep pricing pure &middot; AX-CAP-002</summary>
+        <p>Logging requires a <code>Logger</code> capability. Remove the debug call to keep the calculation pure.</p>
+        <h3>Rejected</h3>
+        <pre><code>fn discount_price(price: U64, pct: U64) -&gt; U64
+    requires (price &lt;= 1000000000000)
+    requires (pct &lt;= 100)
+    ensures (result &lt;= price)
+{
+    log(&quot;computing discount&quot;);
+    return (price * (100 - pct)) / 100;
+}</code></pre>
+        <h3>Verified</h3>
+        <pre><code>fn discount_price(price: U64, pct: U64) -&gt; U64
+    requires (price &lt;= 1000000000000)
+    requires (pct &lt;= 100)
+    ensures (result &lt;= price)
+{
+    return (price * (100 - pct)) / 100;
+}</code></pre>
+      </details>
+      <details>
+        <summary>Read the first byte &middot; AX-PROOF-005</summary>
+        <p>An empty buffer has no first byte. Check its length and return <code>None</code> when it is empty. This changes the return type to <code>Option[U8]</code>.</p>
+        <h3>Rejected</h3>
+        <pre><code>fn first_byte(buf: Bytes) -&gt; U8 {
+    return buf[0];
+}</code></pre>
+        <h3>Verified</h3>
+        <pre><code>fn first_byte(buf: Bytes) -&gt; Option[U8] {
+    if (bytes_len(buf) &gt; 0) {
+        return Some(buf[0]);
+    } else {
+        return None;
+    }
+}</code></pre>
+      </details>
+    </section>
+
     <section id="governance">
       <span class="eyebrow">Protected Specifications &bull; Anti-Gaming</span>
       <h2>Specification Governance: <code>diff</code>, <code>check-compat</code> &amp; <code>--compat-base</code></h2>

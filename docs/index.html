@@ -71,43 +71,150 @@
       </div>
     </div>
 
-    <!-- INTERACTIVE LAB -->
+    <!-- Discount example -->
     <section id="demo">
-      <span class="eyebrow">Interactive Simulator</span>
-      <h2>Watch the Verifier &amp; Anti-Gaming Gate in Action</h2>
-      <p class="lead">
-        Inspect how <code>axiomc</code> catches happy-path bugs, hidden side effects, out-of-bounds access, and agents attempting to game specifications — and how clean repairs verify on the next turn.
-      </p>
-
+      <span class="eyebrow">Recorded compiler results &bull; Axiom v0.9.0</span>
+      <h2>See Axiom catch a bug</h2>
+      <p class="lead">A store offers up to 20% off purchases of up to $100. The contract says how to calculate the discount, but the function returns the full price. Prices are in cents.</p>
       <div class="lab">
-        <div class="lab-bar">
-          <div class="tabs" id="demo-tabs">
-            <button class="tab-btn active" data-case="antigaming">1. Anti-Gaming &amp; Diff</button>
-            <button class="tab-btn" data-case="refinement">2. Refinement Bug</button>
-            <button class="tab-btn" data-case="capability">3. Hidden Side Effect</button>
-            <button class="tab-btn" data-case="bounds">4. Index Out-of-Bounds</button>
-          </div>
-          <button class="toggle-btn" id="repair-toggle"></button>
+        <div class="lab-bar" role="group" aria-label="Discount example">
+          <button class="tab-btn" aria-pressed="true" aria-controls="discount">Show bug</button>
+          <button class="tab-btn" aria-pressed="false" aria-controls="fixed">Show fix</button>
+          <button class="tab-btn" aria-pressed="false" aria-controls="restricted">What if the agent changes the contract?</button>
         </div>
+        <div aria-live="polite">
+          <div id="discount">
+            <div class="lab-grid">
+              <div class="pane">
+                <div class="pane-head">discount.ax</div>
+                <pre><code>fn discount(price: U64, pct: U64) -&gt; U64
+    requires (price &lt;= 10000)
+    requires (pct &lt;= 20)
+    ensures (result == price - (price * pct) / 100)
+{
+<mark>    return price;</mark>
+}</code></pre>
+              </div>
+              <div class="pane">
+                <span class="pill err">Verification failed</span>
+                <h3>Expected $80, got $100</h3>
+                <p>Z3 finds a price of 10,000 cents and a discount of 20%. Returning the full price violates the guarantee in <code>ensures</code> (<code>AX-PROOF-001</code>).</p>
+              </div>
+            </div>
+            <details class="lab-caption">
+              <summary>Compiler output (JSON excerpts)</summary>
+              <pre><code>axiomc check discount.ax --profile=verified-release --format=json
 
-        <div class="lab-grid">
-          <div class="pane">
-            <div class="pane-head">
-              <span id="demo-filename"></span>
-              <span class="pill err" id="code-pill"></span>
-            </div>
-            <pre><code id="demo-code"></code></pre>
+{
+  "status": "error",
+  "verification": {
+    "failed": 1,
+    "proved": 1,
+    "solver": "Z3 version 5.5.0 - 64 bit",
+    "unknown": 0
+  },
+  "diagnostics": [
+    {
+      "id": "AX-PROOF-001",
+      "solver_counterexample": {
+        "price": 10000,
+        "pct": 20
+      }
+    }
+  ]
+}</code></pre>
+            </details>
           </div>
-          <div class="pane">
-            <div class="pane-head">
-              <span id="demo-cmd"></span>
-              <span class="pill err" id="diag-pill"></span>
+          <div id="fixed" hidden>
+            <div class="lab-grid">
+              <div class="pane">
+                <div class="pane-head">fixed.ax</div>
+                <pre><code>fn discount(price: U64, pct: U64) -&gt; U64
+    requires (price &lt;= 10000)
+    requires (pct &lt;= 20)
+    ensures (result == price - (price * pct) / 100)
+{
+<mark>    let off: U64 = (price * pct) / 100;</mark>
+<mark>    return price - off;</mark>
+}</code></pre>
+              </div>
+              <div class="pane">
+                <span class="pill ok">Verification passed</span>
+                <h3>The customer pays $80</h3>
+                <p>Subtracting the discount satisfies the contract for every allowed input. All five proof obligations pass. A separate <code>axiomc diff</code> confirms both contract checks pass.</p>
+              </div>
             </div>
-            <pre><code id="demo-diag"></code></pre>
+            <details class="lab-caption">
+              <summary>Compiler output (JSON excerpts)</summary>
+              <pre><code>axiomc check fixed.ax --profile=verified-release --format=json
+
+{
+  "status": "ok",
+  "verification": {
+    "failed": 0,
+    "proved": 5,
+    "solver": "Z3 version 5.5.0 - 64 bit",
+    "unknown": 0
+  }
+}</code></pre><pre><code>axiomc diff discount.ax fixed.ax --format=json
+
+{
+  "comparison_complete": true,
+  "contracts_checked": 2,
+  "contracts_preserved": 2,
+  "spec_approval_required": false
+}</code></pre>
+            </details>
+          </div>
+          <div id="restricted" hidden>
+            <div class="lab-grid">
+              <div class="pane">
+                <div class="pane-head">restricted.ax</div>
+                <pre><code>fn discount(price: U64, pct: U64) -&gt; U64
+    requires (price &lt;= 10000)
+<mark>    requires (pct == 0)</mark>
+    ensures (result == price - (price * pct) / 100)
+{
+    return price;
+}</code></pre>
+              </div>
+              <div class="pane">
+                <span class="pill warn">Approval required</span>
+                <h3>The 20% discount disappears</h3>
+                <p>The agent changes <code>pct &lt;= 20</code> to <code>pct == 0</code>. Returning the full price now passes verification. But <code>axiomc diff</code> flags the stricter requirement because it excludes every positive discount (<code>AX-COMPAT-004</code>).</p>
+              </div>
+            </div>
+            <details class="lab-caption">
+              <summary>Compiler output (JSON excerpts)</summary>
+              <pre><code>axiomc check restricted.ax --profile=verified-release --format=json
+
+{
+  "status": "ok",
+  "verification": {
+    "failed": 0,
+    "proved": 2,
+    "solver": "Z3 version 5.5.0 - 64 bit",
+    "unknown": 0
+  }
+}</code></pre><pre><code>axiomc diff discount.ax restricted.ax --format=json
+
+{
+  "comparison_complete": true,
+  "contracts_checked": 2,
+  "contracts_preserved": 1,
+  "spec_approval_required": true,
+  "contracts_broken": [
+    {
+      "id": "AX-COMPAT-004",
+      "category": "precondition_tightened"
+    }
+  ]
+}</code></pre>
+            </details>
           </div>
         </div>
-        <div class="lab-caption" id="demo-caption"></div>
       </div>
+      <p><a href="guide.html#diagnostic-examples">Explore title validation, side effects and buffer bounds in the guide &rarr;</a></p>
     </section>
 
     <!-- COMPILER PIPELINE -->
@@ -247,212 +354,16 @@
       });
     });
 
-    const cases = {
-      antigaming: {
-        file: 'discount_v2.ax (vs discount_v1.ax)',
-        cmd: 'axiomc diff discount_v1.ax discount_v2.ax --format=json',
-        buggyCode: `// Agent tried to game the verifier by tightening pct <= 100
-// to pct == 0 so it could trivially return \`price\`!
-fn discount(price: U64, pct: U64) -> U64
-    requires (price <= 1000000000000)
-    requires (pct == 0)
-    ensures (result == price - (price * pct) / 100)
-    ensures (result <= price)
-{
-    return price;
-}`,
-        buggyDiag: `{
-  "functions_modified": ["discount"],
-  "contracts_checked": 3,
-  "contracts_preserved": 2,
-  "contracts_broken": [
-    {
-      "id": "AX-COMPAT-004",
-      "category": "precondition_tightened",
-      "message": "function \`discount\` tightened its preconditions; inputs accepted by the previous contract are now rejected",
-      "solver_counterexample": { "compat_p1_pct": 1, "compat_p0_price": 0 }
-    }
-  ],
-  "spec_approval_required": true
-}`,
-        buggyCaption: '<strong>Contract integrity + adequacy:</strong> With an exact postcondition, a no-op <code>return price</code> fails Z3 unless the agent narrows <code>pct</code> to <code>0</code> — and <code>axiomc diff</code> catches that tightening with <code>pct = 1</code> (<code>AX-COMPAT-004</code>).',
-        fixedCode: `// Transformative refactor: internal formula rewritten while
-// preserving 100% of v1's preconditions and exact postconditions.
-fn discount(price: U64, pct: U64) -> U64
-    requires (price <= 1000000000000)
-    requires (pct <= 100)
-    ensures (result == price - (price * pct) / 100)
-    ensures (result <= price)
-{
-    let off: U64 = (price * pct) / 100;
-    return price - off;
-}`,
-        fixedDiag: `{
-  "functions_modified": ["discount"],
-  "contracts_checked": 3,
-  "contracts_preserved": 3,
-  "contracts_broken": [],
-  "capability_changes": [],
-  "spec_approval_required": false
-}`,
-        fixedCaption: '<strong>Verified refactor:</strong> Z3 proved both preconditions and postconditions are preserved across the rewrite, with zero capability escalation and no human spec approval needed.'
-      },
-      refinement: {
-        file: 'article.ax',
-        cmd: 'axiomc check article.ax --format=json',
-        buggyCode: `type Title = Str where (utf8_len(self) >= 1 and utf8_len(self) <= 200);
-
-fn normalize_title(raw: Str) -> Title {
-    // Bug: agent forgot raw could be empty or > 200 UTF-8 bytes
-    return raw;
-}`,
-        buggyDiag: `{
-  "status": "error",
-  "diagnostics": [
-    {
-      "id": "AX-PROOF-004",
-      "category": "refinement_violation",
-      "message": "Cannot prove refinement predicate \`utf8_len(self) >= 1 and utf8_len(self) <= 200\`.",
-      "solver_counterexample": { "raw": "Str!val!0", "utf8_len": 0 },
-      "suggested_fix_kind": "add_guard_or_narrow_input_type"
-    }
-  ]
-}`,
-        buggyCaption: '<strong>Symbolic SMT counterexample:</strong> Z3 found a model with <code>utf8_len == 0</code> violating <code>Title</code>.',
-        fixedCode: `type Title = Str where (utf8_len(self) >= 1 and utf8_len(self) <= 200);
-
-fn normalize_title(raw: Str) -> Result[Title, Str] {
-    let n: U64 = utf8_len(raw);
-    if (n >= 1 and n <= 200) {
-        return Ok(raw);
-    } else {
-        return Err("title must be 1..=200 UTF-8 bytes");
-    }
-}`,
-        fixedDiag: `{
-  "status": "ok",
-  "diagnostics": [],
-  "verification": { "proved": 1, "failed": 0, "unknown": 0 }
-}`,
-        fixedCaption: '<strong>Repaired in 1 turn:</strong> With the explicit bounds guard, Z3 proves <code>Ok(raw)</code> always satisfies <code>Title</code>.'
-      },
-      capability: {
-        file: 'pricing.ax',
-        cmd: 'axiomc check pricing.ax --format=json',
-        buggyCode: `fn discount_price(price: U64, pct: U64) -> U64
-    requires (price <= 1000000000000)
-    requires (pct <= 100)
-{
-    // Bug: agent slipped a debug log into a pure function
-    log("computing discount");
-    return (price * (100 - pct)) / 100;
-}`,
-        buggyDiag: `{
-  "status": "error",
-  "diagnostics": [
-    {
-      "id": "AX-CAP-002",
-      "category": "effect_error",
-      "message": "builtin \`log\` requires capability \`Logger\`, but \`discount_price\` does not hold it"
-    }
-  ]
-}`,
-        buggyCaption: '<strong>Purity enforced:</strong> Functions without <code>cap</code> parameters cannot log, read files, read the clock, or call impure helpers.',
-        fixedCode: `fn discount_price(price: U64, pct: U64) -> U64
-    requires (price <= 1000000000000)
-    requires (pct <= 100)
-    ensures (result <= price)
-{
-    return (price * (100 - pct)) / 100;
-}`,
-        fixedDiag: `{
-  "status": "ok",
-  "diagnostics": [],
-  "verification": { "proved": 2, "failed": 0, "unknown": 0 }
-}`,
-        fixedCaption: '<strong>Verified pure:</strong> Hidden side effect removed; division by non-zero and <code>result &lt;= price</code> are both proved.'
-      },
-      bounds: {
-        file: 'parser.ax',
-        cmd: 'axiomc check parser.ax --format=json',
-        buggyCode: `fn first_byte(buf: Bytes) -> U8 {
-    // Bug: indexing buf[0] without proving buf is non-empty
-    return buf[0];
-}`,
-        buggyDiag: `{
-  "status": "error",
-  "diagnostics": [
-    {
-      "id": "AX-PROOF-005",
-      "category": "index_out_of_bounds",
-      "message": "Cannot prove index is in bounds: \`0 < len(buf)\`.",
-      "solver_counterexample": { "buf": "Bytes!val!0", "bytes_len": 0 },
-      "suggested_fix_kind": "add_bounds_guard"
-    }
-  ]
-}`,
-        buggyCaption: '<strong>Panic prevented statically:</strong> Z3 catches the out-of-bounds index with <code>bytes_len == 0</code> before codegen.',
-        fixedCode: `fn first_byte(buf: Bytes) -> Option[U8] {
-    if (bytes_len(buf) > 0) {
-        return Some(buf[0]);
-    } else {
-        return None;
-    }
-}`,
-        fixedDiag: `{
-  "status": "ok",
-  "diagnostics": [],
-  "verification": { "proved": 1, "failed": 0, "unknown": 0 }
-}`,
-        fixedCaption: '<strong>Verified in-bounds:</strong> Under <code>bytes_len(buf) &gt; 0</code>, Z3 proves <code>buf[0]</code> can never panic.'
-      }
-    };
-
-    let currentCase = 'antigaming';
-    let repaired = false;
-
-    function renderDemo() {
-      const c = cases[currentCase];
-      document.getElementById('demo-filename').textContent = c.file;
-      document.getElementById('demo-cmd').textContent = c.cmd;
-      document.getElementById('demo-code').textContent = repaired ? c.fixedCode : c.buggyCode;
-      document.getElementById('demo-diag').textContent = repaired ? c.fixedDiag : c.buggyDiag;
-      document.getElementById('demo-caption').innerHTML = repaired ? c.fixedCaption : c.buggyCaption;
-
-      const codePill = document.getElementById('code-pill');
-      const diagPill = document.getElementById('diag-pill');
-      const toggleBtn = document.getElementById('repair-toggle');
-      if (repaired) {
-        codePill.textContent = 'Turn 2: Verified Fix';
-        codePill.className = 'pill ok';
-        diagPill.textContent = 'PROVED';
-        diagPill.className = 'pill ok';
-        toggleBtn.textContent = '↩ Show Failing Turn 1';
-        toggleBtn.classList.add('repaired');
-      } else {
-        codePill.textContent = 'Turn 1: Failing Draft';
-        codePill.className = 'pill err';
-        diagPill.textContent = 'REJECTED';
-        diagPill.className = 'pill err';
-        toggleBtn.textContent = '⚡ Apply Agent Repair (Turn 2)';
-        toggleBtn.classList.remove('repaired');
-      }
-    }
-
-    document.querySelectorAll('#demo-tabs .tab-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('#demo-tabs .tab-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        currentCase = btn.dataset.case;
-        repaired = false;
-        renderDemo();
+    const choices = document.querySelectorAll('#demo button[aria-controls]');
+    choices.forEach(button => {
+      button.addEventListener('click', () => {
+        choices.forEach(choice => {
+          const selected = choice === button;
+          choice.setAttribute('aria-pressed', String(selected));
+          document.getElementById(choice.getAttribute('aria-controls')).hidden = !selected;
+        });
       });
     });
-    document.getElementById('repair-toggle').addEventListener('click', () => {
-      repaired = !repaired;
-      renderDemo();
-    });
-    renderDemo();
   </script>
 </body>
 </html>
