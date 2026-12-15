@@ -1768,4 +1768,14 @@ fn apply(x: U64) -> U64
         "unchanged spec helper must remain compatible: {:?}",
         ok_res.diagnostics
     );
+
+    // 5. Strengthening `ensures` with a brand-new helper not in baseline must remain compatible.
+    let add_post_old = "fn f(x: U64) -> U64 { return x; }";
+    let add_post_new = "fn id(x: U64) -> U64 { return x; }\nfn f(x: U64) -> U64 ensures (result == id(x)) { return x; }";
+    let add_post_res = check_compat_sources(add_post_old, add_post_new);
+    assert!(
+        !add_post_res.has_errors(),
+        "strengthening ensures with a new helper must be compatible: {:?}",
+        add_post_res.diagnostics
+    );
 }

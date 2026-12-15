@@ -157,14 +157,8 @@ pub fn check_compat(
             }
         }
 
-        // 2b. Check that functions transitively referenced by specifications did not change.
-        let mut spec_helpers = collect_spec_helper_deps(old_fn, old_sig, old_checked, old_program);
-        spec_helpers.extend(collect_spec_helper_deps(
-            new_fn,
-            new_sig,
-            new_checked,
-            new_program,
-        ));
+        // 2b. Check that functions transitively referenced by the baseline specification did not change.
+        let spec_helpers = collect_spec_helper_deps(old_fn, old_sig, old_checked, old_program);
         let mut spec_dep_changed = false;
         for helper in spec_helpers {
             let old_h = old_program.functions().find(|f| f.name == helper);
