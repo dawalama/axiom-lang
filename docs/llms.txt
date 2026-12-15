@@ -1,0 +1,117 @@
+# Axiom (v0.8) — Agent & LLM Language Reference
+# Canonical URL: https://dawalama.github.io/axiom-lang/llms.txt
+# Repository: https://github.com/dawalama/axiom-lang
+
+> Axiom is a statically verified programming language built for autonomous AI agents.
+> It compiles to `#![forbid(unsafe_code)]` Rust crates (`rust-lib`), WebAssembly + TypeScript
+> packages (`wasm-pkg`), or native binaries, backed by Z3 SMT verification.
+
+## 1. Strict Canonical Syntax Rules (Follow Exactly)
+
+1. Explicit types on every `let`: `let n: U64 = 0;` (no type inference on bindings).
+2. Explicit `return <expr>;` at the end of every function (use `return ();` for `Unit`).
+3. Parenthesize all conditions:
+   - `if (cond) { ... } else { ... }`
+   - `while (cond) invariant (inv) decreases (metric) { ... }`
+4. Forbidden constructs: no `null`, no ternary `?:`, no `++`/`--`, no variable shadowing,
+   no method calls (`x.len()` is invalid; use builtins like `utf8_len(s)`, `list_len(xs)`).
+5. Error propagation: use `?` for `Result[T, E]` and `Option[T]`.
+6. Exhaustive `match`: every `match` on `Option`, `Result`, `Bool`, or `enum` must cover all variants.
+   Trailing commas after block-bodied match arms are optional.
+7. Unary minus `-` is only valid on signed types (`I64`, `F64`); rejected on `U8`/`U32`/`U64`.
+8. `F64` is uninterpreted in SMT and forbidden inside `requires`/`ensures`/`invariant`/`where`.
+9. No recursive call graphs (`AX-PROOF-010`); use bounded `while` loops with `invariant` + `decreases`.
+
+## 2. Types, Refinements, Structs & Enums
+
+- Primitives: `U8`, `U32`, `U64`, `I64`, `F64`, `Bool`, `Str`, `Bytes`, `Unit`.
+- Collections: `List[T]`, `Map[K, V]`, `Option[T]` (`Some(v)`, `None`), `Result[T, E]` (`Ok(v)`, `Err(e)`).
+- Refinement types:
+  `type Percentage = U64 where (self <= 100);`
+  `type Title = Str where (utf8_len(self) >= 1 and utf8_len(self) <= 200);`
+- Structs with invariants & JSON boundary parsers:
+  ```axiom
+  @boundary(json)
+  struct Order {
+      unit_price: U64,
+      qty: U64,
+      invariant (qty >= 1 and unit_price <= 1000000000 and qty <= 10000)
+  }
+  // Exposes: Order_parse_json(raw: Bytes) -> Result[Order, Str]
+  ```
+- Enums:
+  ```axiom
+  enum State { Pending, Running, Done, Failed }
+  ```
+- Multi-file imports: `import "types.ax";`
+
+## 3. Contracts & Capabilities
+
+- Pure by default: a function with no `cap` parameter cannot perform I/O or call impure functions.
+- Declared capabilities:
+  - `cap log: Logger` -> `log(s)`, `log_warn(s)`
+  - `cap clock: Clock` -> `clock_now()`
+  - `cap fs_r: FsRead` -> `fs_read(path)`
+  - `cap fs_w: FsWrite` -> `fs_write(path, data)`
+  - `cap rng: Random` -> `random_u64()`
+- Function contracts:
+  ```axiom
+  fn withdraw(balance: U64, amount: U64) -> U64
+      requires (amount <= balance)
+      ensures (result == balance - amount)
+  {
+      return balance - amount;
+  }
+  ```
+- Result/Option helpers in specs: `is_ok(r)`, `is_err(r)`, `unwrap_ok(r)`, `is_some(o)`, `is_none(o)`, `unwrap_some(o)`.
+- Unit tests: `@test fn test_name() -> Unit { assert(expr); return (); }`
+
+## 4. Builtin Functions
+
+- Strings & Bytes: `utf8_len(s: Str) -> U64`, `str_eq(a: Str, b: Str) -> Bool`, `int_to_str(n: U64) -> Str`,
+  `bytes_len(b: Bytes) -> U64`, `bytes_get(b: Bytes, i: U64) -> U8`, `bytes_slice(b: Bytes, start: U64, end: U64) -> Bytes`,
+  `parse_u64_bytes(b: Bytes) -> Result[U64, Str]`.
+- Lists: `list_new() -> List[T]`, `list_push(xs: List[T], v: T) -> List[T]`,
+  `list_get(xs: List[T], i: U64) -> Option[T]`, `list_len(xs: List[T]) -> U64`.
+- Maps (SMT array theory): `map_new() -> Map[K, V]`, `map_insert(m: Map[K, V], k: K, v: V) -> Map[K, V]`,
+  `map_get(m: Map[K, V], k: K) -> Option[V]`, `map_contains(m: Map[K, V], k: K) -> Bool`,
+  `map_remove(m: Map[K, V], k: K) -> Map[K, V]`, `map_len(m: Map[K, V]) -> U64`.
+- Assertions: `assert(cond: Bool) -> Unit`.
+
+## 5. CLI Commands & Agent Workflow
+
+- Fast dev verification (JSON):
+  `axiomc check file.ax --format=json`
+- Strict release verification (overflow + termination + fail-closed Z3):
+  `axiomc check file.ax --profile=verified-release --format=json`
+- Build embeddable crate / Wasm+TS package (+ SHA-256 `axiom.manifest.json`):
+  `axiomc build file.ax --profile=verified-release --target=rust-lib --out-dir ./pkg`
+  `axiomc build file.ax --profile=verified-release --target=wasm-pkg --out-dir ./pkg`
+- Run `@test` functions:
+  `axiomc test file.ax --profile=verified-release`
+- Semantic PR diff (contract preservation + capability escalation + approval gate):
+  `axiomc diff base.ax head.ax --format=json`
+- Specification adequacy audit (parallel mutation testing + CI gate):
+  `axiomc audit --mutations file.ax --profile=verified-release --min-coverage=95 --fail-on-survivors --format=json`
+- Semantic queries & staleness-guarded AST patching:
+  `axiomc query summary file.ax`
+  `axiomc query contract file.ax fn_name`
+  `axiomc query callers file.ax fn_name`
+  `axiomc query capabilities file.ax`
+  `axiomc patch file.ax --node <id> --expr "<expr>" --expected-sha256 <sha256>`
+
+## 6. Key Diagnostic Codes
+
+- `AX-PARSE-001` / `AX-PARSE-002`: Syntax error / unsupported construct (e.g., `forall`).
+- `AX-TYPE-003` / `AX-TYPE-009` / `AX-TYPE-011` / `AX-TYPE-016`: Type mismatch, dropped non-Unit value, unary `-` on unsigned, out-of-range integer literal/pattern.
+- `AX-CAP-002` / `AX-REGION-002`: Missing capability / local region borrow escape.
+- `AX-PROOF-001`..`AX-PROOF-010`: Failed postcondition, precondition, division by zero, refinement, index bounds, arithmetic overflow, loop invariant, termination metric, struct invariant, recursive call graph.
+- `AX-SPEC-001` / `AX-SPEC-002` / `AX-SPEC-003`: Contradictory preconditions, trivial postcondition warning, contradictory/unsatisfiable postconditions.
+- `AX-COMPAT-004` / `AX-COMPAT-005` / `AX-COMPAT-006`: Precondition tightened, postcondition weakened/changed, capability escalated (`spec_approval_required: true`).
+- `AX-SMT-001`..`AX-SMT-004`: Missing Z3 (hard error in `verified-release`), solver timeout, solver unknown, `F64` used in specification.
+
+## 7. Governance Rule for Autonomous Agents
+
+Never tighten `requires(...)`, weaken `ensures(...)`, or add `cap` parameters to make a failing
+implementation pass verification. Fix the implementation or stop and request human spec approval
+whenever `axiomc diff` reports `spec_approval_required: true`.

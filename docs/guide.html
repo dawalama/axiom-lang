@@ -24,12 +24,23 @@
   </header>
 
   <main>
-    <section style="margin-top: 12px;">
-      <span class="eyebrow">Hands-On Playbook</span>
+    <section id="quickstart" style="margin-top: 12px;">
+      <span class="eyebrow">Hands-On Playbook &amp; Reference</span>
       <h1>How to Be Productive With Axiom</h1>
       <p class="lead">
-        Treat <strong>types, capabilities, and contracts as the protected specification</strong>, let an LLM agent iterate against <code>axiomc check --format=json</code> and <code>axiomc diff</code>, and ship verified artifacts with <code>--profile=verified-release</code>.
+        Treat <strong>types, capabilities, and contracts as the protected specification</strong>, give your coding agent <a href="llms.txt"><code>llms.txt</code></a>, let it iterate against <code>axiomc check --format=json</code> and <code>axiomc diff</code>, and ship verified artifacts with <code>--profile=verified-release</code>.
       </p>
+
+      <div class="toc-bar" aria-label="On this page">
+        <a href="#quickstart">Quickstart &amp; Prompt</a>
+        <a href="#governance">Spec Governance</a>
+        <a href="#mutation-audit">Mutation Auditing</a>
+        <a href="#ci-action">GitHub PR Action</a>
+        <a href="#embedding">Embedding &amp; Profiles</a>
+        <a href="#reference">Language &amp; Builtins</a>
+        <a href="#diagnostics">Diagnostics</a>
+        <a href="llms.txt">llms.txt &nearr;</a>
+      </div>
 
       <div class="two-col">
         <div>
@@ -114,7 +125,26 @@ cargo build -p axiom-cli
       </div>
     </section>
 
-    <section>
+    <section id="governance">
+      <span class="eyebrow">Protected Specifications &bull; Anti-Gaming</span>
+      <h2>Specification Governance: <code>diff</code>, <code>check-compat</code> &amp; <code>--compat-base</code></h2>
+      <p class="lead">
+        Agents are free to rewrite implementations, but cannot silently narrow preconditions, weaken postconditions, or escalate capabilities. Compare any edit against an approved baseline in CI:
+      </p>
+      <div class="copy-wrap">
+        <button class="copy-btn" data-copy="gov-code">Copy</button>
+        <pre><code id="gov-code"># 1. Semantic PR diff: reports modified functions, preserved/broken contracts, and capability diffs
+axiomc diff base.ax head.ax --format=json
+
+# 2. Standalone compatibility proof (non-zero exit if any contract or capability regresses)
+axiomc check-compat base.ax head.ax --format=json
+
+# 3. Enforce compatibility during a strict verified release build
+axiomc build head.ax --profile=verified-release --compat-base base.ax --target=rust-lib --out-dir ./pkg</code></pre>
+      </div>
+    </section>
+
+    <section id="mutation-audit">
       <span class="eyebrow">Specification Adequacy &bull; Built-In Mutation Auditing</span>
       <h2>Auditing Your Own Specs with <code>axiomc audit --mutations</code></h2>
       <p class="lead">
@@ -124,7 +154,9 @@ cargo build -p axiom-cli
       <div class="two-col">
         <div>
           <h3>Run on Your Own Project</h3>
-          <pre><code># Human-readable specification coverage report
+          <div class="copy-wrap">
+            <button class="copy-btn" data-copy="audit-code">Copy</button>
+            <pre><code id="audit-code"># Human-readable specification coverage report
 axiomc audit --mutations src/billing.ax
 
 # Machine-readable JSON + CI quality gate
@@ -133,6 +165,7 @@ axiomc audit --mutations src/billing.ax \
   --min-coverage=95 \
   --fail-on-survivors \
   --format=json</code></pre>
+          </div>
           <p style="color: var(--muted); font-size: 0.9rem; margin-top: 10px;">
             <strong>What gets mutated automatically:</strong> relational boundary operators (<code>&lt;</code> &harr; <code>&lt;=</code>, <code>&gt;</code> &harr; <code>&gt;=</code>, <code>==</code> &harr; <code>!=</code>), arithmetic operators (<code>+</code> &harr; <code>-</code>), boolean literals (<code>true</code> &harr; <code>false</code>), off-by-one literals (<code>1</code> &rarr; <code>2</code>), and <code>return Ok(...)</code> &rarr; <code>return Err("mutant")</code>.
           </p>
@@ -167,7 +200,34 @@ axiomc audit --mutations src/billing.ax \
       </div>
     </section>
 
-    <section>
+    <section id="ci-action">
+      <span class="eyebrow">GitHub Actions &bull; Automated PR Gate</span>
+      <h2>Verify Pull Requests Automatically</h2>
+      <p class="lead">
+        Drop the reusable composite action (<code>.github/actions/axiom-verify</code>) into any workflow to run <code>--profile=verified-release</code>, <code>axiomc diff</code> against the PR base branch, and optional <code>axiomc audit --mutations</code> gates on every pull request.
+      </p>
+      <div class="copy-wrap">
+        <button class="copy-btn" data-copy="action-code">Copy</button>
+        <pre><code id="action-code"># .github/workflows/axiom-pr.yml
+name: Axiom Verification Gate
+on: [pull_request]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dawalama/axiom-lang/.github/actions/axiom-verify@main
+        with:
+          files: "src/billing.ax src/policy.ax"
+          base-ref: ${{ github.base_ref }}
+          min-coverage: "90"
+          fail-on-spec-change: "true"</code></pre>
+      </div>
+    </section>
+
+    <section id="embedding">
       <span class="eyebrow">Host Integration</span>
       <h2>Embedding an Axiom Core Into Rust or Web Apps</h2>
       <p class="lead">
@@ -177,7 +237,9 @@ axiomc audit --mutations src/billing.ax \
       <div class="two-col">
         <div>
           <h3>Rust Host (Axum / Tauri / CLI)</h3>
-          <pre><code># 1. Build the verified Rust library crate
+          <div class="copy-wrap">
+            <button class="copy-btn" data-copy="embed-code">Copy</button>
+            <pre><code id="embed-code"># 1. Build the verified Rust library crate
 axiomc build ledger.ax --profile=verified-release \
   --target=rust-lib --out-dir ./crates/ledger_core
 
@@ -188,6 +250,7 @@ axiomc build ledger.ax --profile=verified-release \
 use ledger_core::{transfer_with_fee, TransferRequest_parse_json};
 let req = TransferRequest_parse_json(payload)?;
 let out = transfer_with_fee(bal, recv, req.amount, req.fee_bps);</code></pre>
+          </div>
         </div>
         <div>
           <h3>Verification Profiles Compared</h3>
@@ -211,6 +274,67 @@ let out = transfer_with_fee(bal, recv, req.amount, req.fee_bps);</code></pre>
             </table>
           </div>
         </div>
+      </div>
+    </section>
+
+    <section id="reference">
+      <span class="eyebrow">Quick Reference &bull; Also in llms.txt</span>
+      <h2>Language, Capabilities &amp; Builtins Reference</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Category</th>
+              <th>Supported Constructs &amp; Builtins</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Primitives &amp; Types</strong></td>
+              <td><code>U8</code>, <code>U32</code>, <code>U64</code>, <code>I64</code>, <code>F64</code> (uninterpreted in SMT), <code>Bool</code>, <code>Str</code>, <code>Bytes</code>, <code>Unit</code>, <code>Option[T]</code>, <code>Result[T, E]</code>, <code>List[T]</code>, <code>Map[K, V]</code>, <code>type Alias = Base where (pred);</code></td>
+            </tr>
+            <tr>
+              <td><strong>Strings &amp; Bytes</strong></td>
+              <td><code>utf8_len(s)</code>, <code>str_eq(a, b)</code>, <code>int_to_str(n)</code>, <code>bytes_len(b)</code>, <code>bytes_get(b, i)</code>, <code>bytes_slice(b, start, end)</code>, <code>parse_u64_bytes(b)</code></td>
+            </tr>
+            <tr>
+              <td><strong>Collections</strong></td>
+              <td><code>list_new()</code>, <code>list_push(xs, v)</code>, <code>list_get(xs, i)</code>, <code>list_len(xs)</code> &bull; <code>map_new()</code>, <code>map_insert(m, k, v)</code>, <code>map_get(m, k)</code>, <code>map_contains(m, k)</code>, <code>map_remove(m, k)</code>, <code>map_len(m)</code></td>
+            </tr>
+            <tr>
+              <td><strong>Spec Helpers</strong></td>
+              <td><code>is_ok(r)</code>, <code>is_err(r)</code>, <code>unwrap_ok(r)</code>, <code>is_some(o)</code>, <code>is_none(o)</code>, <code>unwrap_some(o)</code></td>
+            </tr>
+            <tr>
+              <td><strong>Capabilities</strong></td>
+              <td><code>Logger</code> (<code>log</code>, <code>log_warn</code>), <code>Clock</code> (<code>clock_now</code>), <code>FsRead</code> (<code>fs_read</code>), <code>FsWrite</code> (<code>fs_write</code>), <code>Random</code> (<code>random_u64</code>)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="diagnostics">
+      <span class="eyebrow">Machine-Readable Feedback</span>
+      <h2>Key Diagnostic Codes</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Code(s)</th>
+              <th>Meaning</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><code>AX-PARSE-001..002</code></td><td>Syntax error or unsupported construct (e.g., <code>forall</code>) with actionable fix guidance</td></tr>
+            <tr><td><code>AX-TYPE-003 / 009 / 011 / 016</code></td><td>Type mismatch, dropped non-<code>Unit</code> value, unary <code>-</code> on unsigned integer, out-of-range integer literal or match pattern</td></tr>
+            <tr><td><code>AX-CAP-002 / AX-REGION-002</code></td><td>Missing declared capability in function signature / local <code>borrow[r]</code> escape</td></tr>
+            <tr><td><code>AX-PROOF-001..010</code></td><td>Unproved postcondition, precondition, div-by-zero, refinement, index bounds, arithmetic overflow, loop invariant, termination metric, struct invariant, or recursive call graph</td></tr>
+            <tr><td><code>AX-SPEC-001 / 002 / 003</code></td><td>Contradictory/vacuous preconditions (error), trivial/tautological postcondition (warning), contradictory/unsatisfiable postconditions (error)</td></tr>
+            <tr><td><code>AX-COMPAT-004 / 005 / 006</code></td><td>Precondition tightened, postcondition weakened/changed, or capability escalated (<code>spec_approval_required: true</code>)</td></tr>
+            <tr><td><code>AX-SMT-001..004</code></td><td>Missing Z3 binary (hard error in <code>verified-release</code>), solver timeout, solver unknown, <code>F64</code> used inside a specification</td></tr>
+          </tbody>
+        </table>
       </div>
     </section>
 

@@ -26,65 +26,48 @@
   <main>
     <!-- HERO -->
     <div class="hero">
-      <span class="eyebrow">AI-Native Verified Programming Language</span>
-      <h1>Built to minimize the cost of <span class="gradient-text">generating, verifying, repairing, and maintaining</span> correct software by autonomous agents.</h1>
-      <p class="lead">
-        When AI agents generate code at scale, <strong>correctness debt</strong> — the growing set of assumptions and behaviors nobody has formally established — becomes the bottleneck.
-        <strong>Axiom</strong> pairs a <strong>probabilistic generator (an LLM)</strong> with an <strong>unforgiving deterministic verifier (compiler + Z3 SMT)</strong>, enforceable release profiles, semantic PR diffs, and protected specifications.
-      </p>
-
-      <div class="equation">
-        <div class="eq-box llm">
-          <span class="eq-tag">Probabilistic Generator</span>
-          <strong>LLM Agent</strong>
-          <div style="color: var(--muted); font-size: 0.87rem; margin-top: 4px;">
-            Queries the program graph, proposes implementations, and repairs from structured Z3 feedback.
+      <div class="hero-split">
+        <div>
+          <span class="eyebrow">Open-Source &bull; Rust &amp; WebAssembly &bull; Z3 SMT</span>
+          <h1>A programming language <span class="gradient-text">built for AI agents.</span></h1>
+          <p class="lead">
+            Generate, verify, and evolve business-critical software with machine-checkable contracts, explicit capabilities, and deterministic compiler feedback &mdash; compiling to <code>#![forbid(unsafe_code)]</code> Rust crates and TypeScript-typed WebAssembly.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="guide.html#quickstart">Get Started &rarr;</a>
+            <a class="btn btn-ghost" href="llms.txt">Give to Your Agent (<code>llms.txt</code>)</a>
+            <a class="btn btn-ghost" href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener">GitHub &nearr;</a>
           </div>
         </div>
-        <div class="eq-op">+</div>
-        <div class="eq-box verifier">
-          <span class="eq-tag">Deterministic Verifier</span>
-          <strong>axiomc + Z3 SMT</strong>
-          <div style="color: var(--muted); font-size: 0.87rem; margin-top: 4px;">
-            Enforces types, capabilities, contracts, loop invariants, overflow proofs, and spec compatibility.
+        <div class="pane">
+          <div class="pane-head">
+            <span>balance.ax</span>
+            <span class="pill ok">verified-release &bull; 3 proved</span>
           </div>
-        </div>
-        <div class="eq-op">=</div>
-        <div class="eq-box result">
-          <span class="eq-tag">Embeddable Artifact</span>
-          <strong>Safe Rust / Wasm + Manifest</strong>
-          <div style="color: var(--muted); font-size: 0.87rem; margin-top: 4px;">
-            <code>#![forbid(unsafe_code)]</code> native binaries, Rust crates, or Wasm+TS packages with SHA-256 <code>axiom.manifest.json</code>.
-          </div>
+          <pre><code>fn withdraw(balance: U64, amount: U64) -&gt; U64
+    requires (amount &lt;= balance)
+    ensures (result == balance - amount)
+    ensures (result &lt;= balance)
+{
+    return balance - amount;
+}</code></pre>
         </div>
       </div>
 
-      <h3 style="margin-top: 24px; color: var(--muted); font-size: 0.84rem; font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.06em;">
-        Click a compiler stage to inspect the pipeline:
-      </h3>
-      <div class="pipeline" id="pipeline">
-        <div class="stage active" data-stage="0">
-          <div class="stage-num">01 / PARSE</div>
-          <div class="stage-title">Strict Canonical AST</div>
+      <div class="hero-stats">
+        <div class="stat-box">
+          <div class="stat-val">883</div>
+          <div class="stat-label">Z3 proof obligations across 3 real-world library audits</div>
         </div>
-        <div class="stage" data-stage="1">
-          <div class="stage-num">02 / TYPES</div>
-          <div class="stage-title">Types &amp; Exhaustiveness</div>
+        <div class="stat-box">
+          <div class="stat-val">1,677 / 1,677</div>
+          <div class="stat-label">Differential assertions matched (<code>day.js</code>, <code>node-semver</code>, <code>governor</code>)</div>
         </div>
-        <div class="stage" data-stage="2">
-          <div class="stage-num">03 / EFFECTS</div>
-          <div class="stage-title">Capabilities &amp; Regions</div>
-        </div>
-        <div class="stage" data-stage="3">
-          <div class="stage-num">04 / PROOFS</div>
-          <div class="stage-title">Z3 SMT &amp; Spec Governance</div>
-        </div>
-        <div class="stage" data-stage="4">
-          <div class="stage-num">05 / CODEGEN</div>
-          <div class="stage-title">Rust / Wasm + Manifest</div>
+        <div class="stat-box">
+          <div class="stat-val">8 Findings</div>
+          <div class="stat-label">Locally reproduced upstream edge-case findings filed publicly</div>
         </div>
       </div>
-      <div class="stage-detail" id="stage-detail"></div>
     </div>
 
     <!-- INTERACTIVE LAB -->
@@ -126,6 +109,65 @@
       </div>
     </section>
 
+    <!-- COMPILER PIPELINE -->
+    <section id="pipeline-section">
+      <span class="eyebrow">How It Works</span>
+      <h2>Probabilistic Generation + Deterministic Verification</h2>
+      <p class="lead">
+        Axiom pairs an LLM generator with an unforgiving compiler and Z3 SMT solver, emitting safe Rust or WebAssembly backed by a SHA-256 verification manifest. Click any stage to inspect it:
+      </p>
+
+      <div class="equation">
+        <div class="eq-box llm">
+          <span class="eq-tag">Probabilistic Generator</span>
+          <strong>LLM Agent</strong>
+          <div style="color: var(--muted); font-size: 0.87rem; margin-top: 4px;">
+            Queries the program graph, proposes implementations, and repairs from structured Z3 feedback.
+          </div>
+        </div>
+        <div class="eq-op">+</div>
+        <div class="eq-box verifier">
+          <span class="eq-tag">Deterministic Verifier</span>
+          <strong>axiomc + Z3 SMT</strong>
+          <div style="color: var(--muted); font-size: 0.87rem; margin-top: 4px;">
+            Enforces types, capabilities, contracts, loop invariants, overflow proofs, and spec compatibility.
+          </div>
+        </div>
+        <div class="eq-op">=</div>
+        <div class="eq-box result">
+          <span class="eq-tag">Embeddable Artifact</span>
+          <strong>Safe Rust / Wasm + Manifest</strong>
+          <div style="color: var(--muted); font-size: 0.87rem; margin-top: 4px;">
+            <code>#![forbid(unsafe_code)]</code> native binaries, Rust crates, or Wasm+TS packages with SHA-256 <code>axiom.manifest.json</code>.
+          </div>
+        </div>
+      </div>
+
+      <div class="pipeline" id="pipeline" style="margin-top: 20px;">
+        <div class="stage active" data-stage="0">
+          <div class="stage-num">01 / PARSE</div>
+          <div class="stage-title">Strict Canonical AST</div>
+        </div>
+        <div class="stage" data-stage="1">
+          <div class="stage-num">02 / TYPES</div>
+          <div class="stage-title">Types &amp; Exhaustiveness</div>
+        </div>
+        <div class="stage" data-stage="2">
+          <div class="stage-num">03 / EFFECTS</div>
+          <div class="stage-title">Capabilities &amp; Regions</div>
+        </div>
+        <div class="stage" data-stage="3">
+          <div class="stage-num">04 / PROOFS</div>
+          <div class="stage-title">Z3 SMT &amp; Spec Governance</div>
+        </div>
+        <div class="stage" data-stage="4">
+          <div class="stage-num">05 / CODEGEN</div>
+          <div class="stage-title">Rust / Wasm + Manifest</div>
+        </div>
+      </div>
+      <div class="stage-detail" id="stage-detail"></div>
+    </section>
+
     <!-- CORE DIFFERENTIATORS -->
     <section id="pillars">
       <span class="eyebrow">Core Architecture</span>
@@ -138,7 +180,7 @@
         <div class="card">
           <span class="card-icon">PROTECTED SPECS &amp; RELEASES</span>
           <h3>Enforceable verification &amp; anti-gaming</h3>
-          <p><code>--profile=verified-release</code> forbids skipping proofs, enforces overflow &amp; termination checks, and emits SHA-256 <code>axiom.manifest.json</code>. <code>AX-SPEC-001/002</code> catch vacuous or trivial specs, and <code>axiomc diff</code> blocks silent contract regressions.</p>
+          <p><code>--profile=verified-release</code> forbids skipping proofs, enforces overflow &amp; termination checks, and emits SHA-256 <code>axiom.manifest.json</code>. <code>AX-SPEC-001/002/003</code> catch vacuous, trivial, or contradictory specs, and <code>axiomc diff</code> blocks silent contract regressions.</p>
         </div>
         <div class="card">
           <span class="card-icon">SEMANTIC AGENT API</span>
@@ -169,7 +211,7 @@
         </a>
         <a class="cta-card" href="benchmarks.html">
           <strong>Benchmarks &amp; 24-Ticket Checkout Study &rarr;</strong>
-          <span>24-ticket checkout study (72 hidden tests, 18 mutants), 0-retry <code>flash</code> workflow study, 3 pinned open-source audits (<code>day.js</code>, <code>node-semver</code>, <code>governor</code>), <code>axiomc audit --mutations</code>, and 108-test CI suite.</span>
+          <span>24-ticket checkout study (72 hidden tests, 18 mutants), 0-retry <code>flash</code> workflow study, 3 pinned open-source audits (<code>day.js</code>, <code>node-semver</code>, <code>governor</code>), <code>axiomc audit --mutations</code>, and 109-test CI suite.</span>
         </a>
         <a class="cta-card" href="roadmap.html">
           <strong>Readiness Matrix &amp; Roadmap &rarr;</strong>

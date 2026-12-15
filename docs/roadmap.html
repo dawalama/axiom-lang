@@ -71,6 +71,33 @@
       </div>
     </section>
 
+    <section id="guarantees">
+      <span class="eyebrow">Trust Boundaries &amp; Scope</span>
+      <h2>What Axiom Guarantees</h2>
+      <p class="lead">
+        Formal verification is only as useful as its boundaries are explicit. Here is what <code>--profile=verified-release</code> proves today, and where each guarantee stops:
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Guarantee</th>
+              <th>Qualification &amp; Boundary</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Function contracts</strong></td><td>Proved by Z3 relative to the declared <code>requires</code>/<code>ensures</code> specification; use <code>axiomc audit --mutations</code> to test spec adequacy.</td></tr>
+            <tr><td><strong>Arithmetic safety</strong></td><td>Static overflow, underflow, division-by-zero, and <code>I64::MIN</code> edge-case proofs enforced in <code>verified-release</code>; checked at runtime in <code>dev</code>.</td></tr>
+            <tr><td><strong>Termination</strong></td><td>Proved for bounded <code>while</code> loops via <code>decreases(...)</code> metrics; recursive call graphs are rejected (<code>AX-PROOF-010</code>).</td></tr>
+            <tr><td><strong>Capability purity</strong></td><td>Enforced across Axiom's modeled capabilities (<code>Logger</code>, <code>Clock</code>, <code>FsRead</code>, <code>FsWrite</code>, <code>Random</code>); coarse-grained (no path/domain scoping yet).</td></tr>
+            <tr><td><strong>Contract compatibility</strong></td><td>Proved relative to the baseline passed to <code>axiomc diff</code> / <code>check-compat</code> / <code>--compat-base</code>.</td></tr>
+            <tr><td><strong>Artifact integrity</strong></td><td>Emitted <code>#![forbid(unsafe_code)]</code> Rust/Wasm + SHA-256 <code>axiom.manifest.json</code>; subject to trust in the compiler, Z3 solver, Rust toolchain, and host boundary wrappers.</td></tr>
+            <tr><td><strong>Business intent</strong></td><td>Not guaranteed beyond formalized contracts; human review remains required whenever <code>spec_approval_required: true</code>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <section>
       <span class="eyebrow">Milestones</span>
       <h2>Roadmap</h2>

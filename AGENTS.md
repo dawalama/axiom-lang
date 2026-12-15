@@ -1,0 +1,40 @@
+# AGENTS.md — Working with Axiom
+
+This repository contains the **Axiom** compiler (`axiomc`), Z3 SMT verifier, Rust/Wasm code generator, and verification benchmarks.
+
+For the full plain-text language reference (syntax, builtins, capabilities, diagnostics), read [`docs/llms.txt`](docs/llms.txt).
+
+## Canonical Verification Loop
+
+Whenever you write or modify `.ax` files:
+
+1. **Check & prove** under the strict release profile:
+   ```bash
+   axiomc check <file.ax> --profile=verified-release --format=json
+   ```
+2. **Check specification compatibility** against the baseline:
+   ```bash
+   axiomc diff <base.ax> <file.ax> --format=json
+   ```
+   - Never tighten `requires(...)`, weaken `ensures(...)`, or add `cap` parameters just to make a proof pass.
+   - If `spec_approval_required: true` is intentional (a product/policy change), explicitly surface the `axiomc diff` JSON in your PR/response for human approval.
+3. **Audit specification adequacy** with parallel mutation testing:
+   ```bash
+   axiomc audit --mutations <file.ax> --profile=verified-release --format=json
+   ```
+   - Inspect any surviving mutants. Ignore mathematically equivalent boundary mutants; tighten `ensures(...)` for real behavioral gaps.
+4. **Run tests** (if `@test` functions are present):
+   ```bash
+   axiomc test <file.ax> --profile=verified-release
+   ```
+
+## Compiler Development Commands
+
+```bash
+cargo fmt --all
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+- All crates target MSRV **Rust 1.85** (`rust-version = "1.85"` in workspace `Cargo.toml`).
+- Keep `README.md` and `docs/` in present tense (state where Axiom is today, not changelog prose).

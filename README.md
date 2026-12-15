@@ -4,7 +4,7 @@
 
 When AI agents generate code at scale, **correctness debt** — the growing set of assumptions and behaviors nobody has formally established — becomes the bottleneck. Axiom pairs a **probabilistic generator (an LLM agent)** with an **unforgiving deterministic verifier (compiler + Z3 SMT solver)**, enforceable release profiles, semantic diffs, and protected specifications. Programs compile to `#![forbid(unsafe_code)]` native binaries, Rust library crates, or WebAssembly + TypeScript packages.
 
-> **Interactive Visual Explainer:** View the live site at **[dawalama.github.io/axiom-lang](https://dawalama.github.io/axiom-lang/)** (source: [`docs/index.html`](docs/index.html)) for an interactive walkthrough of the compiler pipeline, an AI self-healing loop simulator, benchmark results, and the software readiness roadmap.
+> **Docs, Agent Reference & CI Action:** Live site at **[dawalama.github.io/axiom-lang](https://dawalama.github.io/axiom-lang/)** &bull; plain-text agent reference at **[`docs/llms.txt`](docs/llms.txt)** ([live](https://dawalama.github.io/axiom-lang/llms.txt)) &amp; **[`AGENTS.md`](AGENTS.md)** &bull; reusable GitHub PR gate at **[`.github/actions/axiom-verify`](.github/actions/axiom-verify/action.yml)**.
 
 ---
 

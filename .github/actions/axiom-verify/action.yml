@@ -1,0 +1,70 @@
+name: "Axiom Verification Gate"
+description: "Verify Axiom (.ax) files with Z3 SMT proofs, semantic PR contract diffs, and mutation-based specification coverage."
+inputs:
+  files:
+    description: "Space-separated list of .ax files to verify"
+    required: true
+  profile:
+    description: "Verification profile (verified-release or dev)"
+    required: false
+    default: "verified-release"
+  base-ref:
+    description: "Optional git ref (e.g., origin/main) to run `axiomc diff` against"
+    required: false
+    default: ""
+  fail-on-spec-change:
+    description: "Fail the check if `axiomc diff` reports `spec_approval_required: true`"
+    required: false
+    default: "true"
+  min-coverage:
+    description: "Optional minimum mutation spec coverage percentage (e.g., 90)"
+    required: false
+    default: ""
+  fail-on-survivors:
+    description: "Fail if any mutation survives `axiomc audit --mutations`"
+    required: false
+    default: "false"
+  axiomc-bin:
+    description: "Optional path to a prebuilt axiomc binary"
+    required: false
+    default: ""
+
+runs:
+  using: "composite"
+  steps:
+    - name: Ensure Z3 is installed
+      shell: bash
+      run: |
+        if ! command -v z3 >/dev/null 2>&1; then
+          if command -v apt-get >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq z3
+          elif command -v brew >/dev/null 2>&1; then
+            brew install z3
+          else
+            echo "::error::z3 not found and no supported package manager available"
+            exit 1
+          fi
+        fi
+
+    - name: Resolve or build axiomc
+      id: build
+      shell: bash
+      run: |
+        if [ -n "${{ inputs.axiomc-bin }}" ]; then
+          echo "bin=${{ inputs.axiomc-bin }}" >> "$GITHUB_OUTPUT"
+        else
+          cargo build --release --manifest-path "${{ github.action_path }}/../../../Cargo.toml" -p axiom-cli
+          echo "bin=${{ github.action_path }}/../../../target/release/axiomc" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Run Axiom verification, diff, and mutation audit
+      shell: bash
+      env:
+        AXIOMC_BIN: ${{ steps.build.outputs.bin }}
+        AXIOM_FILES: ${{ inputs.files }}
+        AXIOM_PROFILE: ${{ inputs.profile }}
+        AXIOM_BASE_REF: ${{ inputs.base-ref }}
+        AXIOM_FAIL_ON_SPEC_CHANGE: ${{ inputs.fail-on-spec-change }}
+        AXIOM_MIN_COVERAGE: ${{ inputs.min-coverage }}
+        AXIOM_FAIL_ON_SURVIVORS: ${{ inputs.fail-on-survivors }}
+      run: bash "${{ github.action_path }}/verify.sh"
