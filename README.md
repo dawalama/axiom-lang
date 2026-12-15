@@ -26,15 +26,14 @@ When AI agents generate code at scale, **correctness debt** — the growing set 
 
 ## Benchmarks
 
-Axiom v0.9.0 compiles the [checkout](benchmarks/checkout-evolution/axiom/checkout_v24.ax) and [workflow](benchmarks/workflow-eval/axiom/workflow_v8.ax) programs to Rust libraries. The runtime cases check the generated code. The regression tests change one behavior at a time and check whether the compiler rejects the change.
+All three implementations pass 72 checkout cases and 30 workflow cases. We then introduce one regression at a time. The table shows where each implementation catches the changes.
 
-| Program | Profile | Runtime cases passed | Curated regressions caught |
-| --- | --- | ---: | ---: |
-| Checkout | `verified-release` | 72/72 | 18/18 |
-| Workflow | `verified-release` | 30/30 | 6/6 |
-| Checkout control | `--no-proofs` | 72/72 | 0/6 |
+| Axiom v0.9.0 benchmark | Axiom verification | Rust unit tests | TypeScript unit tests |
+| --- | ---: | ---: | ---: |
+| [Checkout](benchmarks/checkout-evolution/axiom/checkout_v24.ax) | 18/18 | 18/18 | 17/18 |
+| [Workflow](benchmarks/workflow-eval/axiom/workflow_v8.ax) | 6/6 | 6/6 | 6/6 |
 
-The control uses a subset of six checkout regressions. The [ledger suite](benchmarks/evolution-eval) checks contract compatibility across a refactor. The [library audits](benchmarks/README.md#upstream-behavior) compare generated Rust with pinned versions of Day.js, node-semver and Governor on 1,677 ordinary inputs and check known edge cases separately.
+With proofs disabled, the checkout control passes the same 72 cases and misses all six regressions in its subset. The [sample ledger](benchmarks/README.md#contract-compatibility) shows how to check transfer and fee contracts. The [library audits](benchmarks/README.md#upstream-behavior) compare generated Rust with pinned versions of Day.js, node-semver and Governor on 1,677 ordinary inputs and check edge cases separately.
 
 [Run the benchmarks](benchmarks/README.md) or [try the Rust checkout app](examples/checkout-app/README.md).
 
@@ -42,24 +41,23 @@ The control uses a subset of six checkout regressions. The [ledger suite](benchm
 
 ## Quickstart
 
+Install Git and [Rust 1.85 or later with Cargo](https://rustup.rs/). Install Z3 with `brew install z3` on macOS or `sudo apt update && sudo apt install z3` on Debian or Ubuntu.
+
 ```bash
-# Z3 is required for SMT proofs (type/effect checks still run without it).
-brew install z3            # macOS
-# sudo apt-get install z3  # Debian/Ubuntu
-
-# Run the full test suite
-cargo test --workspace
-
-# Build the compiler
+git clone https://github.com/dawalama/axiom-lang.git
+cd axiom-lang
 cargo build -p axiom-cli
-
-# Verify with machine-readable JSON diagnostics
-./target/debug/axiomc check examples/01_safe_math.ax --format=json
-
-# Compile to safe Rust (offline-capable) and execute natively
-./target/debug/axiomc run examples/02_realworld_articles.ax
-./target/debug/axiomc run examples/03_resp_parser.ax
+./target/debug/axiomc check examples/01_safe_math.ax --profile=verified-release
 ```
+
+Expected output for the safe math example
+
+```text
+verification: 13 proved, 0 failed, 0 unknown
+examples/01_safe_math.ax: ok
+```
+
+[Copy a starter prompt](https://dawalama.github.io/axiom-lang/guide.html#agent-prompt) or [browse the examples](https://dawalama.github.io/axiom-lang/guide.html#examples).
 
 ---
 

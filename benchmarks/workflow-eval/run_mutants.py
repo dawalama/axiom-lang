@@ -7,18 +7,14 @@ Stateful Workflow Orchestration benchmark (Axiom, Rust+serde, TypeScript).
 import argparse
 import json
 import sys
-import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "benchmarks"))
+from baseline_mutants import run_baselines
 from axiom_mutants import check_mutant, require_clean
 
 AXIOM_FILE = ROOT / "benchmarks/workflow-eval/axiom/workflow_v8.ax"
-RUST_DIR = ROOT / "benchmarks/workflow-eval/rust"
-RUST_FILE = RUST_DIR / "src/lib.rs"
-TS_DIR = ROOT / "benchmarks/workflow-eval/ts"
-TS_FILE = TS_DIR / "workflow.ts"
 AXIOMC = ROOT / "target/debug/axiomc"
 
 MUTANTS = [
@@ -135,77 +131,6 @@ MUTANTS = [
 ]
 
 
-def run(cmd, cwd=ROOT):
-    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
-
-
-def test_rust(orig_text, old, new):
-    assert old in orig_text, f"Rust target not found: {old!r}"
-    mutated = orig_text.replace(old, new, 1)
-    try:
-        RUST_FILE.write_text(mutated)
-        chk = run(["cargo", "check", "--offline"], cwd=RUST_DIR)
-        static_caught = chk.returncode != 0
-        unit_caught = False
-        if not static_caught:
-            tst = run(["cargo", "test", "--offline"], cwd=RUST_DIR)
-            unit_caught = tst.returncode != 0
-        return {
-            "static": static_caught,
-            "unit": unit_caught,
-            "escaped": not (static_caught or unit_caught),
-        }
-    finally:
-        RUST_FILE.write_text(orig_text)
-
-
-def test_ts(orig_text, old, new):
-    assert old in orig_text, f"TS target not found: {old!r}"
-    mutated = orig_text.replace(old, new, 1)
-    try:
-        TS_FILE.write_text(mutated)
-        chk = run(
-            [
-                "tsc",
-                "--strict",
-                "--module",
-                "commonjs",
-                "--target",
-                "es2020",
-                "--esModuleInterop",
-                "--outDir",
-                str(TS_DIR / "dist"),
-                str(TS_FILE),
-            ]
-        )
-        static_caught = chk.returncode != 0
-        unit_caught = False
-        if not static_caught:
-            tst = run(["node", str(TS_DIR / "unit_tests.js")])
-            unit_caught = tst.returncode != 0
-        return {
-            "static": static_caught,
-            "unit": unit_caught,
-            "escaped": not (static_caught or unit_caught),
-        }
-    finally:
-        TS_FILE.write_text(orig_text)
-        run(
-            [
-                "tsc",
-                "--strict",
-                "--module",
-                "commonjs",
-                "--target",
-                "es2020",
-                "--esModuleInterop",
-                "--outDir",
-                str(TS_DIR / "dist"),
-                str(TS_FILE),
-            ]
-        )
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--axiom-only", action="store_true")
@@ -215,26 +140,25 @@ def main():
         results = {m["id"]: check_mutant(AXIOMC, AXIOM_FILE, *m["axiom"]) for m in MUTANTS}
         print(json.dumps(results, indent=2))
         return
-    rs_orig = RUST_FILE.read_text()
-    ts_orig = TS_FILE.read_text()
-
+    results = run_baselines(AXIOM_FILE.parents[1], "workflow", MUTANTS)
     totals = {
         "axiom": {"static": 0, "unit": 0, "escaped": 0},
         "rust": {"static": 0, "unit": 0, "escaped": 0},
         "ts": {"static": 0, "unit": 0, "escaped": 0},
     }
-    rows = []
+
+    def baseline(unit):
+        return {"static": False, "unit": unit, "escaped": not unit}
 
     for m in MUTANTS:
         caught = check_mutant(AXIOMC, AXIOM_FILE, *m["axiom"])
         ax = {"static": caught, "unit": False, "escaped": not caught}
-        rs = test_rust(rs_orig, *m["rust"])
-        ts = test_ts(ts_orig, *m["ts"])
+        row = results[m["id"]]
+        rs, ts = baseline(row["rust"]), baseline(row["ts"])
         for lang, r in [("axiom", ax), ("rust", rs), ("ts", ts)]:
             totals[lang]["static"] += int(r["static"])
             totals[lang]["unit"] += int(r["unit"])
             totals[lang]["escaped"] += int(r["escaped"])
-        rows.append({"id": m["id"], "desc": m["desc"], "axiom": ax, "rust": rs, "ts": ts})
         print(
             f"{m['id']:35s} | "
             f"Axiom: {'STATIC' if ax['static'] else 'ESCAPED':7s} | "

@@ -2,37 +2,41 @@
 
 ## Run the verification benchmarks
 
-Build the compiler from the repository root with `cargo build -p axiom-cli`. The verification commands require Z3 on `PATH`.
+The comparison uses Axiom v0.9.0, Z3 5.5.0, Rust 1.94.1, TypeScript 5.9.3 and Node.js 22.20.0. Run these commands from the repository root with Z3, Node.js and `tsc` on `PATH`. The Rust runners use Cargo offline, so fetch the dependencies first.
+
+```bash
+cargo build -p axiom-cli
+target/debug/axiomc --version
+for project in checkout-evolution/rust checkout-evolution/hidden_tests/rust_harness workflow-eval/rust; do
+  cargo fetch --locked --manifest-path "benchmarks/$project/Cargo.toml"
+done
+./benchmarks/scripts/run_axiom_cases.sh
+python3 -B benchmarks/checkout-evolution/run_mutants.py --baselines
+python3 -B benchmarks/workflow-eval/run_mutants.py
+```
 
 ### Runtime cases
 
-```bash
-target/debug/axiomc --version
-./benchmarks/scripts/run_axiom_cases.sh
-```
-
-The runner builds fresh Rust libraries in a temporary directory. Both checkout variants pass the same 72 cases. Workflow passes 24 state and retry cases plus 6 JSON boundary cases. These results measure the checked-in programs with `axiomc 0.9.0`. The runner uses Cargo offline and requires cached dependencies.
+The shell script builds fresh Rust libraries from Axiom and runs the shared fixtures against those libraries and the handwritten Rust programs. The Python runners compile TypeScript and run the same fixtures in Node.js. All implementations pass 72 checkout cases and 30 workflow cases, including six workflow JSON boundary cases.
 
 ### Regression detection
 
-The runners check the unmodified program first, then introduce each change in isolation. A mutation counts as detected when verification reports a failed postcondition or refinement. Solver failures and unexpected diagnostics stop the run.
+The runners check each unmodified implementation first, then introduce one change at a time in temporary copies. Axiom uses `verified-release`. A failed postcondition or refinement counts as a detection. The same behavioral changes compile under `cargo check` and `tsc --strict`, so the Rust and TypeScript columns count unit test assertions. Build errors, solver failures and unexpected diagnostics stop the comparison.
 
-| Suite | What changes | Detected |
-| --- | --- | ---: |
-| [Checkout](checkout-evolution/axiom/checkout_v24.ax) | Discount order, tax, refunds, store credit and coupon records | 18/18 |
-| [Workflow](workflow-eval/axiom/workflow_v8.ax) | State transitions, retries, authorization and unrelated map entries | 6/6 |
-| [Checkout control](checkout-evolution/axiom_ablation/checkout_v24.ax) | Six checkout changes with proofs disabled | 0/6 |
+| Suite | Axiom verification | Rust unit tests | TypeScript unit tests |
+| --- | ---: | ---: | ---: |
+| [Checkout](checkout-evolution/run_mutants.py) | 18/18 | 18/18 | 17/18 |
+| [Workflow](workflow-eval/run_mutants.py) | 6/6 | 6/6 | 6/6 |
 
-```bash
-python3 -B benchmarks/checkout-evolution/run_mutants.py
-python3 -B benchmarks/workflow-eval/run_mutants.py --axiom-only
-```
+The TypeScript tests miss the change that taxes shipping. The [checkout control](checkout-evolution/axiom_ablation/checkout_v24.ax) uses `--no-proofs` for changes 13–18 and catches 0/6. To run just the Axiom checks, omit `--baselines` for checkout and pass `--axiom-only` for workflow.
+
+The [comparison tables](https://dawalama.github.io/axiom-lang/benchmarks.html) count physical lines, including comments, blank lines and contracts. Rust unit tests start at `#[cfg(test)]` in each `src/lib.rs`. The TypeScript projects use `unit_tests.js`. Shared fixtures and generated code are excluded.
 
 The curated edits above are separate from `axiomc audit --mutations`, which generates its own edits. A comparison changed from `>` to `>=` can survive when both branches return the same value at equality.
 
 ### Contract compatibility
 
-The ledger suite checks whether the refactored functions accept the same inputs and preserve the guarantees of the fee policy. A successful comparison reports `comparison_complete: true` and `spec_approval_required: false`.
+The sample ledger compares two implementations of transfers and fees. All 20 checks pass for input requirements and guarantees to callers. A successful comparison reports `comparison_complete: true` and `spec_approval_required: false`.
 
 ```bash
 target/debug/axiomc diff benchmarks/evolution-eval/step8_policy_change.ax \

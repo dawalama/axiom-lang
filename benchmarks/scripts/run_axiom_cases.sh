@@ -29,7 +29,13 @@ for variant in axiom axiom_ablation; do
 done
 
 "$compiler" build "$workflow/axiom/workflow_v8.ax" --profile=verified-release \
-  --target=rust-lib --out-dir "$work/workflow"
-mkdir "$work/workflow/examples"
-cp "$workflow/hidden_tests/"{run_axiom.rs,adversarial_workflow.json} "$work/workflow/examples/"
-cargo run --offline --manifest-path "$work/workflow/Cargo.toml" --example run_axiom
+  --target=rust-lib --out-dir "$work/workflow-axiom"
+mkdir "$work/workflow-rust"
+cp "$workflow/rust/"Cargo.{toml,lock} "$work/workflow-rust/"
+cp -R "$workflow/rust/src" "$work/workflow-rust/"
+for variant in rust axiom; do
+  project="$work/workflow-$variant"
+  mkdir "$project/examples"
+  cp "$workflow/hidden_tests/"{run_"$variant".rs,cases.rs,adversarial_workflow.json} "$project/examples/"
+  cargo run --offline --manifest-path "$project/Cargo.toml" --example "run_$variant"
+done

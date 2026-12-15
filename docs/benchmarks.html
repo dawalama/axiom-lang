@@ -25,118 +25,108 @@
 
   <main>
     <section style="margin-top: 12px;">
-      <span class="eyebrow">Axiom v0.9.0 &bull; Benchmarks &amp; tests</span>
-      <h1>Checkout and workflow benchmarks</h1>
-      <p class="lead">Axiom catches all 18 checkout regressions and all 6 workflow regressions under <code>verified-release</code>. With proofs disabled, the checkout control passes the same runtime cases but misses all six regressions tested in that build.</p>
+      <span class="eyebrow">Axiom v0.9.0 &bull; Benchmarks</span>
+      <h1>Axiom, Rust and TypeScript</h1>
+      <p class="lead">Across two programs, Axiom catches 24 of 24 deliberately introduced bugs during verification. Rust unit tests catch 24 and TypeScript unit tests catch 23.</p>
+      <p>We run the same cases on each implementation, then introduce one bug at a time. The tables separate compiler checks from unit tests. A dash means there are no separate unit tests.</p>
+      <div class="toc-bar" aria-label="On this page">
+        <a href="#checkout">Checkout</a>
+        <a href="#workflow">Workflow</a>
+        <a href="#audits">Library audits</a>
+        <a href="#ledger">Sample ledger</a>
+        <a href="#tests">Compiler tests</a>
+        <a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/README.md">Run the benchmarks &nearr;</a>
+      </div>
+    </section>
+
+    <section id="checkout">
+      <h2>Checkout and refunds</h2>
+      <p class="lead">All four implementations pass <strong>72/72 runtime cases</strong>. The 18 regressions change rules for discounts, taxes, refunds and payments. We also test six changes with proofs disabled.</p>
       <div class="table-wrap">
-        <table class="case-results">
+        <table class="case-results" aria-label="Checkout regressions caught">
           <thead>
-            <tr><th>Program</th><th>Cases passed</th><th>Regressions caught</th></tr>
+            <tr><th>Language</th><th>Code + tests (lines)</th><th>Compiler</th><th>Unit tests</th></tr>
           </thead>
           <tbody>
-            <tr>
-              <td><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/checkout-evolution/axiom/checkout_v24.ax">Checkout</a><br><code>verified-release</code></td>
-              <td>72 / 72</td>
-              <td><span class="pill ok">18 / 18</span></td>
-            </tr>
-            <tr>
-              <td><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/workflow-eval/axiom/workflow_v8.ax">Workflow</a><br><code>verified-release</code></td>
-              <td>30 / 30</td>
-              <td><span class="pill ok">6 / 6</span></td>
-            </tr>
-            <tr>
-              <td>Checkout control<br><code>--no-proofs</code></td>
-              <td>72 / 72</td>
-              <td>0 / 6</td>
-            </tr>
+            <tr><td><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/checkout-evolution/axiom/checkout_v24.ax">Axiom</a></td><td>558 + 0</td><td><strong>18/18</strong></td><td>&mdash;</td></tr>
+            <tr><td>Rust</td><td>387 + 554</td><td>0/18</td><td><strong>18/18</strong></td></tr>
+            <tr><td>TypeScript</td><td>618 + 520</td><td>0/18</td><td>17/18</td></tr>
+            <tr><td>Axiom (proofs off)</td><td>502 + 0</td><td>0/6</td><td>&mdash;</td></tr>
           </tbody>
         </table>
       </div>
-      <p>The runtime suite checks freshly generated Rust libraries. The regression suite changes one behavior at a time, such as the order of discounts or whether a completed job can restart. The control covers six of the 18 checkout changes.</p>
-      <p>Each regression runner checks the unmodified program first. A failed postcondition or refinement counts as a detection. A solver failure or an unexpected diagnostic stops the run.</p>
-      <p><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/README.md">Run the benchmarks</a> &middot; <a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/checkout-evolution/run_mutants.py">Checkout cases</a> &middot; <a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/workflow-eval/run_mutants.py">Workflow cases</a></p>
+      <p>One change adds shipping to the taxable amount. Axiom rejects it because the contract limits tax to the discounted subtotal. A Rust assertion catches the same error. The TypeScript unit tests still pass.</p>
+      <p><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/checkout-evolution/run_mutants.py">See the 18 changes</a> &middot; <a href="https://github.com/dawalama/axiom-lang/blob/main/examples/checkout-app/README.md">Try the checkout app</a></p>
     </section>
 
-    <!-- REAL-WORLD OPEN-SOURCE AUDITS -->
-    <section>
-      <span class="eyebrow">Library audits</span>
-      <h2>How does generated Rust compare with upstream libraries?</h2>
-      <p class="lead">
-        The audit scripts test pinned upstream code directly and separately verify bounded Axiom ports compiled to Rust. All <strong>1,677 ordinary comparisons</strong> agree. The eight edge-case observations below have separate assertions and are excluded from that count.
-      </p>
+    <section id="workflow">
+      <h2>Workflow and retries</h2>
+      <p class="lead">All three implementations pass <strong>30/30 runtime cases</strong>. All three catch the six regressions, including a completed job that can restart and a failed job that anyone can resume.</p>
+      <div class="table-wrap">
+        <table class="case-results" aria-label="Workflow regressions caught">
+          <thead>
+            <tr><th>Language</th><th>Code + tests (lines)</th><th>Compiler</th><th>Unit tests</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/workflow-eval/axiom/workflow_v8.ax">Axiom</a></td><td>120 + 0</td><td><strong>6/6</strong></td><td>&mdash;</td></tr>
+            <tr><td>Rust</td><td>150 + 172</td><td>0/6</td><td><strong>6/6</strong></td></tr>
+            <tr><td>TypeScript</td><td>217 + 184</td><td>0/6</td><td><strong>6/6</strong></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/workflow-eval/SPEC.md">Workflow rules</a> &middot; <a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/workflow-eval/run_mutants.py">See the six changes</a></p>
+      <details>
+        <summary>How to read both comparisons</summary>
+        <p>With <code>verified-release</code> and Z3 5.5.0, Axiom proves 560 obligations for checkout and 67 for workflow. The control uses <code>--no-proofs</code> on checkout changes 13–18. Rust uses <code>cargo check</code> and TypeScript uses <code>tsc --strict</code> before unit tests run.</p>
+        <p>Line counts include contracts, comments and blank lines. The second number counts unit test lines. Shared runtime cases and generated code are excluded. These results describe the checked-in programs and selected bugs. Other specifications and tests can change the outcome.</p>
+      </details>
+    </section>
 
+    <section id="audits">
+      <h2>Library audits</h2>
+      <p class="lead">Generated Rust from three bounded Axiom ports agrees with the pinned libraries on <strong>1,677/1,677 ordinary inputs</strong>. Separate tests reproduce eight edge cases directly in the upstream code.</p>
       <div class="cards">
         <div class="card">
-          <h3>Day.js <a href="https://github.com/iamkun/dayjs/issues/2591">#2591</a></h3>
-          <p><strong>520/520</strong> ordinary comparisons match across ten dates from 1900 onward. For year 50, Day.js returns 1950 for the start of the month and year. It reports 28 days for February of year 0. The Axiom port preserves year 50 and returns 29 days. <a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/dayjs-audit/README.md">Scope and controls</a></p>
+          <h3>Day.js &middot; 520/520</h3>
+          <p><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/dayjs-audit/README.md">Commit 7e639f3</a> &middot; Known issue <a href="https://github.com/iamkun/dayjs/issues/2591">#2591</a></p>
+          <ul>
+            <li>The start of a month or year in year 50 falls in 1950.</li>
+            <li>February of year 0 has 28 days despite being in a leap year.</li>
+          </ul>
         </div>
         <div class="card">
-          <h3>node-semver <a href="https://github.com/npm/node-semver/issues/977">#977</a></h3>
-          <p><strong>1,045/1,045</strong> ordinary vectors match. Increment at the safe integer limit returns an invalid version. Repeated increments stall on a mutable instance. Two distinct numeric prereleases compare equal, contrary to <a href="https://semver.org/#spec-item-11">SemVer §11</a>. The range cases affect caret at maximum major and tilde at maximum minor. <a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/semver-audit/README.md">Scope and controls</a></p>
+          <h3>node-semver &middot; 1,045/1,045</h3>
+          <p><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/semver-audit/README.md">Commit b37b033</a> &middot; Issue <a href="https://github.com/npm/node-semver/issues/977">#977</a></p>
+          <ul>
+            <li>Incrementing a component at the safe integer limit produces an invalid version.</li>
+            <li>Two distinct numeric prereleases compare equal.</li>
+            <li>Some caret and tilde ranges reject their own lower bound.</li>
+          </ul>
         </div>
         <div class="card">
-          <h3>Governor <a href="https://github.com/boinkor-net/governor/issues/306">#306</a></h3>
-          <p><strong>112/112</strong> ordinary admission decisions match. Direct release-mode tests reproduce the capacity error, a subnanosecond interval rounded down to zero, and a truncated burst duration. The Axiom port restricts intervals to 1 ns through 1,000 s and bursts to 100,000 cells. Its boundary rejects the one-day example. <a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/governor-audit/README.md">Scope and controls</a></p>
+          <h3>Governor &middot; 112/112</h3>
+          <p><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/governor-audit/README.md">v0.10.4</a> &middot; Issue <a href="https://github.com/boinkor-net/governor/issues/306">#306</a></p>
+          <ul>
+            <li>The limiter admits a batch above capacity.</li>
+            <li>A half-nanosecond interval becomes zero.</li>
+            <li>A large burst duration loses precision through integer truncation.</li>
+          </ul>
         </div>
       </div>
+      <p>The ports cover selected operations and input ranges. For example, the Governor port rejects the one-day interval in the upstream report because its maximum interval is 1,000 seconds.</p>
     </section>
 
-    <section>
-      <span class="eyebrow">Ledger</span>
-      <h2>Does the refactor preserve the transfer rules?</h2>
-      <p class="lead">The ledger suite covers transfers, fees, refunds, currency conversion, daily limits, account freezes and duplicate requests. The final step changes the implementation of three functions. <code>axiomc diff</code> confirms that the refactor preserves all 20 contract checks.</p>
-      <p>The integration tests also introduce five deliberate errors, including a transfer that leaves both balances unchanged and one that moves funds in the wrong direction. Verification rejects all five.</p>
+    <section id="ledger">
+      <h2>Contract compatibility in a sample ledger</h2>
+      <p class="lead">The sample ledger deducts the fee from the sender’s balance and credits the recipient with the full transfer amount. <code>axiomc diff</code> compares two implementations of the ledger. All <strong>20 contract checks</strong> pass.</p>
+      <p>Verification rejects five deliberate errors, including a transfer that leaves both balances unchanged and one that moves funds in the wrong direction.</p>
       <p><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/README.md#contract-compatibility">Run the compatibility check</a></p>
     </section>
 
-    <!-- TEST SUITE -->
-    <section>
-      <span class="eyebrow">Verified in CI &bull; cargo test --workspace &bull; MSRV Rust 1.85 Job</span>
+    <section id="tests">
       <h2>Compiler tests</h2>
-      <p class="lead">
-        Workspace tests, MSRV Rust 1.85 <code>cargo check</code> compatibility, and all <code>examples/*.ax</code> under <code>--profile=verified-release</code> run on pull requests and pushes to <code>main</code> alongside <code>cargo fmt --check</code> and <code>cargo clippy -- -D warnings</code>.
-      </p>
-
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Crate / Suite</th>
-              <th>What It Verifies</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><code>axiom-smt</code></td>
-              <td>Refinements, <code>struct</code> invariants (<code>AX-PROOF-009</code>), <code>Result</code>/<code>Option</code> payload specs, path-scoped pure-function SMT congruence, <code>match</code> <code>(ite)</code> joins in loops, interned strings, <code>Map[K, V]</code> Array theory &amp; frame conditions, short-circuit path guards, vacuity/triviality/unsat-ensures (<code>AX-SPEC-001/002/003</code>), <code>check-compat</code>, <code>--prove-overflow</code> (incl. <code>I64::MIN / -1</code>, <code>% -1</code>, unary <code>-</code>), <code>while</code>/<code>break</code>/<code>continue</code> soundness probes, recursion rejection (<code>AX-PROOF-010</code>), <code>F64</code> spec rejection (<code>AX-SMT-004</code>), TCB mutation suite</td>
-            </tr>
-            <tr>
-              <td><code>axiom-effects</code></td>
-              <td>Capability purity (<code>Logger</code>, <code>Clock</code>, <code>FsRead</code>, <code>FsWrite</code>, <code>Random</code>), region scoping, local-region escape checks on returns and outer assignments</td>
-            </tr>
-            <tr>
-              <td><code>axiom-types</code></td>
-              <td>Explicit types, integer literal range checks (<code>AX-TYPE-016</code>), no shadowing, no dropped non-<code>Unit</code> values, exhaustive <code>match</code>, <code>?</code> propagation, <code>Map[K, V]</code>, <code>&lt;Struct&gt;_parse_json</code>, actionable <code>Option</code>/<code>Result</code> comparison hints</td>
-            </tr>
-            <tr>
-              <td><code>axiom-parser</code></td>
-              <td>Canonical grammar, optional block-arm <code>match</code> commas, full <code>U64::MAX</code> integer literals, actionable quantifier diagnostics (<code>AX-PARSE-002</code>), rejection of ternary/<code>++</code>/untyped <code>let</code>, JSON AST output, 2,000-case malformed-input fuzzing</td>
-            </tr>
-            <tr>
-              <td><code>axiom-codegen-rust</code></td>
-              <td><code>#![forbid(unsafe_code)]</code> Rust output, checked math, host boundary precondition guards &amp; <code>*_checked</code> wrappers, TypeScript <code>bigint</code> declarations, capability/region threading, <code>?</code>, <code>BTreeMap</code>, nested <code>@boundary(json)</code></td>
-            </tr>
-            <tr>
-              <td><code>axiom-rt</code></td>
-              <td>Bumpalo arenas, Euclidean division matching SMT semantics, bounds-checked byte slicing, JSON boundary helpers</td>
-            </tr>
-            <tr>
-              <td><code>axiom-cli</code> (integration)</td>
-              <td><code>--profile=verified-release</code> + SHA-256 <code>axiom.manifest.json</code>, fail-hard missing-Z3 gate (<code>AX-SMT-001</code>), parallel <code>axiomc audit --mutations</code> specification coverage, seeded differential soundness gate, <code>I64::MIN</code> literal verification &amp; compilation, all 9 evolution stages under strict <code>verified-release</code>, <code>axiomc diff</code> transformative refactor, five ledger mutations, differential runtime vs. SMT semantics, real Rust host boundary enforcement, and end-to-end <code>axiomc test</code></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <p>CI runs <code>cargo test --workspace</code>, checks Rust 1.85 compatibility and verifies the examples under <code>verified-release</code>. The tests cover parsing, types, capabilities, proof obligations, generated code and calls from Rust.</p>
+      <p><a href="https://github.com/dawalama/axiom-lang/actions">View CI results</a></p>
     </section>
 
     <footer>

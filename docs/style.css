@@ -116,6 +116,11 @@ main {
 }
 
 section { margin-top: 64px; }
+section[id] { scroll-margin-top: 84px; }
+@media (max-width: 900px) {
+  header { position: static; }
+  section[id] { scroll-margin-top: 16px; }
+}
 
 .eyebrow {
   display: inline-flex;
@@ -455,12 +460,21 @@ th {
   background: var(--bg-elevated);
 }
 tr:last-child td { border-bottom: none; }
-.case-results td code { font-size: 0.77rem; color: var(--muted); white-space: nowrap; }
+.case-results { font-variant-numeric: tabular-nums; }
+.case-results strong { color: var(--accent); }
+.case-results td:not(:first-child) { white-space: nowrap; }
+summary { cursor: pointer; color: var(--accent-2); }
 @media (max-width: 540px) {
   .case-results th, .case-results td { padding: 10px 7px; }
-  .case-results th { font-size: 0.67rem; letter-spacing: 0; }
+  .case-results th { font-size: 0.7rem; letter-spacing: 0; text-transform: none; }
   .case-results td { font-size: 0.82rem; }
-  .case-results td code { font-size: 0.68rem; }
+  .case-results { table-layout: fixed; }
+  .case-results th:first-child { width: 29%; }
+  .case-results th:nth-child(2) { width: 26%; }
+}
+@media (max-width: 359px) {
+  .case-results th, .case-results td { padding-inline: 4px; }
+  .case-results th:nth-child(2) { width: 27%; }
 }
 
 .two-col {
@@ -567,28 +581,11 @@ tr:last-child td { border-bottom: none; }
   text-decoration: none;
 }
 
-.steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
-.steps li {
-  display: flex;
-  gap: 12px;
-  padding: 14px;
-  border-radius: 12px;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
+#quickstart pre, #agent-prompt pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
-.step-num {
-  flex-shrink: 0;
-  width: 26px;
-  height: 26px;
-  border-radius: 8px;
-  display: grid;
-  place-items: center;
-  font-family: var(--mono);
-  font-weight: 700;
-  font-size: 0.8rem;
-  background: rgba(110, 231, 183, 0.15);
-  color: var(--accent);
-}
+#quickstart .copy-wrap pre, #agent-prompt .copy-wrap pre { padding-top: 46px; }
 
 .copy-wrap { position: relative; }
 .copy-btn {
