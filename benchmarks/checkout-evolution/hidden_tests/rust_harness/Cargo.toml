@@ -7,4 +7,4 @@ edition = "2021"
 
 [dependencies]
 checkout_evolution = { path = "../../rust" }
-checkout_v18 = { path = "../../../../examples/checkout-app/checkout-core" }
+checkout_v24 = { path = "../../../../examples/checkout-app/checkout-core" }

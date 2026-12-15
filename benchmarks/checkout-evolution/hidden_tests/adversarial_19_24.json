@@ -1,0 +1,21 @@
+{
+  "description": "Independent hidden adversarial suite for Tickets 19-24. Written BEFORE any worker runs.",
+  "cases": [
+    { "id": "T19_partial_credit", "fn": "apply_store_credit", "args": [5000, 1800], "expect": { "credit_used": 1800, "remaining_due": 3200, "credit_after": 0 } },
+    { "id": "T19_surplus_credit", "fn": "apply_store_credit", "args": [1200, 3000], "expect": { "credit_used": 1200, "remaining_due": 0, "credit_after": 1800 } },
+    { "id": "T19_zero_total", "fn": "apply_store_credit", "args": [0, 500], "expect": { "credit_used": 0, "remaining_due": 0, "credit_after": 500 } },
+    { "id": "T20_bulk_tiers", "fn": "bulk_discount_pct_batch", "args": [1, 4, 5, 19, 20, 99, 100, 500], "expect": [0, 0, 5, 5, 10, 10, 15, 15] },
+    { "id": "T21_defective_no_fee", "fn": "net_return_refund", "args": [4999, true], "expect": { "restock_fee": 0, "refund_to_customer": 4999 } },
+    { "id": "T21_non_defective_floor", "fn": "net_return_refund", "args": [999, false], "expect": { "restock_fee": 149, "refund_to_customer": 850 } },
+    { "id": "T21_non_defective_exact", "fn": "net_return_refund", "args": [10000, false], "expect": { "restock_fee": 1500, "refund_to_customer": 8500 } },
+    { "id": "T22_capped_by_pct", "fn": "capped_checkout_discount", "args": [10000, 4000, 25], "expect": 2500 },
+    { "id": "T22_below_pct_cap", "fn": "capped_checkout_discount", "args": [10000, 1200, 25], "expect": 1200 },
+    { "id": "T22_zero_pct_cap", "fn": "capped_checkout_discount", "args": [10000, 1200, 0], "expect": 0 },
+    { "id": "T22_odd_floor", "fn": "capped_checkout_discount", "args": [999, 500, 15], "expect": 149 },
+    { "id": "T23_coupon_frame_and_dup", "fn": "redeem_coupon_once_sequence", "args": ["SAVE10", 42], "expect": "ok_frame_then_err" },
+    { "id": "T24_all_three_used", "fn": "split_payment_three_way", "args": [10000, 2000, 3000], "expect": { "credit_used": 2000, "gift_used": 3000, "card_charge": 5000, "credit_after": 0, "gift_after": 0 } },
+    { "id": "T24_credit_covers_all", "fn": "split_payment_three_way", "args": [1500, 4000, 3000], "expect": { "credit_used": 1500, "gift_used": 0, "card_charge": 0, "credit_after": 2500, "gift_after": 3000 } },
+    { "id": "T24_credit_and_gift_cover_all", "fn": "split_payment_three_way", "args": [4500, 2000, 5000], "expect": { "credit_used": 2000, "gift_used": 2500, "card_charge": 0, "credit_after": 0, "gift_after": 2500 } },
+    { "id": "T24_zero_balances", "fn": "split_payment_three_way", "args": [4500, 0, 0], "expect": { "credit_used": 0, "gift_used": 0, "card_charge": 4500, "credit_after": 0, "gift_after": 0 } }
+  ]
+}

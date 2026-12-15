@@ -24,21 +24,21 @@ When AI agents generate code at scale, **correctness debt** — the growing set 
 
 ---
 
-## 18-Ticket Checkout Evolution Study (Axiom vs. Rust+Serde vs. TypeScript)
+## 24-Ticket Symmetrical Checkout Evolution Study (Frozen `v0.6.1`)
 
-Three isolated LLM workers implemented the same 18-ticket **E-Commerce Checkout & Loyalty Cart Engine** ([`TICKETS.md`](benchmarks/checkout-evolution/TICKETS.md), [`TICKETS_13_18.md`](benchmarks/checkout-evolution/TICKETS_13_18.md)) — with Rust using idiomatic `serde` + `serde_json`, TypeScript using `tsc --strict`, and all three graded against **56 independent hidden adversarial cases** and **12 injected business-logic mutants**:
+Four isolated arms implemented the same 24-ticket **E-Commerce Checkout & Loyalty Cart Engine** ([`BENCHMARK_PROTOCOL.md`](benchmarks/checkout-evolution/BENCHMARK_PROTOCOL.md), [`TICKETS_19_24.md`](benchmarks/checkout-evolution/TICKETS_19_24.md)) — with Tickets 19–24 executed **symmetrically one ticket at a time** against the strictly frozen `v0.6.1` (`322a931`) compiler and graded against **72 independent hidden adversarial cases** and **18 injected mutants** (including Map frame corruption):
 
-| Metric (18-Ticket Checkout Engine) | TypeScript (`tsc --strict`) | Rust (`serde` + `serde_json`) | Axiom (`--profile=verified-release`) |
-| --- | --- | --- | --- |
-| **Implementation + test LOC** | 509 + 329 = **838 LOC** | 289 + 354 = **643 LOC** | **390 LOC** *(332 static Z3 proofs, 0 test LOC)* |
-| **Hidden adversarial suite** | 56 / 56 | 56 / 56 | **56 / 56** |
-| **Retries across Tickets 13–18** | **0** *(1 batch check)* | **0** *(1 batch check)* | **0** *(6/6 tickets first-shot, 1 check per ticket)* |
-| **Mutants caught statically (12)** | 0 / 12 | 0 / 12 | **12 / 12** *(universal Z3 proofs)* |
-| **Mutants caught by unit tests (12)** | 11 / 12 *(329 test LOC)* | **12 / 12** *(354 test LOC)* | — *(0 test LOC)* |
-| **Mutants escaping entire pipeline** | **1 / 12 escaped** *(`M3_tax_includes_shipping`)* | **0 / 12 escaped** | **0 / 12 escaped** |
-| **Contract preservation (`v12 -> v18`)** | — | — | **28 / 28 preserved** (`axiomc diff`) |
+| Metric (24-Ticket Checkout Engine) | TypeScript (`tsc --strict`) | Rust (`serde` + `serde_json`) | Axiom Ablation (`--no-proofs`) | Axiom Full (`verified-release`) |
+| --- | --- | --- | --- | --- |
+| **Implementation + test LOC** | 618 + 520 = **1,138 LOC** | 387 + 554 = **941 LOC** | **497 LOC** *(0 tests)* | **553 LOC** *(478 Z3 proofs, 0 tests)* |
+| **Symmetrical T19–24 retries** | **0** *(6/6 checks)* | **0** *(6/6 checks)* | **0** *(6/6 checks)* | **0** *(6/6 checks)* |
+| **Hidden adversarial suite** | 72 / 72 | 72 / 72 | — | **72 / 72** |
+| **Mutants caught statically (18)** | 0 / 18 | 0 / 18 | 0 / 6 *(T19–24)* | **18 / 18** *(incl. Map frame)* |
+| **Mutants caught by unit tests (18)** | 17 / 18 *(520 test LOC)* | **18 / 18** *(554 test LOC)* | — | — *(0 test LOC)* |
+| **Mutants escaping entire pipeline** | **1 / 18 escaped** | **0 / 18 escaped** | **6 / 6 escaped** *(T19–24)* | **0 / 18 escaped** |
+| **Contract preservation (`v18 -> v24`)** | — | — | — | **40 / 40 preserved** (`axiomc diff`) |
 
-Try the runnable Rust host app embedding the verified Axiom `checkout_v18` `rust-lib` crate:
+Try the runnable Rust host app embedding the verified Axiom `checkout_v24` `rust-lib` crate:
 
 ```bash
 cargo run --offline --manifest-path examples/checkout-app/Cargo.toml

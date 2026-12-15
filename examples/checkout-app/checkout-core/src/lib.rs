@@ -48,6 +48,28 @@ pub struct CheckoutOutcome {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct CreditSplit {
+    pub credit_used: u64,
+    pub remaining_due: u64,
+    pub credit_after: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReturnCalc {
+    pub restock_fee: u64,
+    pub refund_to_customer: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThreeWaySplit {
+    pub credit_used: u64,
+    pub gift_used: u64,
+    pub card_charge: u64,
+    pub credit_after: u64,
+    pub gift_after: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct CheckoutRequest {
     pub sku: String,
     pub unit_cents: u64,
@@ -429,5 +451,101 @@ pub fn validate_gift_card_expiry(expires_at_unix: i64, now_unix: i64) -> Result<
     } else {
         return Ok(true);
     }
+}
+
+pub fn apply_store_credit(total: u64, credit_balance: u64) -> CreditSplit {
+    assert!((total <= 2000000000u64), "Axiom boundary precondition violated in `apply_store_credit`: parameter `total` violates refinement `self <= 2000000000`");
+    assert!((credit_balance <= 1000000000u64), "Axiom boundary precondition violated in `apply_store_credit`: parameter `credit_balance` violates refinement `self <= 1000000000`");
+    if (total <= credit_balance) {
+        return CreditSplit { credit_used: total, remaining_due: 0u64, credit_after: axiom_rt::sub_u64(credit_balance, total) };
+    } else {
+        return CreditSplit { credit_used: credit_balance, remaining_due: axiom_rt::sub_u64(total, credit_balance), credit_after: 0u64 };
+    }
+}
+
+pub fn apply_store_credit_checked(total: u64, credit_balance: u64) -> Result<CreditSplit, axiom_rt::BoundaryErr> {
+    if !((total <= 2000000000u64)) { return Err(axiom_rt::BoundaryErr::new("Axiom boundary precondition violated in `apply_store_credit`: parameter `total` violates refinement `self <= 2000000000`")); }
+    if !((credit_balance <= 1000000000u64)) { return Err(axiom_rt::BoundaryErr::new("Axiom boundary precondition violated in `apply_store_credit`: parameter `credit_balance` violates refinement `self <= 1000000000`")); }
+    Ok(apply_store_credit(total, credit_balance))
+}
+
+pub fn bulk_discount_pct(qty: u64) -> u64 {
+    assert!(((qty >= 1u64) && (qty <= 10000u64)), "Axiom boundary precondition violated in `bulk_discount_pct`: parameter `qty` violates refinement `self >= 1 and self <= 10000`");
+    if (qty >= 100u64) {
+        return 15u64;
+    } else {
+        if (qty >= 20u64) {
+            return 10u64;
+        } else {
+            if (qty >= 5u64) {
+                return 5u64;
+            } else {
+                return 0u64;
+            }
+        }
+    }
+}
+
+pub fn bulk_discount_pct_checked(qty: u64) -> Result<u64, axiom_rt::BoundaryErr> {
+    if !(((qty >= 1u64) && (qty <= 10000u64))) { return Err(axiom_rt::BoundaryErr::new("Axiom boundary precondition violated in `bulk_discount_pct`: parameter `qty` violates refinement `self >= 1 and self <= 10000`")); }
+    Ok(bulk_discount_pct(qty))
+}
+
+pub fn net_return_refund(item_paid: u64, is_defective: bool) -> ReturnCalc {
+    assert!((item_paid <= 2000000000u64), "Axiom boundary precondition violated in `net_return_refund`: parameter `item_paid` violates refinement `self <= 2000000000`");
+    if is_defective {
+        return ReturnCalc { restock_fee: 0u64, refund_to_customer: item_paid };
+    } else {
+        let mut fee: u64 = axiom_rt::div_u64((axiom_rt::mul_u64(item_paid, 15u64)), 100u64);
+        return ReturnCalc { restock_fee: fee, refund_to_customer: axiom_rt::sub_u64(item_paid, fee) };
+    }
+}
+
+pub fn net_return_refund_checked(item_paid: u64, is_defective: bool) -> Result<ReturnCalc, axiom_rt::BoundaryErr> {
+    if !((item_paid <= 2000000000u64)) { return Err(axiom_rt::BoundaryErr::new("Axiom boundary precondition violated in `net_return_refund`: parameter `item_paid` violates refinement `self <= 2000000000`")); }
+    Ok(net_return_refund(item_paid, is_defective))
+}
+
+pub fn capped_checkout_discount(subtotal: u64, raw_discount: u64, max_discount_pct: u64) -> u64 {
+    assert!((subtotal <= 1000000000u64), "Axiom boundary precondition violated in `capped_checkout_discount`: parameter `subtotal` violates refinement `self <= 1000000000`");
+    assert!((raw_discount <= 1000000000u64), "Axiom boundary precondition violated in `capped_checkout_discount`: parameter `raw_discount` violates refinement `self <= 1000000000`");
+    assert!((max_discount_pct <= 100u64), "Axiom boundary precondition violated in `capped_checkout_discount`: parameter `max_discount_pct` violates refinement `self <= 100`");
+    let mut pct_cap: u64 = axiom_rt::div_u64((axiom_rt::mul_u64(subtotal, max_discount_pct)), 100u64);
+    if (raw_discount <= pct_cap) {
+        return raw_discount;
+    } else {
+        return pct_cap;
+    }
+}
+
+pub fn capped_checkout_discount_checked(subtotal: u64, raw_discount: u64, max_discount_pct: u64) -> Result<u64, axiom_rt::BoundaryErr> {
+    if !((subtotal <= 1000000000u64)) { return Err(axiom_rt::BoundaryErr::new("Axiom boundary precondition violated in `capped_checkout_discount`: parameter `subtotal` violates refinement `self <= 1000000000`")); }
+    if !((raw_discount <= 1000000000u64)) { return Err(axiom_rt::BoundaryErr::new("Axiom boundary precondition violated in `capped_checkout_discount`: parameter `raw_discount` violates refinement `self <= 1000000000`")); }
+    if !((max_discount_pct <= 100u64)) { return Err(axiom_rt::BoundaryErr::new("Axiom boundary precondition violated in `capped_checkout_discount`: parameter `max_discount_pct` violates refinement `self <= 100`")); }
+    Ok(capped_checkout_discount(subtotal, raw_discount, max_discount_pct))
+}
+
+pub fn redeem_coupon_once(used: std::collections::BTreeMap<String, u64>, code: String, order_id: u64) -> Result<std::collections::BTreeMap<String, u64>, String> {
+    if used.clone().contains_key(&code.clone()) {
+        return Err("coupon already redeemed".to_string());
+    }
+    let mut updated: std::collections::BTreeMap<String, u64> = { let mut __m = used.clone(); __m.insert(code.clone(), order_id); __m };
+    return Ok(updated.clone());
+}
+
+pub fn split_payment_three_way(total: u64, credit_balance: u64, gift_balance: u64) -> ThreeWaySplit {
+    assert!((total <= 2000000000u64), "Axiom boundary precondition violated in `split_payment_three_way`: parameter `total` violates refinement `self <= 2000000000`");
+    assert!((credit_balance <= 1000000000u64), "Axiom boundary precondition violated in `split_payment_three_way`: parameter `credit_balance` violates refinement `self <= 1000000000`");
+    assert!((gift_balance <= 1000000000u64), "Axiom boundary precondition violated in `split_payment_three_way`: parameter `gift_balance` violates refinement `self <= 1000000000`");
+    let mut credit_split: CreditSplit = apply_store_credit(total, credit_balance);
+    let mut gift_split: PaymentSplit = apply_gift_card(credit_split.clone().remaining_due, gift_balance);
+    return ThreeWaySplit { credit_used: credit_split.clone().credit_used, gift_used: gift_split.clone().gift_used, card_charge: gift_split.clone().card_charge, credit_after: credit_split.clone().credit_after, gift_after: gift_split.clone().gift_remaining };
+}
+
+pub fn split_payment_three_way_checked(total: u64, credit_balance: u64, gift_balance: u64) -> Result<ThreeWaySplit, axiom_rt::BoundaryErr> {
+    if !((total <= 2000000000u64)) { return Err(axiom_rt::BoundaryErr::new("Axiom boundary precondition violated in `split_payment_three_way`: parameter `total` violates refinement `self <= 2000000000`")); }
+    if !((credit_balance <= 1000000000u64)) { return Err(axiom_rt::BoundaryErr::new("Axiom boundary precondition violated in `split_payment_three_way`: parameter `credit_balance` violates refinement `self <= 1000000000`")); }
+    if !((gift_balance <= 1000000000u64)) { return Err(axiom_rt::BoundaryErr::new("Axiom boundary precondition violated in `split_payment_three_way`: parameter `gift_balance` violates refinement `self <= 1000000000`")); }
+    Ok(split_payment_three_way(total, credit_balance, gift_balance))
 }
 

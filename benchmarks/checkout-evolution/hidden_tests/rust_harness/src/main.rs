@@ -106,11 +106,48 @@ fn run_rust_suite() -> (usize, Vec<String>) {
     check("T18_valid_future", validate_gift_card_expiry(2000000000, 1700000000) == Ok(true));
     check("T18_exact_boundary_expired", validate_gift_card_expiry(1700000000, 1700000000).is_err());
     check("T18_past_expired", validate_gift_card_expiry(1600000000, 1700000000).is_err());
+
+    // Tickets 19-24 (16 hidden adversarial cases)
+    let c1 = apply_store_credit(5000, 1800);
+    check("T19_partial_credit", c1.credit_used == 1800 && c1.remaining_due == 3200 && c1.credit_after == 0);
+    let c2 = apply_store_credit(1200, 3000);
+    check("T19_surplus_credit", c2.credit_used == 1200 && c2.remaining_due == 0 && c2.credit_after == 1800);
+    let c3 = apply_store_credit(0, 500);
+    check("T19_zero_total", c3.credit_used == 0 && c3.remaining_due == 0 && c3.credit_after == 500);
+    check("T20_bulk_tiers", [1, 4, 5, 19, 20, 99, 100, 500].map(bulk_discount_pct) == [0, 0, 5, 5, 10, 10, 15, 15]);
+    let nr1 = net_return_refund(4999, true);
+    check("T21_defective_no_fee", nr1.restock_fee == 0 && nr1.refund_to_customer == 4999);
+    let nr2 = net_return_refund(999, false);
+    check("T21_non_defective_floor", nr2.restock_fee == 149 && nr2.refund_to_customer == 850);
+    let nr3 = net_return_refund(10000, false);
+    check("T21_non_defective_exact", nr3.restock_fee == 1500 && nr3.refund_to_customer == 8500);
+    check("T22_capped_by_pct", capped_checkout_discount(10000, 4000, 25) == 2500);
+    check("T22_below_pct_cap", capped_checkout_discount(10000, 1200, 25) == 1200);
+    check("T22_zero_pct_cap", capped_checkout_discount(10000, 1200, 0) == 0);
+    check("T22_odd_floor", capped_checkout_discount(999, 500, 15) == 149);
+    let mut used = std::collections::BTreeMap::new();
+    used.insert("OLD_COUPON".to_string(), 99);
+    let cp1 = redeem_coupon_once(&used, "SAVE10", 42);
+    let cp2 = cp1.as_ref().ok().map(|m| redeem_coupon_once(m, "SAVE10", 42));
+    check(
+        "T23_coupon_frame_and_dup",
+        cp1.as_ref().ok().and_then(|m| m.get("OLD_COUPON").copied()) == Some(99)
+            && cp1.as_ref().ok().and_then(|m| m.get("SAVE10").copied()) == Some(42)
+            && matches!(cp2, Some(Err(_))),
+    );
+    let s1 = split_payment_three_way(10000, 2000, 3000);
+    check("T24_all_three_used", s1.credit_used == 2000 && s1.gift_used == 3000 && s1.card_charge == 5000 && s1.credit_after == 0 && s1.gift_after == 0);
+    let s2 = split_payment_three_way(1500, 4000, 3000);
+    check("T24_credit_covers_all", s2.credit_used == 1500 && s2.gift_used == 0 && s2.card_charge == 0 && s2.credit_after == 2500 && s2.gift_after == 3000);
+    let s3 = split_payment_three_way(4500, 2000, 5000);
+    check("T24_credit_and_gift_cover_all", s3.credit_used == 2000 && s3.gift_used == 2500 && s3.card_charge == 0 && s3.credit_after == 0 && s3.gift_after == 2500);
+    let s4 = split_payment_three_way(4500, 0, 0);
+    check("T24_zero_balances", s4.credit_used == 0 && s4.gift_used == 0 && s4.card_charge == 4500 && s4.credit_after == 0 && s4.gift_after == 0);
     (pass, fail)
 }
 
 fn run_axiom_suite() -> (usize, Vec<String>) {
-    use checkout_v18::*;
+    use checkout_v24::*;
     let mut pass = 0usize;
     let mut fail = Vec::new();
     let mut check = |id: &str, ok: bool| {
@@ -217,14 +254,51 @@ fn run_axiom_suite() -> (usize, Vec<String>) {
     check("T18_valid_future", validate_gift_card_expiry(2000000000, 1700000000) == Ok(true));
     check("T18_exact_boundary_expired", validate_gift_card_expiry(1700000000, 1700000000).is_err());
     check("T18_past_expired", validate_gift_card_expiry(1600000000, 1700000000).is_err());
+
+    // Tickets 19-24 (16 hidden adversarial cases)
+    let c1 = apply_store_credit(5000, 1800);
+    check("T19_partial_credit", c1.credit_used == 1800 && c1.remaining_due == 3200 && c1.credit_after == 0);
+    let c2 = apply_store_credit(1200, 3000);
+    check("T19_surplus_credit", c2.credit_used == 1200 && c2.remaining_due == 0 && c2.credit_after == 1800);
+    let c3 = apply_store_credit(0, 500);
+    check("T19_zero_total", c3.credit_used == 0 && c3.remaining_due == 0 && c3.credit_after == 500);
+    check("T20_bulk_tiers", [1, 4, 5, 19, 20, 99, 100, 500].map(bulk_discount_pct) == [0, 0, 5, 5, 10, 10, 15, 15]);
+    let nr1 = net_return_refund(4999, true);
+    check("T21_defective_no_fee", nr1.restock_fee == 0 && nr1.refund_to_customer == 4999);
+    let nr2 = net_return_refund(999, false);
+    check("T21_non_defective_floor", nr2.restock_fee == 149 && nr2.refund_to_customer == 850);
+    let nr3 = net_return_refund(10000, false);
+    check("T21_non_defective_exact", nr3.restock_fee == 1500 && nr3.refund_to_customer == 8500);
+    check("T22_capped_by_pct", capped_checkout_discount(10000, 4000, 25) == 2500);
+    check("T22_below_pct_cap", capped_checkout_discount(10000, 1200, 25) == 1200);
+    check("T22_zero_pct_cap", capped_checkout_discount(10000, 1200, 0) == 0);
+    check("T22_odd_floor", capped_checkout_discount(999, 500, 15) == 149);
+    let mut used = std::collections::BTreeMap::new();
+    used.insert("OLD_COUPON".to_string(), 99);
+    let cp1 = redeem_coupon_once(used, "SAVE10".to_string(), 42);
+    let cp2 = cp1.as_ref().ok().map(|m| redeem_coupon_once(m.clone(), "SAVE10".to_string(), 42));
+    check(
+        "T23_coupon_frame_and_dup",
+        cp1.as_ref().ok().and_then(|m| m.get("OLD_COUPON").copied()) == Some(99)
+            && cp1.as_ref().ok().and_then(|m| m.get("SAVE10").copied()) == Some(42)
+            && matches!(cp2, Some(Err(_))),
+    );
+    let s1 = split_payment_three_way(10000, 2000, 3000);
+    check("T24_all_three_used", s1.credit_used == 2000 && s1.gift_used == 3000 && s1.card_charge == 5000 && s1.credit_after == 0 && s1.gift_after == 0);
+    let s2 = split_payment_three_way(1500, 4000, 3000);
+    check("T24_credit_covers_all", s2.credit_used == 1500 && s2.gift_used == 0 && s2.card_charge == 0 && s2.credit_after == 2500 && s2.gift_after == 3000);
+    let s3 = split_payment_three_way(4500, 2000, 5000);
+    check("T24_credit_and_gift_cover_all", s3.credit_used == 2000 && s3.gift_used == 2500 && s3.card_charge == 0 && s3.credit_after == 0 && s3.gift_after == 2500);
+    let s4 = split_payment_three_way(4500, 0, 0);
+    check("T24_zero_balances", s4.credit_used == 0 && s4.gift_used == 0 && s4.card_charge == 4500 && s4.credit_after == 0 && s4.gift_after == 0);
     (pass, fail)
 }
 
 fn main() {
     let (r_pass, r_fail) = run_rust_suite();
     let (a_pass, a_fail) = run_axiom_suite();
-    println!("Rust  hidden adversarial suite: {r_pass}/56 passed, {} failed {:?}", r_fail.len(), r_fail);
-    println!("Axiom hidden adversarial suite: {a_pass}/56 passed, {} failed {:?}", a_fail.len(), a_fail);
+    println!("Rust  hidden adversarial suite: {r_pass}/72 passed, {} failed {:?}", r_fail.len(), r_fail);
+    println!("Axiom hidden adversarial suite: {a_pass}/72 passed, {} failed {:?}", a_fail.len(), a_fail);
     assert!(r_fail.is_empty(), "Rust failures: {r_fail:?}");
     assert!(a_fail.is_empty(), "Axiom failures: {a_fail:?}");
 }

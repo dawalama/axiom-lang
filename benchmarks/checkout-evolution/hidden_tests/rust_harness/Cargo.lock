@@ -29,11 +29,11 @@ name = "checkout_hidden_harness"
 version = "0.1.0"
 dependencies = [
  "checkout_evolution",
- "checkout_v18",
+ "checkout_v24",
 ]
 
 [[package]]
-name = "checkout_v18"
+name = "checkout_v24"
 version = "0.3.0"
 dependencies = [
  "axiom-rt",

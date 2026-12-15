@@ -1,4 +1,4 @@
-use checkout_v18::{
+use checkout_v24::{
     apply_gift_card_checked, apply_pct_discount_checked, checkout_quote_checked, earn_points,
     line_total_checked, process_refund, redeem_points_checked, vip_discount_pct,
     CheckoutRequest_parse_json,

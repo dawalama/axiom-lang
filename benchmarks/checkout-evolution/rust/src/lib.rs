@@ -1,4 +1,4 @@
-//! E-Commerce Checkout & Loyalty Cart Engine (Tickets 1–18).
+//! E-Commerce Checkout & Loyalty Cart Engine (Tickets 1–24).
 //!
 //! All monetary values are integer cents (`0..=1_000_000_000`).
 //! All divisions use integer floor division.
@@ -50,6 +50,28 @@ pub struct RefundOut {
 pub struct RefundSplit {
     pub to_card: u64,
     pub to_gift: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CreditSplit {
+    pub credit_used: u64,
+    pub remaining_due: u64,
+    pub credit_after: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReturnCalc {
+    pub restock_fee: u64,
+    pub refund_to_customer: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ThreeWaySplit {
+    pub credit_used: u64,
+    pub gift_used: u64,
+    pub card_charge: u64,
+    pub credit_after: u64,
+    pub gift_after: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -284,6 +306,82 @@ pub fn validate_gift_card_expiry(expires_at_unix: i64, now_unix: i64) -> Result<
         Err("gift card expired".to_string())
     } else {
         Ok(true)
+    }
+}
+
+/// Ticket 19 — Store Credit Wallet.
+pub fn apply_store_credit(total: u64, credit_balance: u64) -> CreditSplit {
+    let credit_used = total.min(credit_balance);
+    let remaining_due = total - credit_used;
+    let credit_after = credit_balance - credit_used;
+    CreditSplit {
+        credit_used,
+        remaining_due,
+        credit_after,
+    }
+}
+
+/// Ticket 20 — Tiered Bulk Quantity Discount.
+pub fn bulk_discount_pct(qty: u64) -> u64 {
+    if qty >= 100 {
+        15
+    } else if qty >= 20 {
+        10
+    } else if qty >= 5 {
+        5
+    } else {
+        0
+    }
+}
+
+/// Ticket 21 — Restocking Fee on Non-Defective Returns.
+pub fn net_return_refund(item_paid: u64, is_defective: bool) -> ReturnCalc {
+    let restock_fee = if is_defective {
+        0
+    } else {
+        ((item_paid as u128 * 15) / 100) as u64
+    };
+    let refund_to_customer = item_paid - restock_fee;
+    ReturnCalc {
+        restock_fee,
+        refund_to_customer,
+    }
+}
+
+/// Ticket 22 — Promotional Cap on Stacked Savings.
+pub fn capped_checkout_discount(subtotal: u64, raw_discount: u64, max_discount_pct: u64) -> u64 {
+    let pct_cap = ((subtotal as u128 * max_discount_pct as u128) / 100) as u64;
+    raw_discount.min(pct_cap)
+}
+
+/// Ticket 23 — Single-Use Coupon Ledger (with Frame Preservation).
+pub fn redeem_coupon_once(
+    used: &BTreeMap<String, u64>,
+    code: &str,
+    order_id: u64,
+) -> Result<BTreeMap<String, u64>, String> {
+    if used.contains_key(code) {
+        return Err("coupon already redeemed".to_string());
+    }
+    let mut updated = used.clone();
+    updated.insert(code.to_string(), order_id);
+    Ok(updated)
+}
+
+/// Ticket 24 — Three-Way Payment Split (store credit -> gift card -> card).
+pub fn split_payment_three_way(
+    total: u64,
+    credit_balance: u64,
+    gift_balance: u64,
+) -> ThreeWaySplit {
+    let credit = apply_store_credit(total, credit_balance);
+    let gift = apply_gift_card(credit.remaining_due, gift_balance);
+    ThreeWaySplit {
+        credit_used: credit.credit_used,
+        gift_used: gift.gift_used,
+        card_charge: gift.card_charge,
+        credit_after: credit.credit_after,
+        gift_after: gift.gift_remaining,
     }
 }
 
@@ -639,5 +737,205 @@ mod tests {
             Err("gift card expired".to_string())
         );
         assert_eq!(validate_gift_card_expiry(0, -1), Ok(true));
+    }
+
+    #[test]
+    fn test_ticket19_apply_store_credit() {
+        let s1 = apply_store_credit(5_000, 2_000);
+        assert_eq!(
+            s1,
+            CreditSplit {
+                credit_used: 2_000,
+                remaining_due: 3_000,
+                credit_after: 0,
+            }
+        );
+        assert_eq!(s1.credit_used + s1.remaining_due, 5_000);
+        assert_eq!(s1.credit_used + s1.credit_after, 2_000);
+
+        let s2 = apply_store_credit(5_000, 8_000);
+        assert_eq!(
+            s2,
+            CreditSplit {
+                credit_used: 5_000,
+                remaining_due: 0,
+                credit_after: 3_000,
+            }
+        );
+        assert_eq!(s2.credit_used + s2.remaining_due, 5_000);
+        assert_eq!(s2.credit_used + s2.credit_after, 8_000);
+
+        let s3 = apply_store_credit(0, 1_500);
+        assert_eq!(
+            s3,
+            CreditSplit {
+                credit_used: 0,
+                remaining_due: 0,
+                credit_after: 1_500,
+            }
+        );
+
+        let s4 = apply_store_credit(3_000, 3_000);
+        assert_eq!(
+            s4,
+            CreditSplit {
+                credit_used: 3_000,
+                remaining_due: 0,
+                credit_after: 0,
+            }
+        );
+    }
+
+    #[test]
+    fn test_ticket20_bulk_discount_pct() {
+        assert_eq!(bulk_discount_pct(0), 0);
+        assert_eq!(bulk_discount_pct(1), 0);
+        assert_eq!(bulk_discount_pct(4), 0);
+        assert_eq!(bulk_discount_pct(5), 5);
+        assert_eq!(bulk_discount_pct(19), 5);
+        assert_eq!(bulk_discount_pct(20), 10);
+        assert_eq!(bulk_discount_pct(99), 10);
+        assert_eq!(bulk_discount_pct(100), 15);
+        assert_eq!(bulk_discount_pct(10_000), 15);
+    }
+
+    #[test]
+    fn test_ticket21_net_return_refund() {
+        let r_def = net_return_refund(10_000, true);
+        assert_eq!(
+            r_def,
+            ReturnCalc {
+                restock_fee: 0,
+                refund_to_customer: 10_000,
+            }
+        );
+        assert_eq!(r_def.restock_fee + r_def.refund_to_customer, 10_000);
+
+        let r_nondef = net_return_refund(10_000, false);
+        assert_eq!(
+            r_nondef,
+            ReturnCalc {
+                restock_fee: 1_500,
+                refund_to_customer: 8_500,
+            }
+        );
+        assert_eq!(r_nondef.restock_fee + r_nondef.refund_to_customer, 10_000);
+
+        // Floor division: floor(999 * 15 / 100) = floor(149.85) = 149
+        let r_floor = net_return_refund(999, false);
+        assert_eq!(
+            r_floor,
+            ReturnCalc {
+                restock_fee: 149,
+                refund_to_customer: 850,
+            }
+        );
+        assert_eq!(r_floor.restock_fee + r_floor.refund_to_customer, 999);
+
+        let r_zero = net_return_refund(0, false);
+        assert_eq!(
+            r_zero,
+            ReturnCalc {
+                restock_fee: 0,
+                refund_to_customer: 0,
+            }
+        );
+    }
+
+    #[test]
+    fn test_ticket22_capped_checkout_discount() {
+        // Below cap: returns raw_discount
+        assert_eq!(capped_checkout_discount(10_000, 1_500, 30), 1_500);
+        // Above cap: clamped to pct_cap = 3_000
+        assert_eq!(capped_checkout_discount(10_000, 4_500, 30), 3_000);
+        // Floor division: floor(999 * 25 / 100) = 249
+        assert_eq!(capped_checkout_discount(999, 500, 25), 249);
+        // Zero cap or zero subtotal
+        assert_eq!(capped_checkout_discount(10_000, 500, 0), 0);
+        assert_eq!(capped_checkout_discount(0, 500, 50), 0);
+        // 100% cap: bounded by subtotal
+        assert_eq!(capped_checkout_discount(10_000, 15_000, 100), 10_000);
+    }
+
+    #[test]
+    fn test_ticket23_redeem_coupon_once() {
+        let used = BTreeMap::new();
+        let used1 = redeem_coupon_once(&used, "WELCOME10", 101).unwrap();
+        assert!(used.is_empty()); // original map untouched
+        assert_eq!(used1.get("WELCOME10"), Some(&101));
+
+        // Duplicate code rejected regardless of order_id
+        assert_eq!(
+            redeem_coupon_once(&used1, "WELCOME10", 101),
+            Err("coupon already redeemed".to_string())
+        );
+        assert_eq!(
+            redeem_coupon_once(&used1, "WELCOME10", 202),
+            Err("coupon already redeemed".to_string())
+        );
+
+        // Distinct code preserves all existing entries
+        let used2 = redeem_coupon_once(&used1, "SUMMER20", 202).unwrap();
+        assert_eq!(used2.len(), 2);
+        assert_eq!(used2.get("WELCOME10"), Some(&101));
+        assert_eq!(used2.get("SUMMER20"), Some(&202));
+    }
+
+    #[test]
+    fn test_ticket24_split_payment_three_way() {
+        // Uses all credit, all gift, remainder on card
+        let s1 = split_payment_three_way(10_000, 3_000, 2_500);
+        assert_eq!(
+            s1,
+            ThreeWaySplit {
+                credit_used: 3_000,
+                gift_used: 2_500,
+                card_charge: 4_500,
+                credit_after: 0,
+                gift_after: 0,
+            }
+        );
+        assert_eq!(s1.credit_used + s1.gift_used + s1.card_charge, 10_000);
+        assert_eq!(s1.credit_used + s1.credit_after, 3_000);
+        assert_eq!(s1.gift_used + s1.gift_after, 2_500);
+
+        // Credit covers everything -> gift untouched, card 0
+        let s2 = split_payment_three_way(4_000, 6_000, 2_000);
+        assert_eq!(
+            s2,
+            ThreeWaySplit {
+                credit_used: 4_000,
+                gift_used: 0,
+                card_charge: 0,
+                credit_after: 2_000,
+                gift_after: 2_000,
+            }
+        );
+
+        // Credit partial, gift covers the rest -> card 0
+        let s3 = split_payment_three_way(5_000, 2_000, 4_000);
+        assert_eq!(
+            s3,
+            ThreeWaySplit {
+                credit_used: 2_000,
+                gift_used: 3_000,
+                card_charge: 0,
+                credit_after: 0,
+                gift_after: 1_000,
+            }
+        );
+
+        // Zero total
+        let s4 = split_payment_three_way(0, 1_000, 500);
+        assert_eq!(
+            s4,
+            ThreeWaySplit {
+                credit_used: 0,
+                gift_used: 0,
+                card_charge: 0,
+                credit_after: 1_000,
+                gift_after: 500,
+            }
+        );
     }
 }

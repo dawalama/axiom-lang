@@ -1,4 +1,4 @@
-// E-Commerce Checkout & Loyalty Cart Engine (Tickets 1–18)
+// E-Commerce Checkout & Loyalty Cart Engine (Tickets 1–24)
 // All monetary values are integer cents (Money: 0..=1_000_000_000, OrderTotal: 0..=2_000_000_000).
 // All divisions use integer floor division.
 
@@ -47,6 +47,25 @@ export interface RefundOut {
 export interface RefundSplit {
   to_card: OrderTotal;
   to_gift: OrderTotal;
+}
+
+export interface CreditSplit {
+  credit_used: Money;
+  remaining_due: OrderTotal;
+  credit_after: Money;
+}
+
+export interface ReturnCalc {
+  restock_fee: OrderTotal;
+  refund_to_customer: OrderTotal;
+}
+
+export interface ThreeWaySplit {
+  credit_used: Money;
+  gift_used: Money;
+  card_charge: OrderTotal;
+  credit_after: Money;
+  gift_after: Money;
 }
 
 export interface CheckoutRequest {
@@ -506,4 +525,94 @@ export function validate_gift_card_expiry(
     return { ok: false, error: "gift card expired" };
   }
   return { ok: true, value: true };
+}
+
+// Ticket 19 — Store Credit Wallet
+export function apply_store_credit(
+  total: OrderTotal,
+  credit_balance: Money
+): CreditSplit {
+  assertIntInRange("total", total, 0, MAX_ORDER_TOTAL);
+  assertIntInRange("credit_balance", credit_balance, 0, MAX_MONEY);
+  const credit_used = Math.min(total, credit_balance);
+  const remaining_due = total - credit_used;
+  const credit_after = credit_balance - credit_used;
+  return { credit_used, remaining_due, credit_after };
+}
+
+// Ticket 20 — Tiered Bulk Quantity Discount
+export function bulk_discount_pct(qty: Qty): Pct {
+  assertIntInRange("qty", qty, MIN_QTY, MAX_QTY);
+  if (qty >= 100) {
+    return 15;
+  }
+  if (qty >= 20) {
+    return 10;
+  }
+  if (qty >= 5) {
+    return 5;
+  }
+  return 0;
+}
+
+// Ticket 21 — Restocking Fee on Non-Defective Returns
+export function net_return_refund(
+  item_paid: OrderTotal,
+  is_defective: boolean
+): ReturnCalc {
+  assertIntInRange("item_paid", item_paid, 0, MAX_ORDER_TOTAL);
+  if (is_defective) {
+    return { restock_fee: 0, refund_to_customer: item_paid };
+  }
+  const restock_fee = Math.floor((item_paid * 15) / 100);
+  const refund_to_customer = item_paid - restock_fee;
+  return { restock_fee, refund_to_customer };
+}
+
+// Ticket 22 — Promotional Cap on Stacked Savings
+export function capped_checkout_discount(
+  subtotal: Money,
+  raw_discount: Money,
+  max_discount_pct: Pct
+): Money {
+  assertIntInRange("subtotal", subtotal, 0, MAX_MONEY);
+  assertIntInRange("raw_discount", raw_discount, 0, MAX_MONEY);
+  assertIntInRange("max_discount_pct", max_discount_pct, 0, MAX_PCT);
+  const pct_cap = Math.floor((subtotal * max_discount_pct) / 100);
+  return Math.min(raw_discount, pct_cap);
+}
+
+// Ticket 23 — Single-Use Coupon Ledger (with Frame Preservation)
+export function redeem_coupon_once(
+  used: Record<string, number>,
+  code: string,
+  order_id: number
+): Result<Record<string, number>, string> {
+  if (typeof order_id !== "number" || !Number.isInteger(order_id) || order_id < 0) {
+    return { ok: false, error: "order_id must be a non-negative integer" };
+  }
+  if (hasOwn(used, code)) {
+    return { ok: false, error: "coupon already redeemed" };
+  }
+  return {
+    ok: true,
+    value: { ...used, [code]: order_id },
+  };
+}
+
+// Ticket 24 — Three-Way Payment Split (Store Credit -> Gift Card -> Credit Card)
+export function split_payment_three_way(
+  total: OrderTotal,
+  credit_balance: Money,
+  gift_balance: Money
+): ThreeWaySplit {
+  const creditSplit = apply_store_credit(total, credit_balance);
+  const giftSplit = apply_gift_card(creditSplit.remaining_due, gift_balance);
+  return {
+    credit_used: creditSplit.credit_used,
+    gift_used: giftSplit.gift_used,
+    card_charge: giftSplit.card_charge,
+    credit_after: creditSplit.credit_after,
+    gift_after: giftSplit.gift_remaining,
+  };
 }

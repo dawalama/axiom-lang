@@ -24,78 +24,87 @@
   </header>
 
   <main>
-    <!-- 18-TICKET CHECKOUT STUDY -->
+    <!-- 24-TICKET SYMMETRICAL CHECKOUT STUDY -->
     <section style="margin-top: 12px;">
-      <span class="eyebrow">Apples-to-Apples Study &bull; benchmarks/checkout-evolution/</span>
-      <h1>18-Ticket E-Commerce Checkout Study (Axiom vs. Rust+Serde vs. TypeScript)</h1>
+      <span class="eyebrow">Frozen-Compiler Study (v0.6.1 / 322a931) &bull; benchmarks/checkout-evolution/</span>
+      <h1>24-Ticket E-Commerce Checkout Study (Axiom vs. Ablation vs. Rust+Serde vs. TypeScript)</h1>
       <p class="lead">
-        Three isolated LLM workers implemented the same 18-ticket <strong>E-Commerce Checkout &amp; Loyalty Cart Engine</strong> (line items, % and fixed coupons, configurable discount stacking, tiered shipping, sales tax, gift-card split, loyalty caps, partial &amp; proportional refunds, jurisdiction tax, BOGO half-off, idempotent refund ledger, gift-card expiration, JSON boundary validation, and a transformative refactor) — with Rust using idiomatic <code>serde</code> + <code>serde_json</code>, TypeScript using <code>tsc --strict</code>, and all three graded against <strong>56 independent hidden adversarial cases</strong> and <strong>12 injected business-logic mutants</strong>.
+        Four isolated experimental arms implemented the same 24-ticket <strong>E-Commerce Checkout &amp; Loyalty Cart Engine</strong> — with Tickets 19–24 executed <strong>symmetrically one ticket at a time</strong> against the strictly frozen <code>v0.6.1</code> compiler (<a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/checkout-evolution/BENCHMARK_PROTOCOL.md" target="_blank" rel="noopener">protocol</a>), graded against <strong>72 independent hidden adversarial cases</strong> and <strong>18 injected business-logic mutants</strong> (including Map frame corruption).
       </p>
 
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>Metric (18-Ticket Checkout Engine)</th>
+              <th>Metric (24-Ticket Checkout Engine)</th>
               <th>TypeScript (<code>tsc --strict</code>)</th>
               <th>Rust (<code>serde</code> + <code>serde_json</code>)</th>
-              <th>Axiom (<code>--profile=verified-release</code>)</th>
+              <th>Axiom Ablation (<code>--no-proofs</code>)</th>
+              <th>Axiom Full (<code>verified-release</code>)</th>
             </tr>
           </thead>
           <tbody>
             <tr>
               <td><strong>Implementation LOC</strong></td>
-              <td>509 LOC</td>
-              <td><span class="pill ok">289 LOC</span></td>
-              <td>390 LOC <span style="color: var(--muted); font-size: 0.82rem;">(includes inline formal contracts)</span></td>
+              <td>618 LOC</td>
+              <td><span class="pill ok">387 LOC</span></td>
+              <td>497 LOC</td>
+              <td>553 LOC <span style="color: var(--muted); font-size: 0.82rem;">(+56 LOC contracts on T19–24)</span></td>
             </tr>
             <tr>
               <td><strong>Dynamic unit test LOC</strong></td>
-              <td>329 LOC <span style="color: var(--muted); font-size: 0.82rem;">(838 total)</span></td>
-              <td>354 LOC <span style="color: var(--muted); font-size: 0.82rem;">(643 total)</span></td>
-              <td><span class="pill ok">0 LOC</span> <span style="color: var(--muted); font-size: 0.82rem;">(390 total; 332 static Z3 proofs)</span></td>
+              <td>520 LOC <span style="color: var(--muted); font-size: 0.82rem;">(1,138 total)</span></td>
+              <td>554 LOC <span style="color: var(--muted); font-size: 0.82rem;">(941 total)</span></td>
+              <td>0 LOC <span style="color: var(--muted); font-size: 0.82rem;">(497 total)</span></td>
+              <td><span class="pill ok">0 LOC</span> <span style="color: var(--muted); font-size: 0.82rem;">(553 total; 478 Z3 proofs)</span></td>
             </tr>
             <tr>
-              <td><strong>Retries across Tickets 13–18</strong></td>
-              <td><span class="pill ok">0 retries</span> <span style="color: var(--muted); font-size: 0.82rem;">(1 batch check)</span></td>
-              <td><span class="pill ok">0 retries</span> <span style="color: var(--muted); font-size: 0.82rem;">(1 batch check)</span></td>
-              <td><span class="pill ok">0 retries</span> <span style="color: var(--muted); font-size: 0.82rem;">(6/6 tickets first-shot, 1 check per ticket)</span></td>
+              <td><strong>Symmetrical T19–24 retries</strong></td>
+              <td><span class="pill ok">0 retries</span> <span style="color: var(--muted); font-size: 0.82rem;">(6/6 checks)</span></td>
+              <td><span class="pill ok">0 retries</span> <span style="color: var(--muted); font-size: 0.82rem;">(6/6 checks)</span></td>
+              <td><span class="pill ok">0 retries</span> <span style="color: var(--muted); font-size: 0.82rem;">(6/6 checks)</span></td>
+              <td><span class="pill ok">0 retries</span> <span style="color: var(--muted); font-size: 0.82rem;">(6/6 checks)</span></td>
             </tr>
             <tr>
-              <td><strong>Hidden adversarial suite (56 cases)</strong></td>
-              <td><span class="pill ok">56 / 56</span></td>
-              <td><span class="pill ok">56 / 56</span></td>
-              <td><span class="pill ok">56 / 56</span></td>
+              <td><strong>Hidden adversarial suite (72 cases)</strong></td>
+              <td><span class="pill ok">72 / 72</span></td>
+              <td><span class="pill ok">72 / 72</span></td>
+              <td>&mdash;</td>
+              <td><span class="pill ok">72 / 72</span></td>
             </tr>
             <tr>
-              <td><strong>Contract preservation (v12 &rarr; v18)</strong></td>
+              <td><strong>Contract preservation (v18 &rarr; v24)</strong></td>
               <td>&mdash;</td>
               <td>&mdash;</td>
-              <td><span class="pill ok">28 / 28 preserved</span> <span style="color: var(--muted); font-size: 0.82rem;">(<code>axiomc diff</code>, 0 broken)</span></td>
+              <td>&mdash;</td>
+              <td><span class="pill ok">40 / 40 preserved</span> <span style="color: var(--muted); font-size: 0.82rem;">(<code>axiomc diff</code>)</span></td>
             </tr>
             <tr>
-              <td><strong>Mutants caught statically (12)</strong></td>
-              <td>0 / 12</td>
-              <td>0 / 12</td>
-              <td><span class="pill ok">12 / 12</span> <span style="color: var(--muted); font-size: 0.82rem;">(universal Z3 proofs, 0 tests)</span></td>
+              <td><strong>Mutants caught statically (18)</strong></td>
+              <td>0 / 18</td>
+              <td>0 / 18</td>
+              <td>0 / 6 <span style="color: var(--muted); font-size: 0.82rem;">(T19–24 ablation)</span></td>
+              <td><span class="pill ok">18 / 18</span> <span style="color: var(--muted); font-size: 0.82rem;">(incl. Map frame corruption)</span></td>
             </tr>
             <tr>
-              <td><strong>Mutants caught by unit tests (12)</strong></td>
-              <td>11 / 12 <span style="color: var(--muted); font-size: 0.82rem;">(329 test LOC)</span></td>
-              <td><span class="pill ok">12 / 12</span> <span style="color: var(--muted); font-size: 0.82rem;">(354 test LOC)</span></td>
+              <td><strong>Mutants caught by unit tests (18)</strong></td>
+              <td>17 / 18 <span style="color: var(--muted); font-size: 0.82rem;">(520 test LOC)</span></td>
+              <td><span class="pill ok">18 / 18</span> <span style="color: var(--muted); font-size: 0.82rem;">(554 test LOC)</span></td>
+              <td>&mdash;</td>
               <td>&mdash; <span style="color: var(--muted); font-size: 0.82rem;">(0 test LOC)</span></td>
             </tr>
             <tr>
               <td><strong>Mutants escaping entire pipeline</strong></td>
-              <td><span class="pill err">1 / 12 escaped</span> <span style="color: var(--muted); font-size: 0.82rem;">(<code>M3_tax_includes_shipping</code>)</span></td>
-              <td><span class="pill ok">0 / 12 escaped</span></td>
-              <td><span class="pill ok">0 / 12 escaped</span></td>
+              <td><span class="pill err">1 / 18 escaped</span> <span style="color: var(--muted); font-size: 0.82rem;">(<code>M3_tax_includes_shipping</code>)</span></td>
+              <td><span class="pill ok">0 / 18 escaped</span></td>
+              <td><span class="pill err">6 / 6 escaped</span> <span style="color: var(--muted); font-size: 0.82rem;">(T19–24)</span></td>
+              <td><span class="pill ok">0 / 18 escaped</span></td>
             </tr>
           </tbody>
         </table>
       </div>
       <p style="color: var(--muted); font-size: 0.9rem; margin-top: 12px;">
-        <strong>Key takeaway:</strong> Rust + unit tests and Axiom achieved identical 12/12 defect detection and 56/56 hidden test accuracy, while TypeScript let 1 regression (<code>M3_tax_includes_shipping</code>) escape its 329-line test suite. Axiom achieved that parity statically before execution across the entire input domain with <strong>39.3% less total code than Rust</strong> (395 vs. 643 LOC) and <strong>53.5% less than TypeScript</strong> (395 vs. 838 LOC), 0 separately authored unit tests, and exact Map frame conditions. Run the live Rust host app embedding this verified core via <code>cargo run --offline --manifest-path examples/checkout-app/Cargo.toml</code>.
+        <strong>Key takeaway:</strong> On the frozen <code>v0.6.1</code> compiler, all four arms completed Tickets 19–24 with 0 retries (6/6 first-shot checks each). Rust + unit tests and Axiom Full achieved identical <strong>18/18</strong> defect detection and <strong>72/72</strong> hidden test accuracy, while TypeScript let 1 regression escape and the <code>--no-proofs</code> ablation let all 6/6 T19–24 mutants escape (isolating that the verification gain comes from SMT contracts, not syntax). Axiom achieved that parity statically before execution with <strong>41.2% less total code than Rust</strong> (553 vs. 941 LOC) and <strong>51.4% less than TypeScript</strong> (553 vs. 1,138 LOC). Run the live Rust host app via <code>cargo run --offline --manifest-path examples/checkout-app/Cargo.toml</code>.
       </p>
     </section>
 

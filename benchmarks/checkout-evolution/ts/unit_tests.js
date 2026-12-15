@@ -326,4 +326,195 @@ test("Ticket 18: validate_gift_card_expiry", () => {
   });
 });
 
+// Ticket 19 — Store Credit Wallet
+test("Ticket 19: apply_store_credit conservation and boundaries", () => {
+  assert.deepStrictEqual(checkout.apply_store_credit(5000, 3000), {
+    credit_used: 3000,
+    remaining_due: 2000,
+    credit_after: 0,
+  });
+  assert.deepStrictEqual(checkout.apply_store_credit(5000, 8000), {
+    credit_used: 5000,
+    remaining_due: 0,
+    credit_after: 3000,
+  });
+  assert.deepStrictEqual(checkout.apply_store_credit(0, 5000), {
+    credit_used: 0,
+    remaining_due: 0,
+    credit_after: 5000,
+  });
+  assert.deepStrictEqual(checkout.apply_store_credit(2_000_000_000, 1_000_000_000), {
+    credit_used: 1_000_000_000,
+    remaining_due: 1_000_000_000,
+    credit_after: 0,
+  });
+  for (const [total, credit] of [
+    [0, 0],
+    [1234, 567],
+    [567, 1234],
+    [2_000_000_000, 1_000_000_000],
+  ]) {
+    const res = checkout.apply_store_credit(total, credit);
+    assert.strictEqual(res.credit_used + res.remaining_due, total);
+    assert.strictEqual(res.credit_used + res.credit_after, credit);
+  }
+  assert.throws(() => checkout.apply_store_credit(-1, 100), RangeError);
+  assert.throws(() => checkout.apply_store_credit(100, 1_000_000_001), RangeError);
+});
+
+// Ticket 20 — Tiered Bulk Quantity Discount
+test("Ticket 20: bulk_discount_pct tiers and boundaries", () => {
+  assert.strictEqual(checkout.bulk_discount_pct(1), 0);
+  assert.strictEqual(checkout.bulk_discount_pct(4), 0);
+  assert.strictEqual(checkout.bulk_discount_pct(5), 5);
+  assert.strictEqual(checkout.bulk_discount_pct(19), 5);
+  assert.strictEqual(checkout.bulk_discount_pct(20), 10);
+  assert.strictEqual(checkout.bulk_discount_pct(99), 10);
+  assert.strictEqual(checkout.bulk_discount_pct(100), 15);
+  assert.strictEqual(checkout.bulk_discount_pct(10_000), 15);
+  assert.throws(() => checkout.bulk_discount_pct(0), RangeError);
+  assert.throws(() => checkout.bulk_discount_pct(10_001), RangeError);
+});
+
+// Ticket 21 — Restocking Fee on Non-Defective Returns
+test("Ticket 21: net_return_refund defective, non-defective, and conservation", () => {
+  assert.deepStrictEqual(checkout.net_return_refund(10_000, true), {
+    restock_fee: 0,
+    refund_to_customer: 10_000,
+  });
+  assert.deepStrictEqual(checkout.net_return_refund(10_000, false), {
+    restock_fee: 1500,
+    refund_to_customer: 8500,
+  });
+  // floor division check: floor(999 * 15 / 100) = 149
+  assert.deepStrictEqual(checkout.net_return_refund(999, false), {
+    restock_fee: 149,
+    refund_to_customer: 850,
+  });
+  assert.deepStrictEqual(checkout.net_return_refund(0, false), {
+    restock_fee: 0,
+    refund_to_customer: 0,
+  });
+  assert.deepStrictEqual(checkout.net_return_refund(2_000_000_000, false), {
+    restock_fee: 300_000_000,
+    refund_to_customer: 1_700_000_000,
+  });
+  for (const paid of [0, 1, 7, 999, 10_000, 2_000_000_000]) {
+    for (const def of [true, false]) {
+      const res = checkout.net_return_refund(paid, def);
+      assert.strictEqual(res.restock_fee + res.refund_to_customer, paid);
+    }
+  }
+  assert.throws(() => checkout.net_return_refund(-1, false), RangeError);
+  assert.throws(() => checkout.net_return_refund(2_000_000_001, true), RangeError);
+});
+
+// Ticket 22 — Promotional Cap on Stacked Savings
+test("Ticket 22: capped_checkout_discount cap, floor division, and invariants", () => {
+  assert.strictEqual(checkout.capped_checkout_discount(10_000, 4000, 30), 3000);
+  assert.strictEqual(checkout.capped_checkout_discount(10_000, 2000, 30), 2000);
+  assert.strictEqual(checkout.capped_checkout_discount(999, 500, 25), 249);
+  assert.strictEqual(checkout.capped_checkout_discount(10_000, 5000, 0), 0);
+  assert.strictEqual(checkout.capped_checkout_discount(10_000, 15_000, 100), 10_000);
+  for (const [sub, raw, pct] of [
+    [0, 0, 0],
+    [999, 500, 33],
+    [1_000_000_000, 1_000_000_000, 100],
+    [1_000_000_000, 100, 50],
+  ]) {
+    const pct_cap = Math.floor((sub * pct) / 100);
+    const res = checkout.capped_checkout_discount(sub, raw, pct);
+    assert.ok(res <= raw);
+    assert.ok(res <= pct_cap);
+    assert.ok(res <= sub);
+  }
+  assert.throws(() => checkout.capped_checkout_discount(1000, 100, 101), RangeError);
+  assert.throws(() => checkout.capped_checkout_discount(-1, 100, 10), RangeError);
+});
+
+// Ticket 23 — Single-Use Coupon Ledger
+test("Ticket 23: redeem_coupon_once single-use, immutability, and frame preservation", () => {
+  const empty = {};
+  const r1 = checkout.redeem_coupon_once(empty, "SAVE10", 1001);
+  assert.deepStrictEqual(r1, { ok: true, value: { SAVE10: 1001 } });
+  // original map must not be mutated
+  assert.deepStrictEqual(empty, {});
+
+  const r2 = checkout.redeem_coupon_once(r1.value, "WELCOME20", 1002);
+  assert.deepStrictEqual(r2, {
+    ok: true,
+    value: { SAVE10: 1001, WELCOME20: 1002 },
+  });
+  // previous map unchanged
+  assert.deepStrictEqual(r1.value, { SAVE10: 1001 });
+  // existing entry preserved
+  assert.strictEqual(r2.value.SAVE10, 1001);
+
+  // duplicate coupon rejected
+  const dup = checkout.redeem_coupon_once(r2.value, "SAVE10", 1003);
+  assert.deepStrictEqual(dup, { ok: false, error: "coupon already redeemed" });
+
+  // Object.prototype key should not false-positive
+  const protoKey = checkout.redeem_coupon_once(r2.value, "toString", 1004);
+  assert.strictEqual(protoKey.ok, true);
+  assert.strictEqual(protoKey.value.toString, 1004);
+  assert.strictEqual(protoKey.value.SAVE10, 1001);
+  assert.strictEqual(protoKey.value.WELCOME20, 1002);
+});
+
+// Ticket 24 — Three-Way Payment Split
+test("Ticket 24: split_payment_three_way ordering and conservation", () => {
+  // Credit covers all
+  assert.deepStrictEqual(checkout.split_payment_three_way(5000, 7000, 3000), {
+    credit_used: 5000,
+    gift_used: 0,
+    card_charge: 0,
+    credit_after: 2000,
+    gift_after: 3000,
+  });
+  // Credit + gift cover all
+  assert.deepStrictEqual(checkout.split_payment_three_way(5000, 2000, 4000), {
+    credit_used: 2000,
+    gift_used: 3000,
+    card_charge: 0,
+    credit_after: 0,
+    gift_after: 1000,
+  });
+  // All three used
+  assert.deepStrictEqual(checkout.split_payment_three_way(10_000, 2500, 3500), {
+    credit_used: 2500,
+    gift_used: 3500,
+    card_charge: 4000,
+    credit_after: 0,
+    gift_after: 0,
+  });
+  // Max OrderTotal = 2_000_000_000 with max credit + max gift
+  assert.deepStrictEqual(
+    checkout.split_payment_three_way(2_000_000_000, 1_000_000_000, 1_000_000_000),
+    {
+      credit_used: 1_000_000_000,
+      gift_used: 1_000_000_000,
+      card_charge: 0,
+      credit_after: 0,
+      gift_after: 0,
+    }
+  );
+  // Conservation across cases
+  for (const [total, credit, gift] of [
+    [0, 0, 0],
+    [0, 500, 500],
+    [1000, 0, 0],
+    [1000, 300, 400],
+    [1000, 300, 900],
+    [2_000_000_000, 500_000_000, 700_000_000],
+  ]) {
+    const res = checkout.split_payment_three_way(total, credit, gift);
+    assert.strictEqual(res.credit_used + res.gift_used + res.card_charge, total);
+    assert.strictEqual(res.credit_used + res.credit_after, credit);
+    assert.strictEqual(res.gift_used + res.gift_after, gift);
+  }
+  assert.throws(() => checkout.split_payment_three_way(-1, 0, 0), RangeError);
+  assert.throws(() => checkout.split_payment_three_way(100, 0, 1_000_000_001), RangeError);
+});
+
 console.log(`All ${passed} unit test suites passed.`);
