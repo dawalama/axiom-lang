@@ -373,11 +373,11 @@ pub fn bogo_half_off_total(unit_cents: u64, qty: u64) -> u64 {
     assert!((unit_cents <= 1000000000u64), "Axiom boundary precondition violated in `bogo_half_off_total`: parameter `unit_cents` violates refinement `self <= 1000000000`");
     assert!(((qty >= 1u64) && (qty <= 10000u64)), "Axiom boundary precondition violated in `bogo_half_off_total`: parameter `qty` violates refinement `self >= 1 and self <= 10000`");
     assert!((axiom_rt::mul_u64(unit_cents, qty) <= 1000000000u64), "Axiom boundary precondition violated in `bogo_half_off_total`: requires `unit_cents * qty <= 1000000000`");
-    let mut gross: u64 = axiom_rt::mul_u64(unit_cents, qty);
+    let mut total: u64 = axiom_rt::mul_u64(unit_cents, qty);
     let mut discounted_items: u64 = axiom_rt::div_u64(qty, 2u64);
     let mut savings_per_item: u64 = axiom_rt::div_u64(unit_cents, 2u64);
-    let mut total_savings: u64 = axiom_rt::mul_u64(discounted_items, savings_per_item);
-    return axiom_rt::sub_u64(gross, total_savings);
+    let mut savings: u64 = axiom_rt::mul_u64(discounted_items, savings_per_item);
+    return axiom_rt::sub_u64(total, savings);
 }
 
 pub fn bogo_half_off_total_checked(unit_cents: u64, qty: u64) -> Result<u64, axiom_rt::BoundaryErr> {
@@ -391,8 +391,8 @@ pub fn allocate_refund(refund_amount: u64, gift_used: u64, card_charge: u64) -> 
     assert!((refund_amount <= 2000000000u64), "Axiom boundary precondition violated in `allocate_refund`: parameter `refund_amount` violates refinement `self <= 2000000000`");
     assert!((gift_used <= 2000000000u64), "Axiom boundary precondition violated in `allocate_refund`: parameter `gift_used` violates refinement `self <= 2000000000`");
     assert!((card_charge <= 2000000000u64), "Axiom boundary precondition violated in `allocate_refund`: parameter `card_charge` violates refinement `self <= 2000000000`");
-    assert!((refund_amount <= axiom_rt::add_u64(gift_used, card_charge)), "Axiom boundary precondition violated in `allocate_refund`: requires `refund_amount <= gift_used + card_charge`");
     assert!((axiom_rt::add_u64(gift_used, card_charge) <= 2000000000u64), "Axiom boundary precondition violated in `allocate_refund`: requires `gift_used + card_charge <= 2000000000`");
+    assert!((refund_amount <= axiom_rt::add_u64(gift_used, card_charge)), "Axiom boundary precondition violated in `allocate_refund`: requires `refund_amount <= gift_used + card_charge`");
     if (refund_amount <= card_charge) {
         return RefundSplit { to_card: refund_amount, to_gift: 0u64 };
     } else {
@@ -404,8 +404,8 @@ pub fn allocate_refund_checked(refund_amount: u64, gift_used: u64, card_charge: 
     if !((refund_amount <= 2000000000u64)) { return Err(axiom_rt::BoundaryErr::new("Axiom boundary precondition violated in `allocate_refund`: parameter `refund_amount` violates refinement `self <= 2000000000`")); }
     if !((gift_used <= 2000000000u64)) { return Err(axiom_rt::BoundaryErr::new("Axiom boundary precondition violated in `allocate_refund`: parameter `gift_used` violates refinement `self <= 2000000000`")); }
     if !((card_charge <= 2000000000u64)) { return Err(axiom_rt::BoundaryErr::new("Axiom boundary precondition violated in `allocate_refund`: parameter `card_charge` violates refinement `self <= 2000000000`")); }
-    if !((refund_amount <= axiom_rt::add_u64(gift_used, card_charge))) { return Err(axiom_rt::BoundaryErr::new("Axiom boundary precondition violated in `allocate_refund`: requires `refund_amount <= gift_used + card_charge`")); }
     if !((axiom_rt::add_u64(gift_used, card_charge) <= 2000000000u64)) { return Err(axiom_rt::BoundaryErr::new("Axiom boundary precondition violated in `allocate_refund`: requires `gift_used + card_charge <= 2000000000`")); }
+    if !((refund_amount <= axiom_rt::add_u64(gift_used, card_charge))) { return Err(axiom_rt::BoundaryErr::new("Axiom boundary precondition violated in `allocate_refund`: requires `refund_amount <= gift_used + card_charge`")); }
     Ok(allocate_refund(refund_amount, gift_used, card_charge))
 }
 
@@ -413,10 +413,9 @@ pub fn record_refund_tx(seen: std::collections::BTreeMap<String, u64>, refund_id
     assert!((amount <= 2000000000u64), "Axiom boundary precondition violated in `record_refund_tx`: parameter `amount` violates refinement `self <= 2000000000`");
     if seen.clone().contains_key(&refund_id.clone()) {
         return Err("duplicate refund_id".to_string());
-    } else {
-        let mut updated: std::collections::BTreeMap<String, u64> = { let mut __m = seen.clone(); __m.insert(refund_id.clone(), amount); __m };
-        return Ok(updated.clone());
     }
+    let mut updated: std::collections::BTreeMap<String, u64> = { let mut __m = seen.clone(); __m.insert(refund_id.clone(), amount); __m };
+    return Ok(updated.clone());
 }
 
 pub fn record_refund_tx_checked(seen: std::collections::BTreeMap<String, u64>, refund_id: String, amount: u64) -> Result<Result<std::collections::BTreeMap<String, u64>, String>, axiom_rt::BoundaryErr> {

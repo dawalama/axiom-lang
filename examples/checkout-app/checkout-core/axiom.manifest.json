@@ -13,13 +13,13 @@
   "sources": [
     {
       "path": "benchmarks/checkout-evolution/axiom/checkout_v18.ax",
-      "sha256": "e61281cb0ed27652958de32b73e866edc5026b94ff16b9bec45850af9af5635f"
+      "sha256": "9a2aa524b348c9d4d80d207f9fec39e3c7673d5f89586786eb5fa97f9d88be5c"
     }
   ],
   "target": "rust-lib",
   "verification": {
     "failed": 0,
-    "proved": 305,
+    "proved": 332,
     "unknown": 0
   },
   "verification_manifest": {

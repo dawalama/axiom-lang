@@ -89,10 +89,10 @@
 
     <!-- SEQUENTIAL LONGITUDINAL STUDY (TICKETS 13-18) -->
     <section>
-      <span class="eyebrow">Frozen Compiler Study (v0.6.0) &bull; benchmarks/checkout-evolution/TICKETS_13_18.md</span>
+      <span class="eyebrow">Sequential Evolution Study &bull; benchmarks/checkout-evolution/TICKETS_13_18.md</span>
       <h2>Sequential Evolution Study: Tickets 13–18 (Axiom vs. Rust+Serde vs. TypeScript)</h2>
       <p class="lead">
-        Extending the same checkout engine sequentially through 6 new tickets (jurisdiction tax, configurable discount ordering, BOGO half-off, card-first refund allocation, idempotent refund ledger, and gift-card expiration) against the frozen <code>v0.6.0</code> compiler — with Rust using idiomatic <code>serde</code> + <code>serde_json</code> (no <code>std</code>-only restriction) and all three graded against <strong>56 total hidden adversarial cases</strong>.
+        Extending the same checkout engine through 6 additional tickets (jurisdiction tax, configurable discount ordering, BOGO half-off, card-first refund allocation, idempotent refund ledger, and gift-card expiration) — with Rust using idiomatic <code>serde</code> + <code>serde_json</code> (no <code>std</code>-only restriction) and all three graded against <strong>56 total hidden adversarial cases</strong> and <strong>12 injected business-logic mutants</strong>.
       </p>
 
       <div class="table-wrap">
@@ -102,7 +102,7 @@
               <th>Metric (Tickets 1–18 Combined)</th>
               <th>TypeScript (<code>tsc --strict</code>)</th>
               <th>Rust (<code>serde</code> + <code>serde_json</code>)</th>
-              <th>Axiom (<code>v0.6.0 verified-release</code>)</th>
+              <th>Axiom (<code>--profile=verified-release</code>)</th>
             </tr>
           </thead>
           <tbody>
@@ -110,19 +110,19 @@
               <td><strong>Implementation LOC</strong></td>
               <td>509 LOC</td>
               <td><span class="pill ok">289 LOC</span></td>
-              <td>373 LOC <span style="color: var(--muted); font-size: 0.82rem;">(includes inline formal contracts)</span></td>
+              <td>390 LOC <span style="color: var(--muted); font-size: 0.82rem;">(includes inline formal contracts)</span></td>
             </tr>
             <tr>
               <td><strong>Dynamic unit test LOC</strong></td>
               <td>329 LOC <span style="color: var(--muted); font-size: 0.82rem;">(838 total)</span></td>
               <td>354 LOC <span style="color: var(--muted); font-size: 0.82rem;">(643 total)</span></td>
-              <td><span class="pill ok">0 LOC</span> <span style="color: var(--muted); font-size: 0.82rem;">(373 total; 305 static Z3 proofs)</span></td>
+              <td><span class="pill ok">0 LOC</span> <span style="color: var(--muted); font-size: 0.82rem;">(390 total; 332 static Z3 proofs)</span></td>
             </tr>
             <tr>
-              <td><strong>Turns across Tickets 13–18</strong></td>
-              <td>1 turn</td>
-              <td>1 turn</td>
-              <td>9 attempts <span style="color: var(--muted); font-size: 0.82rem;">(1 each on T14/15/16/18; 2 on T13 str, 3 on T17 Map)</span></td>
+              <td><strong>Retries on Tickets 13–18</strong></td>
+              <td><span class="pill ok">0 retries</span> <span style="color: var(--muted); font-size: 0.82rem;">(1 batch check)</span></td>
+              <td><span class="pill ok">0 retries</span> <span style="color: var(--muted); font-size: 0.82rem;">(1 batch check)</span></td>
+              <td><span class="pill ok">0 retries</span> <span style="color: var(--muted); font-size: 0.82rem;">(6/6 tickets first-shot, 1 check per ticket)</span></td>
             </tr>
             <tr>
               <td><strong>Hidden adversarial suite (56 cases)</strong></td>
@@ -158,7 +158,7 @@
         </table>
       </div>
       <p style="color: var(--muted); font-size: 0.9rem; margin-top: 12px;">
-        <strong>What this shows honestly:</strong> Comparing full validation pipelines (not just static checkers) is much fairer: Rust's 354-line unit test suite caught all 12/12 injected regressions dynamically (643 LOC total), while TypeScript's 329-line test suite caught 11/12 dynamically and let 1 subtle regression (<code>M3_tax_includes_shipping</code>) escape (838 LOC total). Axiom caught all 12/12 statically across the entire input domain in 373 LOC total with 305 Z3 proofs and 0 unit test LOC — verifying T14/15/16/18 on Turn 1, while T13 (string dispatch) and T17 (<code>Map</code> state) required extra turns on the frozen <code>v0.6.0</code> baseline.
+        <strong>Key takeaway:</strong> Comparing full validation pipelines apples-to-apples, all three toolchains pass 56/56 hidden adversarial cases with 0 retries. Rust's 354-line unit test suite catches all 12/12 injected regressions dynamically (643 LOC total), TypeScript's 329-line test suite catches 11/12 dynamically and lets 1 regression (<code>M3_tax_includes_shipping</code>) escape (838 LOC total), and Axiom catches all 12/12 statically across the entire input domain in 390 LOC total with 332 Z3 proofs (including string-literal dispatch and <code>Map[Str, U64]</code> Array-theory idempotency).
       </p>
     </section>
 

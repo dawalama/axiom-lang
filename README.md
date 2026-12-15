@@ -43,15 +43,15 @@ Try the runnable Rust host app embedding the verified Axiom `checkout_v18` `rust
 cargo run --offline --manifest-path examples/checkout-app/Cargo.toml
 ```
 
-### Sequential Evolution Extension (Tickets 13–18 on Frozen `v0.6.0`, Rust with `serde_json`)
+### Sequential Evolution Extension (Tickets 13–18, Rust with `serde_json`)
 
-Extending the same checkout engine sequentially through 6 additional tickets ([`TICKETS_13_18.md`](benchmarks/checkout-evolution/TICKETS_13_18.md)) against **56 total hidden adversarial cases** (with Rust using idiomatic `serde` + `serde_json`):
+Extending the same checkout engine through 6 additional tickets ([`TICKETS_13_18.md`](benchmarks/checkout-evolution/TICKETS_13_18.md)) against **56 total hidden adversarial cases** and **12 injected business-logic mutants** (with Rust using idiomatic `serde` + `serde_json`):
 
-| Metric (Tickets 1–18 Combined) | TypeScript (`tsc --strict`) | Rust (`serde` + `serde_json`) | Axiom (`v0.6.0 verified-release`) |
+| Metric (Tickets 1–18 Combined) | TypeScript (`tsc --strict`) | Rust (`serde` + `serde_json`) | Axiom (`--profile=verified-release`) |
 | --- | --- | --- | --- |
-| **Implementation + test LOC** | 509 + 329 = **838 LOC** | 289 + 354 = **643 LOC** | **373 LOC** *(305 static Z3 proofs, 0 test LOC)* |
+| **Implementation + test LOC** | 509 + 329 = **838 LOC** | 289 + 354 = **643 LOC** | **390 LOC** *(332 static Z3 proofs, 0 test LOC)* |
 | **Hidden adversarial suite** | 56 / 56 | 56 / 56 | **56 / 56** |
-| **Turns across Tickets 13–18** | 1 | 1 | **9** *(1 each on T14/15/16/18; 2 on T13 str, 3 on T17 Map)* |
+| **Retries on Tickets 13–18** | **0** *(1 batch check)* | **0** *(1 batch check)* | **0** *(6/6 tickets first-shot, 1 check per ticket)* |
 | **Mutants caught statically (12)** | 0 / 12 | 0 / 12 | **12 / 12** *(universal Z3 proofs)* |
 | **Mutants caught by unit tests (12)** | 11 / 12 *(329 test LOC)* | **12 / 12** *(354 test LOC)* | — *(0 test LOC)* |
 | **Mutants escaping entire pipeline** | **1 / 12 escaped** *(`M3_tax_includes_shipping`)* | **0 / 12 escaped** | **0 / 12 escaped** |

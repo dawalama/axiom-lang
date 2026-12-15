@@ -274,8 +274,11 @@ fn vip_discount_pct(subtotal: Money) -> Pct
 
 // Ticket 13 — Jurisdiction-Specific Tax Policy
 fn jurisdiction_tax_bps(region_code: Str) -> Result[TaxBps, Str]
-    ensures (not is_ok(result) or unwrap_ok(result) <= 1900)
-    ensures (not is_ok(result) or unwrap_ok(result) == 825 or unwrap_ok(result) == 888 or unwrap_ok(result) == 0 or unwrap_ok(result) == 1900)
+    ensures (region_code != "US-CA" or (is_ok(result) and unwrap_ok(result) == 825))
+    ensures (region_code != "US-NY" or (is_ok(result) and unwrap_ok(result) == 888))
+    ensures (region_code != "US-OR" or (is_ok(result) and unwrap_ok(result) == 0))
+    ensures (region_code != "EU-DE" or (is_ok(result) and unwrap_ok(result) == 1900))
+    ensures (region_code == "US-CA" or region_code == "US-NY" or region_code == "US-OR" or region_code == "EU-DE" or is_err(result))
 {
     if (region_code == "US-CA") {
         return Ok(825);

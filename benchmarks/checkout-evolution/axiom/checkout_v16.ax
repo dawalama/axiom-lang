@@ -279,8 +279,11 @@ fn vip_discount_pct(subtotal: Money) -> Pct
 
 // Ticket 13 — Jurisdiction-Specific Tax Policy
 fn jurisdiction_tax_bps(region_code: Str) -> Result[TaxBps, Str]
-    ensures (not is_ok(result) or unwrap_ok(result) <= 1900)
-    ensures (not is_ok(result) or unwrap_ok(result) == 825 or unwrap_ok(result) == 888 or unwrap_ok(result) == 0 or unwrap_ok(result) == 1900)
+    ensures (region_code != "US-CA" or (is_ok(result) and unwrap_ok(result) == 825))
+    ensures (region_code != "US-NY" or (is_ok(result) and unwrap_ok(result) == 888))
+    ensures (region_code != "US-OR" or (is_ok(result) and unwrap_ok(result) == 0))
+    ensures (region_code != "EU-DE" or (is_ok(result) and unwrap_ok(result) == 1900))
+    ensures (region_code == "US-CA" or region_code == "US-NY" or region_code == "US-OR" or region_code == "EU-DE" or is_err(result))
 {
     if (region_code == "US-CA") {
         return Ok(825);
@@ -318,23 +321,28 @@ fn bogo_half_off_total(unit_cents: Money, qty: Qty) -> Money
     ensures (result <= unit_cents * qty)
     ensures (result >= (unit_cents * qty) / 2)
 {
-    let gross: Money = unit_cents * qty;
+    let total: Money = unit_cents * qty;
     let discounted_items: U64 = qty / 2;
     let savings_per_item: U64 = unit_cents / 2;
-    let total_savings: U64 = discounted_items * savings_per_item;
-    return gross - total_savings;
+    let savings: U64 = discounted_items * savings_per_item;
+    return total - savings;
 }
 
 // Ticket 16 — Proportional Refund Allocation (Card First, Then Gift Card)
-fn allocate_refund(refund_amount: OrderTotal, gift_used: OrderTotal, card_charge: OrderTotal) -> RefundSplit
-    requires (refund_amount <= gift_used + card_charge)
+fn allocate_refund(
+    refund_amount: OrderTotal,
+    gift_used: OrderTotal,
+    card_charge: OrderTotal,
+) -> RefundSplit
     requires (gift_used + card_charge <= 2000000000)
-    ensures (result.to_card + result.to_gift == refund_amount)
-    ensures (result.to_card <= card_charge)
+    requires (refund_amount <= gift_used + card_charge)
     ensures (result.to_card <= refund_amount)
-    ensures (result.to_gift <= gift_used)
+    ensures (result.to_card <= card_charge)
     ensures (refund_amount > card_charge or result.to_card == refund_amount)
     ensures (refund_amount <= card_charge or result.to_card == card_charge)
+    ensures (result.to_gift == refund_amount - result.to_card)
+    ensures (result.to_card + result.to_gift == refund_amount)
+    ensures (result.to_gift <= gift_used)
 {
     if (refund_amount <= card_charge) {
         return RefundSplit {
