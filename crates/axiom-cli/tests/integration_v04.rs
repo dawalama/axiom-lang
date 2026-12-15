@@ -1325,3 +1325,69 @@ fn run_matrix() -> Unit {
     let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(report["passed"], 1);
 }
+
+#[test]
+fn diff_and_check_compat_require_approval_for_nested_refinement_and_spec_helper_changes() {
+    let dir = unique_temp_dir("compat_v091");
+
+    // 1. Nested List[Limit] refinement tightening must fail check-compat and set spec_approval_required=true in diff.
+    let list_old = dir.join("list_old.ax");
+    let list_new = dir.join("list_new.ax");
+    fs::write(
+        &list_old,
+        "type Limit = U64 where (self <= 100);\npub fn count(xs: List[Limit]) -> U64 { return list_len(xs); }\n",
+    )
+    .unwrap();
+    fs::write(
+        &list_new,
+        "type Limit = U64 where (self <= 50);\npub fn count(xs: List[Limit]) -> U64 { return list_len(xs); }\n",
+    )
+    .unwrap();
+
+    let diff_list = Command::new(axiomc())
+        .args([
+            "diff",
+            list_old.to_str().unwrap(),
+            list_new.to_str().unwrap(),
+            "--format=json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(diff_list.status.code(), Some(1));
+    let j_list: serde_json::Value = serde_json::from_slice(&diff_list.stdout).unwrap();
+    assert_eq!(j_list["comparison_complete"], true);
+    assert_eq!(j_list["spec_approval_required"], true);
+
+    // 2. Helper function referenced by `requires` changed -> diff sets comparison_complete=true, spec_approval_required=true.
+    let helper_old = dir.join("helper_old.ax");
+    let helper_new = dir.join("helper_new.ax");
+    fs::write(
+        &helper_old,
+        "fn eligible(x: U64) -> Bool { return x <= 100; }\npub fn accept(x: U64) -> U64 requires (eligible(x)) { return x; }\n",
+    )
+    .unwrap();
+    fs::write(
+        &helper_new,
+        "fn eligible(x: U64) -> Bool { return x <= 50; }\npub fn accept(x: U64) -> U64 requires (eligible(x)) { return x; }\n",
+    )
+    .unwrap();
+
+    let diff_helper = Command::new(axiomc())
+        .args([
+            "diff",
+            helper_old.to_str().unwrap(),
+            helper_new.to_str().unwrap(),
+            "--format=json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(diff_helper.status.code(), Some(1));
+    let j_helper: serde_json::Value = serde_json::from_slice(&diff_helper.stdout).unwrap();
+    assert_eq!(j_helper["comparison_complete"], true);
+    assert_eq!(j_helper["spec_approval_required"], true);
+    assert!(j_helper["contracts_broken"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["id"] == "AX-COMPAT-006"));
+}

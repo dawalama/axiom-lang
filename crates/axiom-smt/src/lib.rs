@@ -509,7 +509,17 @@ impl<'a> Builder<'a> {
 
     // Contract predicates belong on their respective side of the implication.
     fn contract_predicates(&mut self, term: &Term) -> Vec<String> {
+        let mut visited = HashSet::new();
+        self.contract_predicates_inner(term, &mut visited)
+    }
+
+    fn contract_predicates_inner(
+        &mut self,
+        term: &Term,
+        visited: &mut HashSet<String>,
+    ) -> Vec<String> {
         let mut predicates = Vec::new();
+        let mut struct_info: Option<(String, Vec<(String, Type)>)> = None;
         let mut ty = &term.ty;
         while let Type::Named(name) = ty {
             if let Some(alias) = self.checked.aliases.get(name) {
@@ -518,14 +528,34 @@ impl<'a> Builder<'a> {
             } else {
                 if let Some(info) = self.checked.structs.get(name) {
                     predicates.extend(info.invariants.iter().cloned());
+                    struct_info = Some((name.clone(), info.fields.clone()));
                 }
                 break;
             }
         }
-        predicates
+        let mut out: Vec<String> = predicates
             .iter()
             .map(|p| self.predicate_goal(p, term))
-            .collect()
+            .collect();
+        if let Some((struct_name, fields)) = struct_info {
+            if visited.insert(struct_name.clone()) {
+                let base_sort = self.sort_of(&Type::Named(struct_name.clone()));
+                for (field_name, field_ty) in fields {
+                    let fname =
+                        format!("field_{}_{}", sanitize(&struct_name), sanitize(&field_name));
+                    let fsort = self.sort_of(&field_ty);
+                    self.declare_fun(&fname, &[&base_sort], &fsort);
+                    let field_term = Term {
+                        smt: format!("({fname} {})", term.smt),
+                        ty: field_ty,
+                    };
+                    self.assume_bounds(&field_term);
+                    out.extend(self.contract_predicates_inner(&field_term, visited));
+                }
+                visited.remove(&struct_name);
+            }
+        }
+        out
     }
 
     fn assume_refinement(&mut self, term: &Term) {

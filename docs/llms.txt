@@ -118,7 +118,7 @@
 - `AX-TERM-001` through `AX-TERM-003` cover missing, negative or non-decreasing termination metrics.
 - `AX-PROOF-011` / `AX-PROOF-012` indicate an unproved assertion or an unguarded extraction.
 - `AX-SPEC-001` / `AX-SPEC-002` / `AX-SPEC-003`: Contradictory preconditions, trivial postcondition warning, contradictory/unsatisfiable postconditions.
-- `AX-COMPAT-004` / `AX-COMPAT-005` / `AX-COMPAT-003`: Precondition tightened, postcondition weakened/changed, capability escalated (`spec_approval_required: true`).
+- `AX-COMPAT-003` / `AX-COMPAT-004` / `AX-COMPAT-005` / `AX-COMPAT-006`: Capability escalated, precondition/nested-refinement tightened, postcondition/return-refinement weakened, or specification helper function changed (`spec_approval_required: true`).
 - `AX-SMT-001`..`AX-SMT-004`: Missing Z3, unknown proof result, solver error, `F64` used in specification.
 - `AX-SMT-005` indicates missing semantic information during verification. Treat it as a compiler failure.
 

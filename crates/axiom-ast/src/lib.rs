@@ -640,7 +640,7 @@ impl Diagnostic {
     pub fn failure_kind(&self) -> FailureKind {
         match self.id.as_str() {
             "AX-COMPAT-001" | "AX-COMPAT-002" | "AX-COMPAT-003" | "AX-COMPAT-004"
-            | "AX-COMPAT-005" => FailureKind::Compatibility,
+            | "AX-COMPAT-005" | "AX-COMPAT-006" => FailureKind::Compatibility,
             "AX-PROOF-001" | "AX-PROOF-002" | "AX-PROOF-004" | "AX-PROOF-007" | "AX-PROOF-008"
             | "AX-PROOF-009" => FailureKind::Contract,
             "AX-PROOF-003" | "AX-PROOF-005" | "AX-PROOF-006" | "AX-PROOF-011" | "AX-PROOF-012"

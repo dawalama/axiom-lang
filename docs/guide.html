@@ -353,7 +353,7 @@ let out = transfer_with_fee(bal, recv, req.amount, req.fee_bps);</code></pre>
             <tr><td><code>AX-PROOF-011 / 012</code></td><td>Unproved assertion or unguarded Option or Result extraction</td></tr>
             <tr><td><code>AX-TERM-001..003</code></td><td>Missing, negative or non-decreasing termination metric</td></tr>
             <tr><td><code>AX-SPEC-001 / 002 / 003</code></td><td>Contradictory/vacuous preconditions (error), trivial/tautological postcondition (warning), contradictory/unsatisfiable postconditions (error)</td></tr>
-            <tr><td><code>AX-COMPAT-004 / 005 / 003</code></td><td>Precondition tightened, postcondition weakened/changed, or capability escalated (<code>spec_approval_required: true</code>)</td></tr>
+            <tr><td><code>AX-COMPAT-003..006</code></td><td>Capability escalated, precondition or nested parameter refinement tightened, postcondition or nested return refinement weakened, or specification helper changed (<code>spec_approval_required: true</code>)</td></tr>
             <tr><td><code>AX-SMT-001..005</code></td><td>Missing Z3 binary (hard error in <code>verified-release</code>), unknown solver result, solver error, <code>F64</code> in a specification, or missing semantic information</td></tr>
           </tbody>
         </table>

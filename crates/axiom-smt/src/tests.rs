@@ -1568,3 +1568,204 @@ fn strict_machine_arithmetic_rejects_each_first_invalid_value() {
         );
     }
 }
+
+fn check_compat_sources(old_src: &str, new_src: &str) -> VerifyResult {
+    let old_parsed = axiom_parser::parse(old_src);
+    assert!(
+        old_parsed.diagnostics.is_empty(),
+        "{:?}",
+        old_parsed.diagnostics
+    );
+    let old_checked = axiom_types::check(&old_parsed.program);
+    assert!(
+        old_checked.diagnostics.is_empty(),
+        "{:?}",
+        old_checked.diagnostics
+    );
+
+    let new_parsed = axiom_parser::parse(new_src);
+    assert!(
+        new_parsed.diagnostics.is_empty(),
+        "{:?}",
+        new_parsed.diagnostics
+    );
+    let new_checked = axiom_types::check(&new_parsed.program);
+    assert!(
+        new_checked.diagnostics.is_empty(),
+        "{:?}",
+        new_checked.diagnostics
+    );
+
+    check_compat(
+        &old_parsed.program,
+        &old_checked.program,
+        &old_checked.expr_types,
+        &new_parsed.program,
+        &new_checked.program,
+        &new_checked.expr_types,
+        &VerifyOptions::default(),
+    )
+}
+
+#[test]
+fn compat_detects_nested_refinement_tightening_and_return_weakening() {
+    if skip_without_z3() {
+        return;
+    }
+
+    // All 6 parameter shapes + Enum payload: tightening Limit from <= 100 to <= 50 must emit AX-COMPAT-004.
+    let cases = [
+        ("direct", "fn f(x: Limit) -> U64 { return x; }"),
+        ("list", "fn f(xs: List[Limit]) -> U64 { return list_len(xs); }"),
+        ("map_val", "fn f(m: Map[Str, Limit]) -> U64 { return map_len(m); }"),
+        ("option", "fn f(o: Option[Limit]) -> Bool { return is_some(o); }"),
+        ("result_ok", "fn f(r: Result[Limit, Str]) -> Bool { return is_ok(r); }"),
+        ("struct_field", "struct Wrap { x: Limit }\nfn f(w: Wrap) -> U64 { return w.x; }"),
+        ("struct_list", "struct Bag { xs: List[Limit] }\nfn f(b: Bag) -> U64 { return list_len(b.xs); }"),
+        ("enum_payload", "enum Entry { Val(Limit), Empty }\nfn f(e: Entry) -> U64 { match (e) { Entry::Val(v) => { return v; } Entry::Empty => { return 0; } } }"),
+    ];
+
+    for (label, body) in cases {
+        let old_src = format!("type Limit = U64 where (self <= 100);\n{body}");
+        let new_src = format!("type Limit = U64 where (self <= 50);\n{body}");
+        let res = check_compat_sources(&old_src, &new_src);
+        assert!(
+            res.diagnostics.iter().any(|d| d.id == "AX-COMPAT-004"),
+            "case `{label}` should detect tightened nested refinement with AX-COMPAT-004: {:?}",
+            res.diagnostics
+        );
+    }
+
+    // Relaxing a nested parameter refinement (<= 50 -> <= 100) must remain compatible.
+    let relax_old = "type Limit = U64 where (self <= 50);\nfn f(xs: List[Limit]) -> U64 { return list_len(xs); }";
+    let relax_new = "type Limit = U64 where (self <= 100);\nfn f(xs: List[Limit]) -> U64 { return list_len(xs); }";
+    let relax_res = check_compat_sources(relax_old, relax_new);
+    assert!(
+        !relax_res.has_errors(),
+        "relaxing nested parameter refinement should be compatible: {:?}",
+        relax_res.diagnostics
+    );
+
+    // Weakening a nested return refinement (<= 50 -> <= 100) must emit AX-COMPAT-005.
+    let ret_old =
+        "type Limit = U64 where (self <= 50);\nfn f() -> List[Limit] { return list_new(); }";
+    let ret_new =
+        "type Limit = U64 where (self <= 100);\nfn f() -> List[Limit] { return list_new(); }";
+    let ret_res = check_compat_sources(ret_old, ret_new);
+    assert!(
+        ret_res.diagnostics.iter().any(|d| d.id == "AX-COMPAT-005"),
+        "weakening nested return refinement should emit AX-COMPAT-005: {:?}",
+        ret_res.diagnostics
+    );
+}
+
+#[test]
+fn compat_detects_changed_spec_helper_functions_in_requires_and_ensures() {
+    if skip_without_z3() {
+        return;
+    }
+
+    // 1. Helper referenced in `requires` modified -> AX-COMPAT-006.
+    let req_old = r#"
+fn eligible(x: U64) -> Bool {
+    return x <= 100;
+}
+fn apply(x: U64) -> U64
+    requires (eligible(x))
+{
+    return x;
+}
+"#;
+    let req_new = r#"
+fn eligible(x: U64) -> Bool {
+    return x <= 50;
+}
+fn apply(x: U64) -> U64
+    requires (eligible(x))
+{
+    return x;
+}
+"#;
+    let req_res = check_compat_sources(req_old, req_new);
+    assert!(
+        req_res.diagnostics.iter().any(|d| d.id == "AX-COMPAT-006"),
+        "changing helper in requires must emit AX-COMPAT-006: {:?}",
+        req_res.diagnostics
+    );
+
+    // 2. Helper referenced in `ensures` modified -> AX-COMPAT-006.
+    let ens_old = r#"
+fn fee(x: U64) -> U64 {
+    return x / 10;
+}
+fn quote(x: U64) -> U64
+    ensures (result == fee(x))
+{
+    return fee(x);
+}
+"#;
+    let ens_new = r#"
+fn fee(x: U64) -> U64 {
+    return x / 20;
+}
+fn quote(x: U64) -> U64
+    ensures (result == fee(x))
+{
+    return fee(x);
+}
+"#;
+    let ens_res = check_compat_sources(ens_old, ens_new);
+    assert!(
+        ens_res.diagnostics.iter().any(|d| d.id == "AX-COMPAT-006"),
+        "changing helper in ensures must emit AX-COMPAT-006: {:?}",
+        ens_res.diagnostics
+    );
+
+    // 3. Transitive helper modified -> AX-COMPAT-006.
+    let trans_old = r#"
+fn cap_limit() -> U64 { return 100; }
+fn eligible(x: U64) -> Bool { return x <= cap_limit(); }
+fn apply(x: U64) -> U64
+    requires (eligible(x))
+{
+    return x;
+}
+"#;
+    let trans_new = r#"
+fn cap_limit() -> U64 { return 50; }
+fn eligible(x: U64) -> Bool { return x <= cap_limit(); }
+fn apply(x: U64) -> U64
+    requires (eligible(x))
+{
+    return x;
+}
+"#;
+    let trans_res = check_compat_sources(trans_old, trans_new);
+    assert!(
+        trans_res
+            .diagnostics
+            .iter()
+            .any(|d| d.id == "AX-COMPAT-006"),
+        "changing transitive spec helper must emit AX-COMPAT-006: {:?}",
+        trans_res.diagnostics
+    );
+
+    // 4. Unchanged helper while refactoring caller body -> compatible (no errors).
+    let ok_new = r#"
+fn eligible(x: U64) -> Bool {
+    return x <= 100;
+}
+fn apply(x: U64) -> U64
+    requires (eligible(x))
+{
+    let y: U64 = x;
+    return y;
+}
+"#;
+    let ok_res = check_compat_sources(req_old, ok_new);
+    assert!(
+        !ok_res.has_errors(),
+        "unchanged spec helper must remain compatible: {:?}",
+        ok_res.diagnostics
+    );
+}
