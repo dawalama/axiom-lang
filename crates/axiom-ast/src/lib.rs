@@ -93,6 +93,10 @@ pub struct FnDecl {
     pub id: NodeId,
     pub span: Span,
     pub name: String,
+    #[serde(default)]
+    pub is_pub: bool,
+    #[serde(default)]
+    pub is_test: bool,
     pub params: Vec<Param>,
     pub ret: TypeExpr,
     #[serde(default)]
@@ -139,9 +143,13 @@ pub struct StructDecl {
     pub id: NodeId,
     pub span: Span,
     pub name: String,
+    #[serde(default)]
+    pub is_pub: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub boundary: Option<String>,
     pub fields: Vec<Field>,
+    #[serde(default)]
+    pub invariants: Vec<Expr>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -157,6 +165,8 @@ pub struct EnumDecl {
     pub id: NodeId,
     pub span: Span,
     pub name: String,
+    #[serde(default)]
+    pub is_pub: bool,
     pub variants: Vec<Variant>,
 }
 
@@ -174,6 +184,8 @@ pub struct TypeAliasDecl {
     pub id: NodeId,
     pub span: Span,
     pub name: String,
+    #[serde(default)]
+    pub is_pub: bool,
     pub base: TypeExpr,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub predicate: Option<Expr>,
@@ -306,6 +318,8 @@ pub enum StmtKind {
     Return {
         value: Expr,
     },
+    Break,
+    Continue,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

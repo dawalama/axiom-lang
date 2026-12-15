@@ -241,6 +241,7 @@ impl Walker<'_> {
                 }
                 self.walk_expr(value);
             }
+            StmtKind::Break | StmtKind::Continue => {}
         }
     }
 

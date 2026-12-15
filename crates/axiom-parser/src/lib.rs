@@ -61,6 +61,9 @@ pub const KEYWORDS: &[&str] = &[
     "or",
     "not",
     "let",
+    "pub",
+    "break",
+    "continue",
 ];
 
 const PUNCT: &[&str] = &[
@@ -522,7 +525,11 @@ impl Parser {
             match self.peek_tok() {
                 Tok::Punct("{") => depth += 1,
                 Tok::Punct("}") => depth -= 1,
-                Tok::Kw("fn") | Tok::Kw("struct") | Tok::Kw("enum") | Tok::Kw("type")
+                Tok::Kw("fn")
+                | Tok::Kw("struct")
+                | Tok::Kw("enum")
+                | Tok::Kw("type")
+                | Tok::Kw("pub")
                     if depth <= 0 =>
                 {
                     return;
@@ -534,20 +541,59 @@ impl Parser {
     }
 
     fn parse_item(&mut self) -> Option<Item> {
-        if self.check_punct("@") {
-            return self.parse_attributed_struct();
+        let mut boundary: Option<String> = None;
+        let mut is_test = false;
+        while self.check_punct("@") {
+            let at = self.expect_punct("@")?;
+            let (attr, attr_span) = self.expect_ident()?;
+            if attr == "test" {
+                is_test = true;
+            } else if attr == "boundary" {
+                self.expect_punct("(")?;
+                let (_arg, _) = self.expect_ident()?;
+                let _close = self.expect_punct(")")?;
+                boundary = Some(attr);
+            } else {
+                let mut end = attr_span;
+                if self.eat_punct("(").is_some() {
+                    let _ = self.expect_ident();
+                    if let Some(c) = self.expect_punct(")") {
+                        end = c.span;
+                    }
+                }
+                self.error(
+                    "AX-PARSE-020",
+                    format!("unknown attribute `@{attr}` (supported: `@boundary(json)`, `@test`)"),
+                    at.span.merge(end),
+                );
+            }
         }
+        let is_pub = self.eat_kw("pub").is_some();
         if self.eat_kw("fn").is_some() {
-            return self.parse_fn().map(Item::Fn);
+            if boundary.is_some() {
+                self.error(
+                    "AX-PARSE-001",
+                    "attribute `@boundary` can only be applied to a `struct`",
+                    self.peek().span,
+                );
+            }
+            return self.parse_fn(is_pub, is_test).map(Item::Fn);
         }
         if self.eat_kw("struct").is_some() {
-            return self.parse_struct(None).map(Item::Struct);
+            if is_test {
+                self.error(
+                    "AX-PARSE-001",
+                    "attribute `@test` can only be applied to a `fn`",
+                    self.peek().span,
+                );
+            }
+            return self.parse_struct(is_pub, boundary).map(Item::Struct);
         }
         if self.eat_kw("enum").is_some() {
-            return self.parse_enum().map(Item::Enum);
+            return self.parse_enum(is_pub).map(Item::Enum);
         }
         if self.eat_kw("type").is_some() {
-            return self.parse_type_alias().map(Item::TypeAlias);
+            return self.parse_type_alias(is_pub).map(Item::TypeAlias);
         }
         self.error(
             "AX-PARSE-001",
@@ -560,31 +606,7 @@ impl Parser {
         None
     }
 
-    fn parse_attributed_struct(&mut self) -> Option<Item> {
-        let at = self.expect_punct("@")?;
-        let (attr, _) = self.expect_ident()?;
-        self.expect_punct("(")?;
-        let (_arg, _) = self.expect_ident()?;
-        let close = self.expect_punct(")")?;
-        if attr != "boundary" {
-            self.error(
-                "AX-PARSE-020",
-                format!("unknown attribute `@{attr}` (supported: `@boundary(json)`)"),
-                at.span.merge(close.span),
-            );
-        }
-        if self.eat_kw("struct").is_none() {
-            self.error(
-                "AX-PARSE-001",
-                "attribute `@boundary` must be followed by a `struct`",
-                self.peek().span,
-            );
-            return None;
-        }
-        self.parse_struct(Some(attr)).map(Item::Struct)
-    }
-
-    fn parse_fn(&mut self) -> Option<FnDecl> {
+    fn parse_fn(&mut self, is_pub: bool, is_test: bool) -> Option<FnDecl> {
         let start = self.tokens[self.pos.saturating_sub(1)].span;
         let (name, _) = self.expect_ident()?;
         self.expect_punct("(")?;
@@ -625,6 +647,8 @@ impl Parser {
             id,
             span,
             name,
+            is_pub,
+            is_test,
             params,
             ret,
             requires,
@@ -662,7 +686,7 @@ impl Parser {
         Some(Param::Value { id, span, name, ty })
     }
 
-    fn parse_struct(&mut self, boundary: Option<String>) -> Option<StructDecl> {
+    fn parse_struct(&mut self, is_pub: bool, boundary: Option<String>) -> Option<StructDecl> {
         let start = self.tokens[self.pos.saturating_sub(1)].span;
         let (name, _) = self.expect_ident()?;
         self.expect_punct("{")?;
@@ -688,17 +712,28 @@ impl Parser {
             }
         }
         let close = self.expect_punct("}")?;
+        let mut invariants = Vec::new();
+        let mut end_span = close.span;
+        while self.eat_kw("invariant").is_some() {
+            self.expect_punct("(")?;
+            invariants.push(self.parse_expr());
+            if let Some(rp) = self.expect_punct(")") {
+                end_span = rp.span;
+            }
+        }
         let id = self.next_id();
         Some(StructDecl {
             id,
-            span: start.merge(close.span),
+            span: start.merge(end_span),
             name,
+            is_pub,
             boundary,
             fields,
+            invariants,
         })
     }
 
-    fn parse_enum(&mut self) -> Option<EnumDecl> {
+    fn parse_enum(&mut self, is_pub: bool) -> Option<EnumDecl> {
         let start = self.tokens[self.pos.saturating_sub(1)].span;
         let (name, _) = self.expect_ident()?;
         self.expect_punct("{")?;
@@ -735,11 +770,12 @@ impl Parser {
             id,
             span: start.merge(close.span),
             name,
+            is_pub,
             variants,
         })
     }
 
-    fn parse_type_alias(&mut self) -> Option<TypeAliasDecl> {
+    fn parse_type_alias(&mut self, is_pub: bool) -> Option<TypeAliasDecl> {
         let start = self.tokens[self.pos.saturating_sub(1)].span;
         let (name, _) = self.expect_ident()?;
         self.expect_punct("=")?;
@@ -758,6 +794,7 @@ impl Parser {
             id,
             span: start.merge(semi.span),
             name,
+            is_pub,
             base,
             predicate,
         })
@@ -941,29 +978,26 @@ impl Parser {
             });
         }
 
-        if self.eat_kw("if").is_some() {
-            self.expect_punct("(")?;
-            let cond = self.parse_expr();
-            self.expect_punct(")")?;
-            let then_block = self.parse_block()?;
-            let else_block = if self.eat_kw("else").is_some() {
-                Some(self.parse_block()?)
-            } else {
-                None
-            };
-            let end = else_block
-                .as_ref()
-                .map(|b| b.span)
-                .unwrap_or(then_block.span);
+        if self.eat_kw("break").is_some() {
+            let semi = self.expect_punct(";")?;
             return Some(Stmt {
                 id,
-                span: start.merge(end),
-                kind: StmtKind::If {
-                    cond,
-                    then_block,
-                    else_block,
-                },
+                span: start.merge(semi.span),
+                kind: StmtKind::Break,
             });
+        }
+
+        if self.eat_kw("continue").is_some() {
+            let semi = self.expect_punct(";")?;
+            return Some(Stmt {
+                id,
+                span: start.merge(semi.span),
+                kind: StmtKind::Continue,
+            });
+        }
+
+        if self.eat_kw("if").is_some() {
+            return self.parse_if_stmt(id, start);
         }
 
         if self.eat_kw("while").is_some() {
@@ -1080,6 +1114,43 @@ impl Parser {
             id,
             span: start.merge(semi.span),
             kind: StmtKind::ExprStmt { expr },
+        })
+    }
+
+    fn parse_if_stmt(&mut self, id: NodeId, start: Span) -> Option<Stmt> {
+        self.expect_punct("(")?;
+        let cond = self.parse_expr();
+        self.expect_punct(")")?;
+        let then_block = self.parse_block()?;
+        let else_block = if self.eat_kw("else").is_some() {
+            if self.eat_kw("if").is_some() {
+                let nested_start = self.tokens[self.pos.saturating_sub(1)].span;
+                let nested_id = self.next_id();
+                let nested = self.parse_if_stmt(nested_id, nested_start)?;
+                let block_id = self.next_id();
+                Some(Block {
+                    id: block_id,
+                    span: nested.span,
+                    stmts: vec![nested],
+                })
+            } else {
+                Some(self.parse_block()?)
+            }
+        } else {
+            None
+        };
+        let end = else_block
+            .as_ref()
+            .map(|b| b.span)
+            .unwrap_or(then_block.span);
+        Some(Stmt {
+            id,
+            span: start.merge(end),
+            kind: StmtKind::If {
+                cond,
+                then_block,
+                else_block,
+            },
         })
     }
 

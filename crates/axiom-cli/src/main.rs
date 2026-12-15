@@ -42,6 +42,7 @@ Usage:
   axiomc ast <file.ax|file.ax.json>
   axiomc build <file> [--profile=dev|verified-release] [--compat-base <old.ax>] [--target=native|wasm|rust-lib|wasm-pkg] [--out-dir DIR] [--skip-proofs] [--prove-overflow]
   axiomc run <file>
+  axiomc test <file> [--profile=dev|verified-release] [--format=json] [--no-proofs]
   axiomc --version
 
 Exit codes: 0 success, 1 diagnostics or build failure, 2 usage error.
@@ -69,6 +70,7 @@ fn main() {
         "ast" => cmd_ast(rest),
         "build" => cmd_build(rest, false),
         "run" => cmd_build(rest, true),
+        "test" => cmd_test(rest),
         other => {
             eprintln!("axiomc: unknown command `{other}`");
             eprintln!("{HELP}");
@@ -766,6 +768,155 @@ fn cmd_build(args: &[String], run: bool) -> i32 {
     }
 }
 
+fn cmd_test(args: &[String]) -> i32 {
+    let flags = match parse_flags(args, false) {
+        Ok(f) => f,
+        Err(msg) => {
+            eprintln!("axiomc test: {msg}");
+            return 2;
+        }
+    };
+    let Some(file) = flags.file.clone() else {
+        eprintln!("axiomc test: missing input file");
+        return 2;
+    };
+    let program = match load_program(&file) {
+        Ok(p) => p,
+        Err(diags) => {
+            for d in diags {
+                eprintln!("{d}");
+            }
+            return 1;
+        }
+    };
+    let file_str = file.display().to_string();
+    let outcome = check_program(
+        &program,
+        &file_str,
+        flags.no_proofs,
+        flags.timeout_ms,
+        flags.strict_termination,
+        flags.prove_overflow,
+    );
+    if outcome.has_errors() {
+        report(&outcome, &file_str, flags.format_json);
+        return 1;
+    }
+    let test_names: Vec<String> = program
+        .functions()
+        .filter(|f| f.is_test)
+        .map(|f| f.name.clone())
+        .collect();
+    if test_names.is_empty() {
+        if flags.format_json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "status": "ok",
+                    "file": file_str,
+                    "passed": 0,
+                    "failed": 0,
+                    "tests": []
+                })
+            );
+        } else {
+            println!("running 0 @test functions in {file_str}");
+        }
+        return 0;
+    }
+
+    let checked = outcome.checked.as_ref().expect("checked");
+    let expr_types = outcome.expr_types.as_ref().expect("expr_types");
+    let generated = axiom_codegen_rust::generate_test_runner(&program, checked, expr_types);
+
+    let stem = file
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("axiom_test");
+    let clean: String = stem
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let crate_name = format!("ax_{clean}_tests");
+    let build_dir = std::env::temp_dir().join(format!("axiom_test_{crate_name}"));
+    if let Err(err) = write_project(&build_dir, &crate_name, &generated.main_rs) {
+        eprintln!("axiomc test: {err}");
+        return 1;
+    }
+    let offline = Command::new("cargo")
+        .args(["build", "--offline", "--quiet"])
+        .current_dir(&build_dir)
+        .status();
+    let built_ok = match offline {
+        Ok(s) if s.success() => true,
+        _ => Command::new("cargo")
+            .args(["build", "--quiet"])
+            .current_dir(&build_dir)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false),
+    };
+    if !built_ok {
+        eprintln!("axiomc test: failed to compile generated test runner");
+        return 1;
+    }
+    let bin = build_dir.join("target").join("debug").join(&crate_name);
+    let output = match Command::new(&bin).output() {
+        Ok(o) => o,
+        Err(err) => {
+            eprintln!("axiomc test: cannot execute test runner: {err}");
+            return 1;
+        }
+    };
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let mut results = Vec::new();
+    let mut passed = 0usize;
+    let mut failed = 0usize;
+    for line in stdout.lines() {
+        if let Some(name) = line.strip_prefix("AXIOM_TEST_PASS ") {
+            passed += 1;
+            results.push(serde_json::json!({ "name": name, "status": "ok" }));
+            if !flags.format_json {
+                println!("test {name} ... ok");
+            }
+        } else if let Some(name) = line.strip_prefix("AXIOM_TEST_FAIL ") {
+            failed += 1;
+            results.push(serde_json::json!({ "name": name, "status": "FAILED" }));
+            if !flags.format_json {
+                println!("test {name} ... FAILED");
+            }
+        }
+    }
+    if flags.format_json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "status": if failed == 0 { "ok" } else { "error" },
+                "file": file_str,
+                "passed": passed,
+                "failed": failed,
+                "tests": results
+            })
+        );
+    } else {
+        println!(
+            "\ntest result: {}. {passed} passed; {failed} failed",
+            if failed == 0 { "ok" } else { "FAILED" }
+        );
+    }
+    if failed == 0 && output.status.success() {
+        0
+    } else {
+        1
+    }
+}
+
 fn write_project(dir: &Path, crate_name: &str, main_rs: &str) -> Result<(), String> {
     let src = dir.join("src");
     let runtime_src = dir.join("axiom-rt").join("src");
@@ -1163,6 +1314,7 @@ fn stmt_calls(stmt: &axiom_ast::Stmt, target: &str) -> bool {
         }
         axiom_ast::StmtKind::Region { body, .. } => block_calls(body, target),
         axiom_ast::StmtKind::Return { value } => expr_calls(value, target),
+        axiom_ast::StmtKind::Break | axiom_ast::StmtKind::Continue => false,
     }
 }
 
@@ -1272,6 +1424,7 @@ fn find_expr_span_in_block(
                 }),
             axiom_ast::StmtKind::Region { body, .. } => find_expr_span_in_block(body, target),
             axiom_ast::StmtKind::Return { value } => find_expr_span(value, target),
+            axiom_ast::StmtKind::Break | axiom_ast::StmtKind::Continue => None,
         };
         if found.is_some() {
             return found;

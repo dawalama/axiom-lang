@@ -1,6 +1,7 @@
 // E-Commerce Checkout & Loyalty Cart Engine — Tickets 1 through 11
 
 type Money = U64 where (self <= 1000000000);
+type OrderTotal = U64 where (self <= 2000000000);
 type Qty = U64 where (self >= 1 and self <= 10000);
 type Pct = U64 where (self <= 100);
 type TaxBps = U64 where (self <= 2500);
@@ -10,21 +11,27 @@ struct Quote {
     discounted: Money,
     shipping: Money,
     tax: Money,
-    total: U64,
+    total: OrderTotal,
 }
 
 struct PaymentSplit {
-    gift_used: Money,
-    card_charge: Money,
+    gift_used: OrderTotal,
+    card_charge: OrderTotal,
     gift_remaining: Money,
 }
 
 struct RefundOut {
-    new_refunded: Money,
-    remaining_refundable: Money,
+    new_refunded: OrderTotal,
+    remaining_refundable: OrderTotal,
 }
 
-// Ticket 11 — JSON Checkout Request Trust Boundary
+struct CheckoutOutcome {
+    quote: Quote,
+    payment: PaymentSplit,
+    points_earned: U64,
+}
+
+// Ticket 11 — JSON Checkout Request Trust Boundary with Compositional Struct Invariant
 @boundary(json)
 struct CheckoutRequest {
     sku: Sku,
@@ -34,7 +41,7 @@ struct CheckoutRequest {
     coupon_cents: Money,
     tax_bps: TaxBps,
     is_express: Bool,
-}
+} invariant (self.unit_cents * self.qty <= 1000000000)
 
 // Ticket 1 — Line Item Subtotal
 fn line_total(unit_cents: Money, qty: Qty) -> Money
@@ -129,7 +136,7 @@ fn checkout_quote(
     let discounted: Money = apply_stacked_discounts(subtotal, pct, coupon_cents);
     let shipping: Money = shipping_cost(discounted, is_express);
     let tax: Money = compute_tax(discounted, tax_bps);
-    let total: U64 = discounted + shipping + tax;
+    let total: OrderTotal = discounted + shipping + tax;
     return Quote {
         discounted: discounted,
         shipping: shipping,
@@ -139,7 +146,7 @@ fn checkout_quote(
 }
 
 // Ticket 8 — Gift Card Split Payment
-fn apply_gift_card(total: Money, gift_balance: Money) -> PaymentSplit
+fn apply_gift_card(total: OrderTotal, gift_balance: Money) -> PaymentSplit
     ensures (result.gift_used <= total)
     ensures (result.gift_used <= gift_balance)
     ensures (total > gift_balance or result.gift_used == total)
@@ -165,14 +172,14 @@ fn apply_gift_card(total: Money, gift_balance: Money) -> PaymentSplit
 }
 
 // Ticket 9 — Loyalty Points Earning & Redemption Cap
-fn earn_points(card_charge: Money) -> U64
+fn earn_points(card_charge: OrderTotal) -> U64
     ensures (result == card_charge / 100)
     ensures (result <= card_charge)
 {
     return card_charge / 100;
 }
 
-fn redeem_points(total: Money, points: U64) -> Money
+fn redeem_points(total: OrderTotal, points: U64) -> OrderTotal
     ensures (result <= total / 2)
     ensures (result <= points)
     ensures (points > total / 2 or result == points)
@@ -186,26 +193,47 @@ fn redeem_points(total: Money, points: U64) -> Money
     }
 }
 
-// Ticket 10 — Partial Refund with Cumulative Cap
+// Ticket 10 — Partial Refund with Cumulative Cap (Full Behavioral Result Specs)
 fn process_refund(
-    paid_total: Money,
-    already_refunded: Money,
-    refund_request: Money,
-) -> Result[RefundOut, Str] {
+    paid_total: OrderTotal,
+    already_refunded: OrderTotal,
+    refund_request: OrderTotal,
+) -> Result[RefundOut, Str]
+    ensures (already_refunded <= paid_total or is_err(result))
+    ensures (refund_request != 0 or is_err(result))
+    ensures (already_refunded > paid_total or refund_request <= paid_total - already_refunded or is_err(result))
+    ensures (already_refunded > paid_total or refund_request == 0 or refund_request > paid_total - already_refunded or is_ok(result))
+    ensures (not is_ok(result) or unwrap_ok(result).new_refunded == already_refunded + refund_request)
+    ensures (not is_ok(result) or unwrap_ok(result).remaining_refundable == paid_total - unwrap_ok(result).new_refunded)
+{
     if (already_refunded > paid_total) {
         return Err("already_refunded exceeds paid_total");
     }
     if (refund_request == 0) {
         return Err("refund_request must be positive");
     }
-    let remaining: Money = paid_total - already_refunded;
+    let remaining: OrderTotal = paid_total - already_refunded;
     if (refund_request > remaining) {
         return Err("refund_request exceeds remaining refundable amount");
     }
-    let new_refunded: Money = already_refunded + refund_request;
-    let remaining_refundable: Money = paid_total - new_refunded;
+    let new_refunded: OrderTotal = already_refunded + refund_request;
+    let remaining_refundable: OrderTotal = paid_total - new_refunded;
     return Ok(RefundOut {
         new_refunded: new_refunded,
         remaining_refundable: remaining_refundable,
+    });
+}
+
+// End-to-End Verified Checkout Orchestration (JSON ingress -> quote -> gift card -> loyalty)
+fn execute_checkout(raw: Bytes, gift_balance: Money) -> Result[CheckoutOutcome, Str] {
+    let req: CheckoutRequest = CheckoutRequest_parse_json(raw)?;
+    let subtotal: Money = line_total(req.unit_cents, req.qty);
+    let quote: Quote = checkout_quote(subtotal, req.pct, req.coupon_cents, req.tax_bps, req.is_express);
+    let payment: PaymentSplit = apply_gift_card(quote.total, gift_balance);
+    let points: U64 = earn_points(payment.card_charge);
+    return Ok(CheckoutOutcome {
+        quote: quote,
+        payment: payment,
+        points_earned: points,
     });
 }

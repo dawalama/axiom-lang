@@ -397,3 +397,111 @@ fn main() {
     );
     assert!(String::from_utf8_lossy(&run_host.stdout).contains("HOST_INTEGRATION_OK"));
 }
+
+#[test]
+fn v05_high_leverage_features_end_to_end() {
+    let tmp = std::env::temp_dir().join("axiom_v05_features_test");
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+    let src = tmp.join("features.ax");
+    fs::write(
+        &src,
+        r#"
+@boundary(json)
+pub struct Range {
+    lo: U64,
+    hi: U64,
+} invariant (self.lo <= self.hi)
+
+pub fn classify(x: U64) -> U64
+    ensures (x < 100 or result == 2)
+    ensures (x >= 100 or x < 10 or result == 1)
+    ensures (x >= 10 or result == 0)
+{
+    if (x >= 100) {
+        return 2;
+    } else if (x >= 10) {
+        return 1;
+    } else {
+        return 0;
+    }
+}
+
+pub fn count_even_until(limit: U64) -> U64 {
+    let i: U64 = 0;
+    let count: U64 = 0;
+    while (i < limit) {
+        i = i + 1;
+        if (i == 6) {
+            break;
+        }
+        if (i % 2 != 0) {
+            continue;
+        }
+        count = count + 1;
+    }
+    return count;
+}
+
+pub fn checked_sub(a: U64, b: U64) -> Result[U64, Str]
+    ensures (b <= a or is_err(result))
+    ensures (b > a or is_ok(result))
+    ensures (not is_ok(result) or unwrap_ok(result) == a - b)
+{
+    if (b > a) {
+        return Err("underflow");
+    }
+    return Ok(a - b);
+}
+
+@test
+fn test_else_if_and_loop_controls() -> Unit {
+    assert(classify(5) == 0);
+    assert(classify(50) == 1);
+    assert(classify(150) == 2);
+    assert(count_even_until(10) == 2);
+    return ();
+}
+
+@test
+fn test_json_round_trip_and_invariant() -> Unit {
+    let r: Range = Range { lo: 10, hi: 25 };
+    let serialized: Str = Range_to_json(r);
+    let parsed: Result[Range, Str] = Range_parse_json(str_to_bytes(serialized));
+    assert(is_ok(parsed));
+    assert(unwrap_ok(parsed).lo == 10);
+    assert(unwrap_ok(parsed).hi == 25);
+
+    let bad: Result[Range, Str] = Range_parse_json(str_to_bytes("{\"lo\":30,\"hi\":10}"));
+    assert(is_err(bad));
+    return ();
+}
+
+@test
+fn test_result_helpers() -> Unit {
+    let ok: Result[U64, Str] = checked_sub(10, 4);
+    assert(is_ok(ok));
+    assert(unwrap_ok(ok) == 6);
+    let err: Result[U64, Str] = checked_sub(4, 10);
+    assert(is_err(err));
+    return ();
+}
+"#,
+    )
+    .unwrap();
+
+    let out = Command::new(axiomc())
+        .args(["test", src.to_str().unwrap(), "--format=json"])
+        .output()
+        .expect("run axiomc test");
+    assert!(
+        out.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["status"], "ok");
+    assert_eq!(report["passed"], 3);
+    assert_eq!(report["failed"], 0);
+}

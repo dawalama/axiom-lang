@@ -233,7 +233,13 @@ pub mod json {
     use super::BoundaryErr;
     use serde_json::Value;
 
+    pub use serde_json::Map as JsonMap;
+    pub use serde_json::Number as JsonNumber;
     pub use serde_json::Value as JsonValue;
+
+    pub fn to_string(value: &Value) -> String {
+        value.to_string()
+    }
 
     pub fn parse(raw: &[u8]) -> Result<Value, BoundaryErr> {
         serde_json::from_slice(raw).map_err(|e| BoundaryErr::new(format!("invalid JSON: {e}")))

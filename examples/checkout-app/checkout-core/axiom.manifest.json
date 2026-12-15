@@ -2,8 +2,8 @@
   "compat_base": {
     "failed": 0,
     "path": "benchmarks/checkout-evolution/axiom/checkout_v11.ax",
-    "proved": 22,
-    "sha256": "516300a4f26256f3eede276eee318aac09c62fdba315f3af11be87074482ce94",
+    "proved": 24,
+    "sha256": "3d18d8328b4c4e53fddba5ea30b63a1971f46f36a4382e28c21dd9b50877a0f2",
     "unknown": 0
   },
   "compiler": "axiomc 0.5.0",
@@ -13,13 +13,13 @@
   "sources": [
     {
       "path": "benchmarks/checkout-evolution/axiom/checkout_v12.ax",
-      "sha256": "ba1b7cc16820cece8b0c0f7b32e4ef71051346c685223c70dad64dd6519942cf"
+      "sha256": "2b46136f91b2ada78911d4928e772f8f135c8e1aaa93f342cd6590cad74a2192"
     }
   ],
   "target": "rust-lib",
   "verification": {
     "failed": 0,
-    "proved": 182,
+    "proved": 223,
     "unknown": 0
   },
   "verification_manifest": {

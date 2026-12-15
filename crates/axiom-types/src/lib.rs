@@ -90,6 +90,7 @@ pub struct StructInfo {
     pub name: String,
     pub fields: Vec<(String, Type)>,
     pub boundary: Option<String>,
+    pub invariants: Vec<Expr>,
 }
 
 #[derive(Clone, Debug)]
@@ -263,13 +264,21 @@ pub const BUILTIN_FUNCTIONS: &[&str] = &[
     "map_get",
     "map_contains",
     "map_remove",
+    "assert",
+    "is_ok",
+    "is_err",
+    "unwrap_ok",
+    "is_some",
+    "is_none",
+    "unwrap_some",
 ];
 
 fn builtin_arity(name: &str) -> Option<usize> {
     Some(match name {
         "utf8_len" | "str_len" | "bytes_len" | "list_len" | "map_len" => 1,
         "log" | "log_warn" | "fs_read" | "str_to_bytes" | "int_to_str" | "u64_to_str"
-        | "parse_u64_bytes" | "bytes_to_str" => 1,
+        | "parse_u64_bytes" | "bytes_to_str" | "assert" | "is_ok" | "is_err" | "unwrap_ok"
+        | "is_some" | "is_none" | "unwrap_some" => 1,
         "str_append" | "str_contains" | "str_split" | "bytes_get" | "list_push" | "list_get"
         | "map_get" | "map_contains" | "map_remove" | "fs_write" => 2,
         "bytes_slice" | "map_insert" => 3,
@@ -314,6 +323,18 @@ pub fn check(program: &Program) -> CheckResult {
             let mut body =
                 BodyChecker::for_predicate(&checked, alias, &mut diagnostics, &mut expr_types);
             body.check_predicate(predicate);
+        }
+    }
+
+    for info in checked.structs.values() {
+        for inv in &info.invariants {
+            let mut body = BodyChecker::for_struct_invariant(
+                &checked,
+                info,
+                &mut diagnostics,
+                &mut expr_types,
+            );
+            body.check_predicate(inv);
         }
     }
 
@@ -419,6 +440,7 @@ impl DeclChecker {
                 name: s.name.clone(),
                 fields,
                 boundary: s.boundary.clone(),
+                invariants: s.invariants.clone(),
             },
         );
     }
@@ -627,6 +649,7 @@ struct BodyChecker<'a> {
     ret: Type,
     scopes: Vec<HashMap<String, Type>>,
     regions: Vec<String>,
+    loop_depth: usize,
     diagnostics: &'a mut Vec<Diagnostic>,
     expr_types: &'a mut BTreeMap<NodeId, Type>,
 }
@@ -649,6 +672,7 @@ impl<'a> BodyChecker<'a> {
             ret,
             scopes: vec![HashMap::new()],
             regions,
+            loop_depth: 0,
             diagnostics,
             expr_types,
         };
@@ -676,12 +700,55 @@ impl<'a> BodyChecker<'a> {
             ret: Type::Bool,
             scopes: vec![scope],
             regions: Vec::new(),
+            loop_depth: 0,
+            diagnostics,
+            expr_types,
+        }
+    }
+
+    fn for_struct_invariant(
+        env: &'a CheckedProgram,
+        info: &StructInfo,
+        diagnostics: &'a mut Vec<Diagnostic>,
+        expr_types: &'a mut BTreeMap<NodeId, Type>,
+    ) -> Self {
+        let mut scope = HashMap::new();
+        scope.insert("self".to_string(), Type::Named(info.name.clone()));
+        Self {
+            env,
+            fn_name: format!("invariant<{}>", info.name),
+            ret: Type::Bool,
+            scopes: vec![scope],
+            regions: Vec::new(),
+            loop_depth: 0,
             diagnostics,
             expr_types,
         }
     }
 
     fn check(&mut self, f: &FnDecl) {
+        if f.is_test {
+            let has_value_params = f.params.iter().any(|p| matches!(p, Param::Value { .. }));
+            if has_value_params {
+                self.error(
+                    "AX-TYPE-016",
+                    format!("`@test` function `{}` cannot take value parameters", f.name),
+                    f.id,
+                    f.span,
+                );
+            }
+            if !matches!(self.env.resolve_named(&self.ret), Type::Unit | Type::Error) {
+                self.error(
+                    "AX-TYPE-016",
+                    format!(
+                        "`@test` function `{}` must return `Unit`, found `{}`",
+                        f.name, self.ret
+                    ),
+                    f.id,
+                    f.span,
+                );
+            }
+        }
         for req in &f.requires {
             let ty = self.check_expr(req, Some(&Type::Bool));
             if !matches!(self.env.resolve_named(&ty), Type::Bool | Type::Error) {
@@ -931,7 +998,9 @@ impl<'a> BodyChecker<'a> {
                         );
                     }
                 }
+                self.loop_depth += 1;
                 self.check_block(body);
+                self.loop_depth -= 1;
                 false
             }
             StmtKind::For { item, iter, body } => {
@@ -952,7 +1021,9 @@ impl<'a> BodyChecker<'a> {
                 };
                 self.push_scope();
                 self.declare(item, elem, stmt.id, stmt.span);
+                self.loop_depth += 1;
                 self.check_block(body);
+                self.loop_depth -= 1;
                 self.pop_scope();
                 false
             }
@@ -986,6 +1057,28 @@ impl<'a> BodyChecker<'a> {
                     );
                 }
                 true
+            }
+            StmtKind::Break => {
+                if self.loop_depth == 0 {
+                    self.error(
+                        "AX-TYPE-015",
+                        "`break` can only be used inside a `while` or `for` loop",
+                        stmt.id,
+                        stmt.span,
+                    );
+                }
+                false
+            }
+            StmtKind::Continue => {
+                if self.loop_depth == 0 {
+                    self.error(
+                        "AX-TYPE-015",
+                        "`continue` can only be used inside a `while` or `for` loop",
+                        stmt.id,
+                        stmt.span,
+                    );
+                }
+                false
             }
         }
     }
@@ -1769,6 +1862,80 @@ impl<'a> BodyChecker<'a> {
                 self.check_arg(name, args, 0, &Type::Bytes, call.id, call.span);
                 Type::Result(Box::new(Type::Str), Box::new(Type::Str))
             }
+            "assert" => {
+                self.check_arg(name, args, 0, &Type::Bool, call.id, call.span);
+                Type::Unit
+            }
+            "is_ok" | "is_err" => {
+                if let Some(arg) = args.first() {
+                    let ty = self.check_expr(arg, None);
+                    match self.env.resolve_named(&ty) {
+                        Type::Result(_, _) | Type::Error => {}
+                        other => self.error(
+                            "AX-TYPE-003",
+                            format!("`{name}` expects `Result[_, _]`, found `{other}`"),
+                            arg.id,
+                            arg.span,
+                        ),
+                    }
+                }
+                Type::Bool
+            }
+            "unwrap_ok" => {
+                if let Some(arg) = args.first() {
+                    let ty = self.check_expr(arg, None);
+                    match self.env.resolve_named(&ty) {
+                        Type::Result(ok, _) => *ok,
+                        Type::Error => Type::Error,
+                        other => {
+                            self.error(
+                                "AX-TYPE-003",
+                                format!("`unwrap_ok` expects `Result[_, _]`, found `{other}`"),
+                                arg.id,
+                                arg.span,
+                            );
+                            Type::Error
+                        }
+                    }
+                } else {
+                    Type::Error
+                }
+            }
+            "is_some" | "is_none" => {
+                if let Some(arg) = args.first() {
+                    let ty = self.check_expr(arg, None);
+                    match self.env.resolve_named(&ty) {
+                        Type::Option(_) | Type::Error => {}
+                        other => self.error(
+                            "AX-TYPE-003",
+                            format!("`{name}` expects `Option[_]`, found `{other}`"),
+                            arg.id,
+                            arg.span,
+                        ),
+                    }
+                }
+                Type::Bool
+            }
+            "unwrap_some" => {
+                if let Some(arg) = args.first() {
+                    let ty = self.check_expr(arg, None);
+                    match self.env.resolve_named(&ty) {
+                        Type::Option(inner) => *inner,
+                        Type::Error => Type::Error,
+                        other => {
+                            self.error(
+                                "AX-TYPE-003",
+                                format!("`unwrap_some` expects `Option[_]`, found `{other}`"),
+                                arg.id,
+                                arg.span,
+                            );
+                            Type::Error
+                        }
+                    }
+                } else {
+                    Type::Error
+                }
+            }
             "list_new" => match expected.map(|t| self.env.resolve_named(t)) {
                 Some(Type::List(inner)) => Type::List(inner),
                 _ => {
@@ -1883,6 +2050,37 @@ impl<'a> BodyChecker<'a> {
         // `@boundary(json)` structs expose `<Struct>_parse_json(raw: Bytes) ->
         // Result[Struct, Str]` so Axiom code (which has no method calls) can
         // invoke its own boundary parser.
+        if let Some(struct_name) = name.strip_suffix("_to_json") {
+            if let Some(info) = self.env.structs.get(struct_name).cloned() {
+                if info.boundary.is_some() {
+                    let expected_struct = Type::Named(struct_name.to_string());
+                    if args.len() != 1 {
+                        self.error(
+                            "AX-TYPE-007",
+                            format!("`{name}` expects 1 value argument, found {}", args.len()),
+                            callee.id,
+                            callee.span,
+                        );
+                    }
+                    if let Some(arg) = args.first() {
+                        let actual = self.check_expr(arg, Some(&expected_struct));
+                        if !self.compatible(&expected_struct, &actual) {
+                            self.error(
+                                "AX-TYPE-003",
+                                format!("`{name}` expects `{expected_struct}`, found `{actual}`"),
+                                arg.id,
+                                arg.span,
+                            );
+                        }
+                    }
+                    for arg in args.iter().skip(1) {
+                        self.check_expr(arg, None);
+                    }
+                    return Type::Str;
+                }
+            }
+        }
+
         if let Some(struct_name) = name.strip_suffix("_parse_json") {
             if let Some(info) = self.env.structs.get(struct_name).cloned() {
                 if info.boundary.is_some() {

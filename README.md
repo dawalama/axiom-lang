@@ -12,8 +12,8 @@ When AI agents generate code at scale, **correctness debt** — the growing set 
 
 - **Explicit error & null safety** — no `null`, no unchecked exceptions, no implicit coercions, no variable shadowing, no discarded non-`Unit` expressions. Every `Option` / `Result` / `enum` match is exhaustive; `?` provides one canonical error-propagation operator.
 - **Capability-based purity** — a function without `cap` parameters is provably pure and cannot log, read the clock, touch the filesystem, generate randomness, or access the network/database.
-- **SMT-verified contracts, refinements & loop invariants** — `where` refinement types, `requires`/`ensures` contracts, division-by-zero, index bounds, `while ... invariant(...) decreases(...)` loops, and opt-in `--prove-overflow` are discharged by a persistent Z3 session (`(push 1)`/`(pop 1)`) with `(ite ...)` branch joins.
-- **`@boundary(json)` trust edges** — annotate a struct with `@boundary(json)` and Axiom generates `<Struct>_parse_json(raw: Bytes) -> Result[Struct, Str]` that recursively validates JSON shape, nested structs, `List[T]`, `Option[T]`, integer ranges, and every refinement predicate at ingress.
+- **SMT-verified contracts, refinements, struct invariants & loop invariants** — `where` refinement types, `struct ... invariant (...)`, `requires`/`ensures` contracts (including `is_ok`/`is_err`/`unwrap_ok` and `is_some`/`is_none`/`unwrap_some` payload specs), division-by-zero, index bounds, `while ... invariant(...) decreases(...)` loops, and opt-in `--prove-overflow` are discharged by a persistent Z3 session (`(push 1)`/`(pop 1)`) with `(ite ...)` branch joins.
+- **`@boundary(json)` round-trip trust edges** — annotate a struct with `@boundary(json)` and Axiom generates both `<Struct>_parse_json(raw: Bytes) -> Result[Struct, Str]` (validating JSON shape, nested structs, `List[T]`, `Option[T]`, refinements, and struct invariants) and `<Struct>_to_json(val: Struct) -> Str`.
 - **Protected specifications & anti-gaming** — `AX-SPEC-001` rejects contradictory/vacuous preconditions, `AX-SPEC-002` warns on trivial/tautological postconditions, and `axiomc check-compat <old.ax> <new.ax>` uses Z3 to prove that an edit did not tighten `requires`, weaken `ensures`, or escalate `cap` permissions.
 - **Semantic agent API (read, patch, fix)** — `axiomc query <summary|contract|callers|capabilities>`, `axiomc patch --node <id> --expr <expr>`, and deterministic `axiomc fix` let agents operate on the checked program graph instead of brittle text diffs.
 - **Multi-file modules & embeddable library targets** — `import "relative/file.ax";` composes multi-file projects, and `axiomc build --target=rust-lib|wasm-pkg` emits safe Rust crates with runtime host boundary precondition guards (`*_checked` fallible wrappers) and 64-bit `bigint` TypeScript `.d.ts` packages for embedding into web & desktop shells.
@@ -30,10 +30,10 @@ Three isolated LLM workers implemented the same 12-ticket **E-Commerce Checkout 
 
 | Metric (12-Ticket Checkout) | TypeScript (`tsc --strict`) | Rust (pure `std`) | Axiom (`--profile=verified-release`) |
 | --- | --- | --- | --- |
-| **Lines of code** | 398 LOC | 820 LOC *(586 impl + 234 tests)* | **247 LOC** *(auto `@boundary(json)` + contracts)* |
+| **Lines of code** | 398 LOC | 820 LOC *(586 impl + 234 tests, std-only)* | **273 LOC** *(auto `@boundary(json)` + end-to-end contracts)* |
 | **Turns: initial build (Tickets 1–11)** | 1 | 1 | **1** *(175 Z3 proofs, 0 retries)* |
-| **Turns: Ticket 12 refactor + VIP** | 1 | 1 | **1** *(22/22 contracts preserved via `diff`)* |
-| **Check latency (median, 3 runs)** | 537.3 ms | 49.0 ms *(warm `cargo test`)* | **62.6 ms** *(182 Z3 proofs)* &bull; **23.6 ms** `diff` |
+| **Turns: Ticket 12 refactor + VIP** | 1 | 1 | **1** *(24/24 contracts preserved via `diff`)* |
+| **Check latency (median, 3 runs)** | 537.3 ms | 49.0 ms *(warm `cargo test`)* | **62.6 ms** *(223 Z3 proofs)* &bull; **23.6 ms** `diff` |
 | **Hidden adversarial suite (36 cases)** | 36 / 36 | 36 / 36 | **36 / 36** |
 | **Static regression catch (6 mutants)** | **0 / 6** *(relies on unit tests)* | **0 / 6** *(relies on unit tests)* | **6 / 6** *(Z3 counterexamples, 0 tests)* |
 
@@ -66,7 +66,7 @@ An initial 5-task smoke test (ledger transfer with conservation of funds, JSON a
 brew install z3            # macOS
 # sudo apt-get install z3  # Debian/Ubuntu
 
-# Run the full test suite (86 tests: 80 unit + 6 integration tests including verified-release evolution, differential runtime & host boundary enforcement)
+# Run the full test suite (89 tests: 82 unit + 7 integration tests including verified-release evolution, differential runtime, host boundary enforcement, and @test runner)
 cargo test --workspace
 
 # Build the compiler
@@ -94,6 +94,7 @@ axiomc fix <file.ax> [--in-place] [--format=json]
 axiomc ast   <file.ax|file.ax.json>
 axiomc build <file> [--profile=dev|verified-release] [--compat-base <old.ax>] [--target=native|wasm|rust-lib|wasm-pkg] [--out-dir DIR] [--skip-proofs] [--prove-overflow]
 axiomc run   <file>
+axiomc test  <file> [--profile=dev|verified-release] [--format=json] [--no-proofs]
 ```
 
 Example JSON diagnostic:

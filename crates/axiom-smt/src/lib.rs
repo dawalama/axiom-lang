@@ -579,6 +579,7 @@ enum ObligationKind {
     ArithmeticOverflow,
     LoopInvariantEntry,
     LoopInvariantPreservation,
+    StructInvariant,
 }
 
 impl ObligationKind {
@@ -596,6 +597,7 @@ impl ObligationKind {
             ObligationKind::LoopInvariantEntry | ObligationKind::LoopInvariantPreservation => {
                 "loop_invariant_violation"
             }
+            ObligationKind::StructInvariant => "struct_invariant_violation",
         }
     }
 }
@@ -836,7 +838,8 @@ impl<'a> Builder<'a> {
                 self.assume(&format!("(>= (map_len {t}) 0)"));
             }
             Type::Option(_) | Type::Result(_, _) => {
-                self.assume(&format!("(or (= {t} 0) (= {t} 1))"));
+                self.declare_fun("tag_of", &["Int"], "Int");
+                self.assume(&format!("(or (= (tag_of {t}) 0) (= (tag_of {t}) 1))"));
             }
             Type::Named(name) => {
                 if let Some(info) = self.checked.enums.get(&name) {
@@ -869,6 +872,12 @@ impl<'a> Builder<'a> {
         if let Some(predicate) = self.refinement_predicate(&term.ty) {
             let goal = self.predicate_goal(&predicate, term);
             self.assume(&goal);
+        }
+        if let Some(info) = self.checked.structs.get(name).cloned() {
+            for inv in &info.invariants {
+                let goal = self.predicate_goal(inv, term);
+                self.assume(&goal);
+            }
         }
         self.assuming.remove(name);
     }
@@ -1195,6 +1204,7 @@ impl<'a> Builder<'a> {
                 self.check_return(&term, value.id, value.span);
                 true
             }
+            StmtKind::Break | StmtKind::Continue => true,
         }
     }
 
@@ -1258,8 +1268,15 @@ impl<'a> Builder<'a> {
                 variant, payload, ..
             } => {
                 let subject_ty = subject.ty.clone();
+                let resolved_subj = self.checked.resolve_named(&subject_ty);
+                let is_opt_or_res = matches!(resolved_subj, Type::Option(_) | Type::Result(_, _));
                 if let Some(tag) = self.variant_tag(&subject_ty, variant) {
-                    self.assume(&format!("(= {} {tag})", subject.smt));
+                    if is_opt_or_res {
+                        self.declare_fun("tag_of", &["Int"], "Int");
+                        self.assume(&format!("(= (tag_of {}) {tag})", subject.smt));
+                    } else {
+                        self.assume(&format!("(= {} {tag})", subject.smt));
+                    }
                 }
                 if let Some(inner) = payload {
                     if let Pattern::Binding { name } = &**inner {
@@ -1269,6 +1286,19 @@ impl<'a> Builder<'a> {
                         let sort = self.sort_of(&payload_ty);
                         let sym = self.fresh(&format!("m_{name}"));
                         self.declare_const(&sym, &sort);
+                        if is_opt_or_res && matches!(variant.as_str(), "Ok" | "Some") {
+                            let proj = format!(
+                                "{}_{}",
+                                if variant == "Ok" {
+                                    "ok_val"
+                                } else {
+                                    "some_val"
+                                },
+                                sanitize(&sort)
+                            );
+                            self.declare_fun(&proj, &["Int"], &sort);
+                            self.assume(&format!("(= {sym} ({proj} {}))", subject.smt));
+                        }
                         let term = Term {
                             smt: sym,
                             ty: payload_ty,
@@ -1511,18 +1541,27 @@ impl<'a> Builder<'a> {
             }
             ExprKind::Try { expr: inner } => {
                 let inner_term = self.translate(inner);
+                self.declare_fun("tag_of", &["Int"], "Int");
                 // Early-return path: inner is Err/None (tag 0).
                 let mark = self.assumptions.len();
-                self.assume(&format!("(= {} 0)", inner_term.smt));
-                let err_ret = Term {
-                    smt: "0".to_string(),
-                    ty: self.ret_ty.clone(),
-                };
+                self.assume(&format!("(= (tag_of {}) 0)", inner_term.smt));
+                let err_ret = self.opaque(&self.ret_ty.clone(), "try_err");
+                self.assume_bounds(&err_ret);
+                self.assume(&format!("(= (tag_of {}) 0)", err_ret.smt));
                 self.check_return(&err_ret, expr.id, expr.span);
                 self.assumptions.truncate(mark);
                 // Success path: inner is Ok/Some (tag 1), yielding unwrapped value.
-                self.assume(&format!("(= {} 1)", inner_term.smt));
-                let ok_term = self.opaque(&ty, "try_ok");
+                self.assume(&format!("(= (tag_of {}) 1)", inner_term.smt));
+                let sort = self.sort_of(&ty);
+                let proj = match self.checked.resolve_named(&inner_term.ty) {
+                    Type::Option(_) => format!("some_val_{}", sanitize(&sort)),
+                    _ => format!("ok_val_{}", sanitize(&sort)),
+                };
+                self.declare_fun(&proj, &["Int"], &sort);
+                let ok_term = Term {
+                    smt: format!("({proj} {})", inner_term.smt),
+                    ty,
+                };
                 self.assume_bounds(&ok_term);
                 self.assume_refinement(&ok_term);
                 ok_term
@@ -1656,7 +1695,7 @@ impl<'a> Builder<'a> {
     }
 
     fn translate_ctor(&mut self, variant: &str, payload: Option<&Expr>, ty: &Type) -> Term {
-        if let Some(p) = payload {
+        let payload_term = payload.map(|p| {
             let term = self.translate(p);
             if let Some(payload_ty) = self.ctor_payload_ty(ty, variant) {
                 if let Some(predicate) = self.refinement_predicate(&payload_ty) {
@@ -1671,8 +1710,38 @@ impl<'a> Builder<'a> {
                     );
                 }
             }
-        }
+            term
+        });
         let tag = self.variant_tag(ty, variant).unwrap_or(0);
+        if matches!(
+            self.checked.resolve_named(ty),
+            Type::Option(_) | Type::Result(_, _)
+        ) {
+            self.declare_fun("tag_of", &["Int"], "Int");
+            let sym = self.fresh(&format!("ctor_{variant}"));
+            self.declare_const(&sym, "Int");
+            self.assume(&format!("(= (tag_of {sym}) {tag})"));
+            if let Some(pterm) = payload_term {
+                if matches!(variant, "Ok" | "Some") {
+                    let sort = self.sort_of(&pterm.ty);
+                    let proj = format!(
+                        "{}_{}",
+                        if variant == "Ok" {
+                            "ok_val"
+                        } else {
+                            "some_val"
+                        },
+                        sanitize(&sort)
+                    );
+                    self.declare_fun(&proj, &["Int"], &sort);
+                    self.assume(&format!("(= ({proj} {sym}) {})", pterm.smt));
+                }
+            }
+            return Term {
+                smt: sym,
+                ty: ty.clone(),
+            };
+        }
         Term {
             smt: tag.to_string(),
             ty: ty.clone(),
@@ -1709,10 +1778,28 @@ impl<'a> Builder<'a> {
                 self.assume(&format!("(= ({fname} {sym}) {})", value.smt));
             }
         }
-        Term {
+        let term = Term {
             smt: sym,
             ty: ty.clone(),
+        };
+        if let Some(info) = self.checked.structs.get(name).cloned() {
+            for inv in &info.invariants {
+                let goal = self.predicate_goal(inv, &term);
+                let (node, span) = fields
+                    .first()
+                    .map(|f| (f.value.id, f.value.span))
+                    .unwrap_or((inv.id, inv.span));
+                self.obligation(
+                    goal,
+                    ObligationKind::StructInvariant,
+                    node,
+                    span,
+                    inv.to_source(),
+                    "establish_struct_invariant",
+                );
+            }
         }
+        term
     }
 
     fn override_callee_params(
@@ -1943,6 +2030,66 @@ impl<'a> Builder<'a> {
                     None => self.opaque(&ty, "str"),
                 }
             }
+            "assert" => {
+                if let Some(arg) = args.first() {
+                    let cond = self.translate(arg);
+                    self.assume(&cond.smt);
+                }
+                Term {
+                    smt: "0".to_string(),
+                    ty: Type::Unit,
+                }
+            }
+            "is_ok" | "is_some" => {
+                self.declare_fun("tag_of", &["Int"], "Int");
+                match args.first() {
+                    Some(arg) => {
+                        let term = self.translate(arg);
+                        Term {
+                            smt: format!("(= (tag_of {}) 1)", term.smt),
+                            ty: Type::Bool,
+                        }
+                    }
+                    None => self.opaque(&Type::Bool, "is_ok"),
+                }
+            }
+            "is_err" | "is_none" => {
+                self.declare_fun("tag_of", &["Int"], "Int");
+                match args.first() {
+                    Some(arg) => {
+                        let term = self.translate(arg);
+                        Term {
+                            smt: format!("(= (tag_of {}) 0)", term.smt),
+                            ty: Type::Bool,
+                        }
+                    }
+                    None => self.opaque(&Type::Bool, "is_err"),
+                }
+            }
+            "unwrap_ok" | "unwrap_some" => match args.first() {
+                Some(arg) => {
+                    let term = self.translate(arg);
+                    let sort = self.sort_of(&ty);
+                    let proj = format!(
+                        "{}_{}",
+                        if name == "unwrap_ok" {
+                            "ok_val"
+                        } else {
+                            "some_val"
+                        },
+                        sanitize(&sort)
+                    );
+                    self.declare_fun(&proj, &["Int"], &sort);
+                    let unwrapped = Term {
+                        smt: format!("({proj} {})", term.smt),
+                        ty,
+                    };
+                    self.assume_bounds(&unwrapped);
+                    self.assume_refinement(&unwrapped);
+                    unwrapped
+                }
+                None => self.opaque(&ty, "unwrap"),
+            },
             "parse_u64_bytes" | "bytes_get" | "bytes_slice" | "bytes_to_str" | "list_new"
             | "list_push" => {
                 for arg in args {
@@ -2004,6 +2151,8 @@ impl<'a> Builder<'a> {
                 id: self.sig.decl_id,
                 span: self.fn_span,
                 name: self.sig.name.clone(),
+                is_pub: false,
+                is_test: false,
                 params: Vec::new(),
                 ret: axiom_ast::TypeExpr {
                     id: 0,
@@ -2238,6 +2387,10 @@ fn make_diagnostic(
                 "Cannot prove loop invariant `{}` is preserved by the loop body.",
                 obligation.expected
             ),
+        ),
+        ObligationKind::StructInvariant => (
+            "AX-PROOF-009",
+            format!("Cannot prove struct invariant `{}`.", obligation.expected),
         ),
     };
     let mut diagnostic = Diagnostic::error(id, obligation.kind.category(), message)
@@ -3262,5 +3415,93 @@ fn order_total(o: Order) -> U64
             },
         );
         assert!(!res.has_errors(), "{:?}", res.diagnostics);
+    }
+
+    #[test]
+    fn struct_invariant_proved_and_rejected() {
+        if skip_without_z3() {
+            return;
+        }
+        let ok = verify_source(
+            r#"
+struct Range {
+    lo: U64,
+    hi: U64,
+} invariant (self.lo <= self.hi)
+
+fn make_range(a: U64, b: U64) -> Range {
+    if (a <= b) {
+        return Range { lo: a, hi: b };
+    } else {
+        return Range { lo: b, hi: a };
+    }
+}
+
+fn span_len(r: Range) -> U64
+    ensures (result + r.lo == r.hi)
+{
+    return r.hi - r.lo;
+}
+"#,
+        );
+        assert!(!ok.has_errors(), "{:?}", ok.diagnostics);
+
+        let bad = verify_source(
+            r#"
+struct Range {
+    lo: U64,
+    hi: U64,
+} invariant (self.lo <= self.hi)
+
+fn bad_range(a: U64, b: U64) -> Range {
+    return Range { lo: a, hi: b };
+}
+"#,
+        );
+        assert!(
+            bad.diagnostics.iter().any(|d| d.id == "AX-PROOF-009"),
+            "{:?}",
+            bad.diagnostics
+        );
+    }
+
+    #[test]
+    fn result_payload_specs_proved_and_rejected() {
+        if skip_without_z3() {
+            return;
+        }
+        let ok = verify_source(
+            r#"
+fn safe_sub(a: U64, b: U64) -> Result[U64, Str]
+    ensures (b <= a or is_err(result))
+    ensures (b > a or is_ok(result))
+    ensures (not is_ok(result) or unwrap_ok(result) == a - b)
+{
+    if (b > a) {
+        return Err("underflow");
+    }
+    return Ok(a - b);
+}
+"#,
+        );
+        assert!(!ok.has_errors(), "{:?}", ok.diagnostics);
+
+        let bad = verify_source(
+            r#"
+fn buggy_sub(a: U64, b: U64) -> Result[U64, Str]
+    ensures (not is_ok(result) or unwrap_ok(result) == a - b)
+{
+    if (b > a) {
+        return Err("underflow");
+    }
+    return Ok(a);
+}
+"#,
+        );
+        assert!(
+            bad.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+            "{:?}",
+            bad.diagnostics
+        );
     }
 }

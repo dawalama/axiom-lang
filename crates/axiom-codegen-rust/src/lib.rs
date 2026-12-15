@@ -49,6 +49,18 @@ pub fn generate_lib(
     }
 }
 
+pub fn generate_test_runner(
+    program: &Program,
+    checked: &CheckedProgram,
+    expr_types: &BTreeMap<NodeId, Type>,
+) -> GeneratedSource {
+    let mut generator = Generator::new(checked, expr_types, false);
+    generator.generate_test_program(program);
+    GeneratedSource {
+        main_rs: generator.out,
+    }
+}
+
 struct Generator<'a> {
     checked: &'a CheckedProgram,
     expr_types: &'a BTreeMap<NodeId, Type>,
@@ -118,6 +130,79 @@ impl<'a> Generator<'a> {
                 self.generate_main_wrapper(main_fn);
             }
         }
+    }
+
+    fn generate_test_program(&mut self, program: &Program) {
+        self.line("#![forbid(unsafe_code)]");
+        self.line("#![allow(dead_code, unused_variables, unused_mut, unused_parens, non_snake_case, clippy::all)]");
+        self.blank();
+        for item in &program.items {
+            match item {
+                Item::Struct(s) => self.generate_struct(s),
+                Item::Enum(e) => self.generate_enum(e),
+                Item::TypeAlias(t) => {
+                    let base = type_from_expr(self.checked, &t.base);
+                    let rust = self.rust_type(&base);
+                    self.line(&format!("pub type {} = {rust};", rust_ident(&t.name)));
+                    self.blank();
+                }
+                Item::Fn(_) => {}
+            }
+        }
+        let mut tests: Vec<&FnDecl> = Vec::new();
+        for f in program.functions() {
+            self.generate_fn(f);
+            if f.is_test {
+                tests.push(f);
+            }
+        }
+        self.line("fn main() {");
+        self.indent += 1;
+        self.line("let mut __passed: usize = 0;");
+        self.line("let mut __failed: usize = 0;");
+        for t in tests {
+            let fn_name = rust_ident(&t.name);
+            self.line("let __res = std::panic::catch_unwind(|| {");
+            self.indent += 1;
+            let mut args = Vec::new();
+            for param in &t.params {
+                match param {
+                    Param::Cap { name, cap, .. } => {
+                        let ident = rust_ident(name);
+                        self.line(&format!(
+                            "let {ident} = axiom_rt::{}::default();",
+                            rust_ident(cap)
+                        ));
+                        args.push(format!("&{ident}"));
+                    }
+                    Param::Region { name, .. } => {
+                        let ident = rust_ident(name);
+                        self.line(&format!("let {ident} = axiom_rt::Region::new();"));
+                        args.push(format!("&{ident}"));
+                    }
+                    Param::Value { .. } => {}
+                }
+            }
+            self.line(&format!("{fn_name}({});", args.join(", ")));
+            self.indent -= 1;
+            self.line("});");
+            self.line("match __res {");
+            self.indent += 1;
+            self.line(&format!(
+                "Ok(()) => {{ __passed += 1; println!(\"AXIOM_TEST_PASS {}\"); }}",
+                t.name
+            ));
+            self.line(&format!(
+                "Err(_) => {{ __failed += 1; println!(\"AXIOM_TEST_FAIL {}\"); }}",
+                t.name
+            ));
+            self.indent -= 1;
+            self.line("}");
+        }
+        self.line("println!(\"AXIOM_TEST_SUMMARY passed={__passed} failed={__failed}\");");
+        self.line("if __failed > 0 { std::process::exit(1); }");
+        self.indent -= 1;
+        self.line("}");
     }
 
     // -- declarations -------------------------------------------------------
@@ -198,10 +283,21 @@ impl<'a> Generator<'a> {
             .map(|(name, _)| format!("{}: {}", rust_ident(name), rust_ident(name)))
             .collect();
         self.line(&format!(
-            "Ok({} {{ {} }})",
+            "let __out = {} {{ {} }};",
             rust_ident(&s.name),
             fields_init.join(", ")
         ));
+        for inv in &s.invariants {
+            let prev_self = self.self_name.replace("__out".to_string());
+            let cond = self.expr(inv);
+            self.self_name = prev_self;
+            let inv_src = inv.to_source().replace('"', "'");
+            self.line(&format!(
+                "if !({cond}) {{ return Err(axiom_rt::BoundaryErr::new(\"struct `{}` violates invariant `{inv_src}`\")); }}",
+                s.name
+            ));
+        }
+        self.line("Ok(__out)");
         self.indent -= 1;
         self.line("}");
         self.blank();
@@ -209,6 +305,23 @@ impl<'a> Generator<'a> {
         self.indent += 1;
         self.line("let value = axiom_rt::json::parse(raw)?;");
         self.line("Self::parse_json_value(&value)");
+        self.indent -= 1;
+        self.line("}");
+        self.blank();
+        self.line("pub fn to_json_value(&self) -> axiom_rt::json::JsonValue {");
+        self.indent += 1;
+        self.line("let mut __map = axiom_rt::json::JsonMap::new();");
+        for (name, ty) in &fields {
+            let val_code = self.to_json_value_expr(&format!("self.{}", rust_ident(name)), ty);
+            self.line(&format!("__map.insert({name:?}.to_string(), {val_code});"));
+        }
+        self.line("axiom_rt::json::JsonValue::Object(__map)");
+        self.indent -= 1;
+        self.line("}");
+        self.blank();
+        self.line("pub fn to_json(&self) -> String {");
+        self.indent += 1;
+        self.line("axiom_rt::json::to_string(&self.to_json_value())");
         self.indent -= 1;
         self.line("}");
         self.indent -= 1;
@@ -227,6 +340,57 @@ impl<'a> Generator<'a> {
         self.indent -= 1;
         self.line("}");
         self.blank();
+        self.line(&format!(
+            "pub fn {}_to_json(val: {}) -> String {{",
+            rust_ident(&s.name),
+            rust_ident(&s.name)
+        ));
+        self.indent += 1;
+        self.line("val.to_json()");
+        self.indent -= 1;
+        self.line("}");
+        self.blank();
+    }
+
+    fn to_json_value_expr(&self, access: &str, ty: &Type) -> String {
+        match self.checked.resolve_named(ty) {
+            Type::U8 | Type::U32 | Type::U64 => {
+                format!("axiom_rt::json::JsonValue::from({access} as u64)")
+            }
+            Type::I64 => format!("axiom_rt::json::JsonValue::from({access})"),
+            Type::F64 => format!("axiom_rt::json::JsonValue::from({access})"),
+            Type::Bool => format!("axiom_rt::json::JsonValue::from({access})"),
+            Type::Str => format!("axiom_rt::json::JsonValue::from({access}.clone())"),
+            Type::Bytes => format!(
+                "axiom_rt::json::JsonValue::Array({access}.iter().map(|b| axiom_rt::json::JsonValue::from(*b)).collect())"
+            ),
+            Type::List(elem) => {
+                let inner = self.to_json_value_expr("__item", &elem);
+                format!(
+                    "axiom_rt::json::JsonValue::Array({access}.iter().map(|__item| {inner}).collect())"
+                )
+            }
+            Type::Option(inner) => {
+                let some_code = self.to_json_value_expr("__v", &inner);
+                format!(
+                    "match &{access} {{ Some(__v) => {some_code}, None => axiom_rt::json::JsonValue::Null }}"
+                )
+            }
+            Type::Named(struct_name) => {
+                if self
+                    .checked
+                    .structs
+                    .get(&struct_name)
+                    .and_then(|s| s.boundary.as_ref())
+                    .is_some()
+                {
+                    format!("{access}.to_json_value()")
+                } else {
+                    "axiom_rt::json::JsonValue::Null".to_string()
+                }
+            }
+            _ => "axiom_rt::json::JsonValue::Null".to_string(),
+        }
     }
 
     fn boundary_value_expr(&mut self, val_ref: &str, field_name: &str, ty: &Type) -> String {
@@ -567,6 +731,8 @@ impl<'a> Generator<'a> {
                 let value = self.expr(value);
                 self.line(&format!("return {value};"));
             }
+            StmtKind::Break => self.line("break;"),
+            StmtKind::Continue => self.line("continue;"),
         }
     }
 
@@ -868,6 +1034,13 @@ impl<'a> Generator<'a> {
             "map_remove" => format!("{{ let mut __m = {a}; __m.remove(&{}); __m }}", rendered[1]),
             "int_to_str" | "u64_to_str" => format!("{a}.to_string()"),
             "parse_u64_bytes" => format!("axiom_rt::parse_u64_bytes(&{a})"),
+            "assert" => format!("assert!({a}, \"Axiom assertion failed\")"),
+            "is_ok" => format!("{a}.is_ok()"),
+            "is_err" => format!("{a}.is_err()"),
+            "unwrap_ok" => format!("{a}.expect(\"Axiom unwrap_ok on Err\")"),
+            "is_some" => format!("{a}.is_some()"),
+            "is_none" => format!("{a}.is_none()"),
+            "unwrap_some" => format!("{a}.expect(\"Axiom unwrap_some on None\")"),
             _ => format!("{name}({})", rendered.join(", ")),
         }
     }
@@ -963,6 +1136,10 @@ fn generate_ts_declarations(program: &Program, checked: &CheckedProgram) -> Stri
                 if s.boundary.is_some() {
                     out.push_str(&format!(
                         "export function {}_parse_json(raw: Uint8Array): {{ ok: true; value: {} }} | {{ ok: false; error: string }};\n",
+                        s.name, s.name
+                    ));
+                    out.push_str(&format!(
+                        "export function {}_to_json(val: {}): string;\n",
                         s.name, s.name
                     ));
                 }
