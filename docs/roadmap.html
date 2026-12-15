@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Software Readiness &amp; Roadmap — Axiom v0.6</title>
+  <title>Software Readiness &amp; Roadmap — Axiom v0.8</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -11,7 +11,7 @@
     <div class="nav-inner">
       <a class="brand" href="index.html">
         <span class="brand-badge">Ax</span>
-        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.7</span></span>
+        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.8</span></span>
       </a>
       <nav>
         <a href="index.html">Overview</a>
@@ -28,7 +28,7 @@
       <span class="eyebrow">Honest Scope &amp; Prioritization</span>
       <h1>Software Readiness Matrix &amp; Current Limitations</h1>
       <p class="lead">
-        A single, non-redundant view of what Axiom v0.6 handles well today, what is still missing, and what is intentionally out of scope.
+        A single, non-redundant view of what Axiom v0.8 handles well today, what is still missing, and what is intentionally out of scope.
       </p>
 
       <div class="cards">
@@ -106,21 +106,21 @@
         </div>
 
         <div class="phase" style="border-color: rgba(110, 231, 183, 0.35);">
-          <div class="phase-label" style="color: var(--accent);">v0.7 &bull; COMPLETE</div>
+          <div class="phase-label" style="color: var(--accent);">v0.7 – v0.8 &bull; COMPLETE</div>
           <div>
-            <h3>Soundness Closure, Differential Gate &amp; Stateful Domain Transfer</h3>
+            <h3>Soundness Closure, Specification Coverage CLI &amp; Real-World Audits</h3>
             <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.92rem;">
-              Sound <code>break</code>/<code>continue</code> loop-context verification, call-graph recursion rejection (<code>AX-PROOF-010</code>), contradictory <code>ensures</code> rejection (<code>AX-SPEC-003</code>), uninterpreted <code>F64</code> + spec exclusion (<code>AX-SMT-004</code>), <code>I64::MIN / -1</code> / <code>% -1</code> / unary <code>-</code> overflow checks, fail-hard missing-Z3 <code>verified-release</code>, pre-declared SMT builtins, pure-function SMT congruence, full <code>U64::MAX</code> literals, optional <code>match</code> arm commas, MSRV Rust 1.85, CI <code>verified-release</code> over all examples, randomized differential soundness gate (104 tests), the <code>flash</code> stateful workflow study, and the <code>npm/node-semver</code> formal audit.
+              Sound <code>break</code>/<code>continue</code> loop-context verification, path-scoped pure-function SMT congruence, <code>match</code> <code>(ite)</code> joins in loops, literal &amp; pattern range checks (<code>AX-TYPE-016</code>), unsigned unary-neg rejection, call-graph recursion rejection (<code>AX-PROOF-010</code>), contradictory <code>ensures</code> rejection (<code>AX-SPEC-003</code>), uninterpreted <code>F64</code> + spec exclusion (<code>AX-SMT-004</code>), <code>I64::MIN / -1</code> / <code>% -1</code> / unary <code>-</code> overflow checks, fail-hard missing-Z3 <code>verified-release</code>, full <code>U64::MAX</code> literals, optional <code>match</code> arm commas, <code>axiomc audit --mutations</code>, MSRV Rust 1.85 CI job, 108-test suite, 0-retry <code>flash</code> workflow study, and 3 pinned open-source audits (<code>day.js</code>, <code>node-semver</code>, <code>governor</code>) with upstream issues filed.
             </p>
           </div>
         </div>
 
         <div class="phase" style="border-color: rgba(192, 132, 252, 0.45);">
-          <div class="phase-label">NEXT &bull; v0.8</div>
+          <div class="phase-label">NEXT &bull; v0.9</div>
           <div>
-            <h3>Multi-Model Study (Dafny / Verus), Generics, Closures &amp; Resource-Scoped Capabilities</h3>
+            <h3>Dafny / Verus / Kani Comparative Study, Token-Cost Telemetry &amp; Expressiveness</h3>
             <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.92rem;">
-              Extend frozen-compiler benchmarks across multiple LLM families and Dafny/Verus baselines with token &amp; cost telemetry; add function-level recursive <code>decreases</code>, user-defined generics, closures, resource-scoped capabilities (<code>FsRead["/app/config/*"]</code>), and borrow-based region lowering.
+              Measure total tokens, latency, and cost per verified change against Dafny, Verus, and Kani across multiple LLM families; add function-level recursive <code>decreases</code>, checked integer casts (<code>u64_to_i64</code>/<code>i64_to_u64</code>), user-defined generics, closures, resource-scoped capabilities (<code>FsRead["/app/config/*"]</code>), and borrow-based region lowering.
             </p>
           </div>
         </div>
@@ -142,7 +142,7 @@
     </section>
 
     <footer>
-      <span>Axiom v0.7 &bull; <a href="index.html">Overview</a> &bull; <a href="guide.html">Agent Guide</a> &bull; <a href="benchmarks.html">Benchmarks</a></span>
+      <span>Axiom v0.8 &bull; <a href="index.html">Overview</a> &bull; <a href="guide.html">Agent Guide</a> &bull; <a href="benchmarks.html">Benchmarks</a></span>
       <span><a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener">github.com/dawalama/axiom-lang</a></span>
     </footer>
   </main>
