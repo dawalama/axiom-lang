@@ -35,6 +35,12 @@ jobs:
           for example in examples/*.ax; do
             cargo run -p axiom-cli -- check "$example" --profile=verified-release
           done
+      - name: Run checkout and workflow benchmark cases
+        run: |
+          cargo build -p axiom-cli
+          cargo fetch --locked --manifest-path benchmarks/checkout-evolution/hidden_tests/rust_harness/Cargo.toml
+          cargo fetch --locked --manifest-path benchmarks/workflow-eval/rust/Cargo.toml
+          bash benchmarks/scripts/run_axiom_cases.sh
 
   msrv:
     runs-on: ubuntu-latest
