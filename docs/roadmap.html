@@ -110,7 +110,7 @@
           <div>
             <h3>Soundness Closure, Differential Gate &amp; Stateful Domain Transfer</h3>
             <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.92rem;">
-              Sound <code>break</code>/<code>continue</code> loop-context verification, call-graph recursion rejection (<code>AX-PROOF-010</code>), contradictory <code>ensures</code> rejection (<code>AX-SPEC-003</code>), uninterpreted <code>F64</code> + spec exclusion (<code>AX-SMT-004</code>), <code>I64::MIN / -1</code> / <code>% -1</code> / unary <code>-</code> overflow checks, fail-hard missing-Z3 <code>verified-release</code>, pre-declared SMT builtins, MSRV Rust 1.85, CI <code>verified-release</code> over all examples, randomized differential soundness gate (100 tests), and the <code>flash</code> stateful workflow study.
+              Sound <code>break</code>/<code>continue</code> loop-context verification, call-graph recursion rejection (<code>AX-PROOF-010</code>), contradictory <code>ensures</code> rejection (<code>AX-SPEC-003</code>), uninterpreted <code>F64</code> + spec exclusion (<code>AX-SMT-004</code>), <code>I64::MIN / -1</code> / <code>% -1</code> / unary <code>-</code> overflow checks, fail-hard missing-Z3 <code>verified-release</code>, pre-declared SMT builtins, pure-function SMT congruence, full <code>U64::MAX</code> literals, optional <code>match</code> arm commas, MSRV Rust 1.85, CI <code>verified-release</code> over all examples, randomized differential soundness gate (104 tests), the <code>flash</code> stateful workflow study, and the <code>npm/node-semver</code> formal audit.
             </p>
           </div>
         </div>

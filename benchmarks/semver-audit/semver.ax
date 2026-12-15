@@ -1,0 +1,396 @@
+// Verified Axiom core port of npm/node-semver (upstream commit b37b033).
+// Models SemVer 2.0.0 precedence, safe incrementing, diff classification,
+// caret/tilde/comparator matching, and JSON boundary ingestion.
+//
+// Domain note: MAX_SAFE_INTEGER = 9007199254740991 (2^53 - 1) matches
+// node-semver/internal/constants.js.
+
+type SafeInt = U64 where (self <= 9007199254740991);
+
+enum Ordering {
+    Less,
+    Equal,
+    Greater,
+}
+
+enum ReleaseType {
+    Major,
+    Minor,
+    Patch,
+    Premajor,
+    Preminor,
+    Prepatch,
+    Prerelease,
+}
+
+enum DiffKind {
+    NoneDiff,
+    Major,
+    Minor,
+    Patch,
+    Premajor,
+    Preminor,
+    Prepatch,
+    Prerelease,
+}
+
+enum CompOp {
+    Eq,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    Caret,
+    Tilde,
+}
+
+// A core SemVer version with optional single numeric prerelease (matching the
+// numeric fast-path in SemVer.comparePre / SemVer.inc).
+@boundary(json)
+struct Version {
+    major: SafeInt,
+    minor: SafeInt,
+    patch: SafeInt,
+    has_pre: Bool,
+    pre_num: U64,
+}
+
+fn compare_main(a: Version, b: Version) -> I64
+    ensures (result == -1 or result == 0 or result == 1)
+    ensures ((a.major == b.major and a.minor == b.minor and a.patch == b.patch) == (result == 0))
+    ensures ((a.major < b.major or (a.major == b.major and a.minor < b.minor) or (a.major == b.major and a.minor == b.minor and a.patch < b.patch)) == (result == -1))
+    ensures ((a.major > b.major or (a.major == b.major and a.minor > b.minor) or (a.major == b.major and a.minor == b.minor and a.patch > b.patch)) == (result == 1))
+{
+    if (a.major < b.major) {
+        return -1;
+    } else if (a.major > b.major) {
+        return 1;
+    } else if (a.minor < b.minor) {
+        return -1;
+    } else if (a.minor > b.minor) {
+        return 1;
+    } else if (a.patch < b.patch) {
+        return -1;
+    } else if (a.patch > b.patch) {
+        return 1;
+    } else {
+        return 0;
+    }
+}
+
+// SemVer 2.0.0 precedence: no prerelease > having a prerelease; otherwise
+// exact 64-bit numeric comparison (eliminating JS Number precision collapse
+// on >= 9007199254740992).
+fn compare_pre(a: Version, b: Version) -> I64
+    ensures (result == -1 or result == 0 or result == 1)
+    ensures ((not a.has_pre and not b.has_pre) or not (result == 0 and a.has_pre != b.has_pre))
+    ensures ((a.has_pre and not b.has_pre) == (result == -1 and a.has_pre and not b.has_pre))
+    ensures ((not a.has_pre and b.has_pre) == (result == 1 and not a.has_pre and b.has_pre))
+    ensures ((not a.has_pre and not b.has_pre) or (a.has_pre and b.has_pre and a.pre_num == b.pre_num) or result != 0)
+    ensures ((a.has_pre and not b.has_pre) or (a.has_pre and b.has_pre and a.pre_num < b.pre_num) == (result == -1))
+    ensures ((not a.has_pre and b.has_pre) or (a.has_pre and b.has_pre and a.pre_num > b.pre_num) == (result == 1))
+{
+    if (a.has_pre and not b.has_pre) {
+        return -1;
+    } else if (not a.has_pre and b.has_pre) {
+        return 1;
+    } else if (not a.has_pre and not b.has_pre) {
+        return 0;
+    } else if (a.pre_num < b.pre_num) {
+        return -1;
+    } else if (a.pre_num > b.pre_num) {
+        return 1;
+    } else {
+        return 0;
+    }
+}
+
+fn compare(a: Version, b: Version) -> I64
+    ensures (result == -1 or result == 0 or result == 1)
+    ensures ((compare_main(a, b) == 0 and compare_pre(a, b) == 0) == (result == 0))
+    ensures ((compare_main(a, b) == -1 or (compare_main(a, b) == 0 and compare_pre(a, b) == -1)) == (result == -1))
+    ensures ((compare_main(a, b) == 1 or (compare_main(a, b) == 0 and compare_pre(a, b) == 1)) == (result == 1))
+{
+    let m: I64 = compare_main(a, b);
+    if (m != 0) {
+        return m;
+    }
+    return compare_pre(a, b);
+}
+
+// Total-order proof lemmas: Z3 discharges reflexivity, antisymmetry, and
+// transitivity across ALL valid Version values (0..=9007199254740991).
+fn lemma_compare_reflexive(a: Version) -> Bool
+    ensures (result == true)
+{
+    return compare(a, a) == 0;
+}
+
+fn lemma_compare_antisymmetric(a: Version, b: Version) -> Bool
+    ensures (result == true)
+{
+    return compare(a, b) == -compare(b, a);
+}
+
+fn lemma_compare_transitive(a: Version, b: Version, c: Version) -> Bool
+    requires (compare(a, b) <= 0)
+    requires (compare(b, c) <= 0)
+    ensures (result == true)
+{
+    return compare(a, c) <= 0;
+}
+
+// Safe SemVer increment: unlike node-semver (which silently overflows
+// MAX_SAFE_INTEGER and produces invalid versions), Axiom forces explicit
+// SafeInt overflow checks and returns Err on overflow.
+fn inc(v: Version, rel: ReleaseType) -> Result[Version, Str]
+    ensures (not is_ok(result) or compare(unwrap_ok(result), v) == 1)
+{
+    match (rel) {
+        ReleaseType::Major => {
+            if (v.minor != 0 or v.patch != 0 or not v.has_pre) {
+                if (v.major >= 9007199254740991) {
+                    return Err("major version overflow");
+                }
+                return Ok(Version {
+                    major: v.major + 1,
+                    minor: 0,
+                    patch: 0,
+                    has_pre: false,
+                    pre_num: 0,
+                });
+            }
+            return Ok(Version {
+                major: v.major,
+                minor: 0,
+                patch: 0,
+                has_pre: false,
+                pre_num: 0,
+            });
+        }
+        ReleaseType::Minor => {
+            if (v.patch != 0 or not v.has_pre) {
+                if (v.minor >= 9007199254740991) {
+                    return Err("minor version overflow");
+                }
+                return Ok(Version {
+                    major: v.major,
+                    minor: v.minor + 1,
+                    patch: 0,
+                    has_pre: false,
+                    pre_num: 0,
+                });
+            }
+            return Ok(Version {
+                major: v.major,
+                minor: v.minor,
+                patch: 0,
+                has_pre: false,
+                pre_num: 0,
+            });
+        }
+        ReleaseType::Patch => {
+            if (not v.has_pre) {
+                if (v.patch >= 9007199254740991) {
+                    return Err("patch version overflow");
+                }
+                return Ok(Version {
+                    major: v.major,
+                    minor: v.minor,
+                    patch: v.patch + 1,
+                    has_pre: false,
+                    pre_num: 0,
+                });
+            }
+            return Ok(Version {
+                major: v.major,
+                minor: v.minor,
+                patch: v.patch,
+                has_pre: false,
+                pre_num: 0,
+            });
+        }
+        ReleaseType::Premajor => {
+            if (v.major >= 9007199254740991) {
+                return Err("major version overflow");
+            }
+            return Ok(Version {
+                major: v.major + 1,
+                minor: 0,
+                patch: 0,
+                has_pre: true,
+                pre_num: 0,
+            });
+        }
+        ReleaseType::Preminor => {
+            if (v.minor >= 9007199254740991) {
+                return Err("minor version overflow");
+            }
+            return Ok(Version {
+                major: v.major,
+                minor: v.minor + 1,
+                patch: 0,
+                has_pre: true,
+                pre_num: 0,
+            });
+        }
+        ReleaseType::Prepatch => {
+            if (v.patch >= 9007199254740991) {
+                return Err("patch version overflow");
+            }
+            return Ok(Version {
+                major: v.major,
+                minor: v.minor,
+                patch: v.patch + 1,
+                has_pre: true,
+                pre_num: 0,
+            });
+        }
+        ReleaseType::Prerelease => {
+            if (not v.has_pre) {
+                if (v.patch >= 9007199254740991) {
+                    return Err("patch version overflow");
+                }
+                return Ok(Version {
+                    major: v.major,
+                    minor: v.minor,
+                    patch: v.patch + 1,
+                    has_pre: true,
+                    pre_num: 0,
+                });
+            } else {
+                if (v.pre_num >= 18446744073709551615) {
+                    return Err("prerelease counter overflow");
+                }
+                return Ok(Version {
+                    major: v.major,
+                    minor: v.minor,
+                    patch: v.patch,
+                    has_pre: true,
+                    pre_num: v.pre_num + 1,
+                });
+            }
+        }
+    }
+}
+
+// Port of node-semver/functions/diff.js
+fn diff(v1: Version, v2: Version) -> DiffKind
+    ensures ((compare(v1, v2) == 0) == (result == DiffKind::NoneDiff))
+{
+    let cmp: I64 = compare(v1, v2);
+    if (cmp == 0) {
+        return DiffKind::NoneDiff;
+    }
+    let high: Version = v1;
+    let low: Version = v2;
+    if (cmp < 0) {
+        high = v2;
+        low = v1;
+    }
+
+    if (low.has_pre and not high.has_pre) {
+        if (low.patch == 0 and low.minor == 0) {
+            return DiffKind::Major;
+        }
+        if (compare_main(low, high) == 0) {
+            if (low.minor != 0 and low.patch == 0) {
+                return DiffKind::Minor;
+            }
+            return DiffKind::Patch;
+        }
+    }
+
+    if (v1.major != v2.major) {
+        if (high.has_pre) {
+            return DiffKind::Premajor;
+        }
+        return DiffKind::Major;
+    }
+    if (v1.minor != v2.minor) {
+        if (high.has_pre) {
+            return DiffKind::Preminor;
+        }
+        return DiffKind::Minor;
+    }
+    if (v1.patch != v2.patch) {
+        if (high.has_pre) {
+            return DiffKind::Prepatch;
+        }
+        return DiffKind::Patch;
+    }
+    return DiffKind::Prerelease;
+}
+
+// Overflow-free caret (`^`) and tilde (`~`) matching:
+// Unlike node-semver (which desugars `^M.m.p` into `<(M+1).0.0-0` and fails
+// when M == MAX_SAFE_INTEGER), direct component matching never overflows and
+// provably satisfies `satisfies(v, Caret, v) == true` and `satisfies(v, Tilde, v) == true`
+// for ALL valid Version values!
+fn satisfies_caret(v: Version, target: Version) -> Bool
+    ensures (compare(v, target) >= 0 or result == false)
+    ensures (compare(v, target) != 0 or result == true)
+{
+    if (compare(v, target) < 0) {
+        return false;
+    }
+    // SemVer prerelease rule: a prerelease v only matches if target also has
+    // a prerelease on the same [major, minor, patch] tuple.
+    if (v.has_pre and (not target.has_pre or compare_main(v, target) != 0)) {
+        return false;
+    }
+    if (target.major > 0) {
+        return v.major == target.major;
+    } else if (target.minor > 0) {
+        return v.major == 0 and v.minor == target.minor;
+    } else {
+        return v.major == 0 and v.minor == 0 and v.patch == target.patch;
+    }
+}
+
+fn satisfies_tilde(v: Version, target: Version) -> Bool
+    ensures (compare(v, target) >= 0 or result == false)
+    ensures (compare(v, target) != 0 or result == true)
+{
+    if (compare(v, target) < 0) {
+        return false;
+    }
+    if (v.has_pre and (not target.has_pre or compare_main(v, target) != 0)) {
+        return false;
+    }
+    return v.major == target.major and v.minor == target.minor;
+}
+
+fn satisfies(v: Version, op: CompOp, target: Version) -> Bool {
+    if (v.has_pre and (not target.has_pre or compare_main(v, target) != 0)) {
+        return false;
+    }
+    match (op) {
+        CompOp::Eq => { return compare(v, target) == 0; }
+        CompOp::Lt => { return compare(v, target) < 0; }
+        CompOp::Le => { return compare(v, target) <= 0; }
+        CompOp::Gt => { return compare(v, target) > 0; }
+        CompOp::Ge => { return compare(v, target) >= 0; }
+        CompOp::Caret => { return satisfies_caret(v, target); }
+        CompOp::Tilde => { return satisfies_tilde(v, target); }
+    }
+}
+
+// Reflexivity lemmas for caret & tilde: provably true for EVERY Version,
+// including major = 9007199254740991 (where upstream node-semver returns false!).
+fn lemma_caret_reflexive(v: Version) -> Bool
+    ensures (result == true)
+{
+    return satisfies_caret(v, v);
+}
+
+fn lemma_tilde_reflexive(v: Version) -> Bool
+    ensures (result == true)
+{
+    return satisfies_tilde(v, v);
+}
+
+fn parse_version_json(raw: Bytes) -> Result[Version, Str] {
+    let v: Version = Version_parse_json(raw)?;
+    return Ok(v);
+}

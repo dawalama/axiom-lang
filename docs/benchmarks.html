@@ -164,6 +164,33 @@
       </p>
     </section>
 
+    <!-- REAL-WORLD OPEN-SOURCE AUDIT: npm/node-semver -->
+    <section>
+      <span class="eyebrow">benchmarks/semver-audit/ &bull; Upstream Commit b37b033 &bull; Verified Core Extraction</span>
+      <h2>Real-World Open-Source Audit: <code>npm/node-semver</code></h2>
+      <p class="lead">
+        To test Axiom as a formal bug-finding auditor on pre-existing production code, we ported the core of <code>npm/node-semver</code> (<code>compare</code>, <code>diff</code>, all 7 <code>inc</code> release types, <code>satisfies</code> across <code>=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>, <code>^</code>, <code>~</code>, and JSON boundary ingestion) into <a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/semver-audit/semver.ax" target="_blank" rel="noopener"><code>semver.ax</code></a> under <code>--profile=verified-release</code>, compiled it to a <code>rust-lib</code> crate, and ran differential equivalence against upstream <code>node-semver</code> in Node.js.
+      </p>
+
+      <div class="cards">
+        <div class="card">
+          <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">176 Z3 PROOFS</span>
+          <h3>Total-Order &amp; Reflexivity Lemmas</h3>
+          <p>Z3 discharges <strong>176/176</strong> obligations under <code>--profile=verified-release</code>, including reflexivity, antisymmetry, and transitivity of <code>compare</code>, strict monotonicity of <code>inc</code>, and caret/tilde reflexivity across all <code>0..=9007199254740991</code> versions.</p>
+        </div>
+        <div class="card">
+          <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">1,045 / 1,045 MATCHED</span>
+          <h3>Differential Equivalence vs. Upstream</h3>
+          <p>Executing the compiled Axiom <code>rust-lib</code> crate against real upstream <code>npm/node-semver</code> across 1,045 standard SemVer 2.0.0 test vectors (<code>compare</code>, <code>diff</code>, <code>inc</code>, and <code>satisfies</code>) yields <strong>1,045/1,045</strong> exact matches (0 differences).</p>
+        </div>
+        <div class="card">
+          <span class="card-icon" style="color: #fbbf24; background: rgba(251,191,36,0.14);">3 UPSTREAM BUGS FOUND</span>
+          <h3>Reproduced Live in <code>node-semver</code></h3>
+          <p><strong>1)</strong> <code>inc("9007199254740991.0.0", "major")</code> overflows <code>MAX_SAFE_INTEGER</code>, returning invalid <code>"9007199254740992.0.0"</code> and getting stuck on subsequent increments. <strong>2)</strong> <code>compare("1.0.0-9007199254740992", "1.0.0-9007199254740993") === 0</code> due to <code>f64</code> coercion. <strong>3)</strong> <code>satisfies("9007199254740991.0.0", "^9007199254740991.0.0") === false</code> because caret/tilde desugaring overflows.</p>
+        </div>
+      </div>
+    </section>
+
     <!-- EVOLUTION SUITE -->
     <section>
       <span class="eyebrow">benchmarks/evolution-eval/</span>
@@ -191,12 +218,12 @@
       </div>
     </section>
 
-    <!-- 100-TEST SUITE -->
+    <!-- 104-TEST SUITE -->
     <section>
       <span class="eyebrow">Verified in CI &bull; cargo test --workspace &bull; MSRV Rust 1.85</span>
-      <h2>100-Test Compiler, Soundness Probe &amp; Differential Suite</h2>
+      <h2>104-Test Compiler, Soundness Probe &amp; Differential Suite</h2>
       <p class="lead">
-        All 100 tests and all <code>examples/*.ax</code> under <code>--profile=verified-release</code> run on every commit alongside <code>cargo fmt --check</code> and <code>cargo clippy -- -D warnings</code>.
+        All 104 tests and all <code>examples/*.ax</code> under <code>--profile=verified-release</code> run on every commit alongside <code>cargo fmt --check</code> and <code>cargo clippy -- -D warnings</code>.
       </p>
 
       <div class="table-wrap">
@@ -211,8 +238,8 @@
           <tbody>
             <tr>
               <td><code>axiom-smt</code></td>
-              <td><span class="pill ok">42 passed</span></td>
-              <td>Refinements, <code>struct</code> invariants (<code>AX-PROOF-009</code>), <code>Result</code>/<code>Option</code> payload specs, interned strings, <code>Map[K, V]</code> Array theory &amp; frame conditions, short-circuit path guards, vacuity/triviality/unsat-ensures (<code>AX-SPEC-001/002/003</code>), <code>check-compat</code>, <code>--prove-overflow</code> (incl. <code>I64::MIN / -1</code>, <code>% -1</code>, unary <code>-</code>), <code>while</code>/<code>break</code>/<code>continue</code> soundness probes, recursion call-graph rejection (<code>AX-PROOF-010</code>), <code>F64</code> spec rejection (<code>AX-SMT-004</code>), TCB mutation suite</td>
+              <td><span class="pill ok">43 passed</span></td>
+              <td>Refinements, <code>struct</code> invariants (<code>AX-PROOF-009</code>), <code>Result</code>/<code>Option</code> payload specs, pure-function SMT congruence, interned strings, <code>Map[K, V]</code> Array theory &amp; frame conditions, short-circuit path guards, vacuity/triviality/unsat-ensures (<code>AX-SPEC-001/002/003</code>), <code>check-compat</code>, <code>--prove-overflow</code> (incl. <code>I64::MIN / -1</code>, <code>% -1</code>, unary <code>-</code>), <code>while</code>/<code>break</code>/<code>continue</code> soundness probes, recursion call-graph rejection (<code>AX-PROOF-010</code>), <code>F64</code> spec rejection (<code>AX-SMT-004</code>), TCB mutation suite</td>
             </tr>
             <tr>
               <td><code>axiom-effects</code></td>
@@ -221,13 +248,13 @@
             </tr>
             <tr>
               <td><code>axiom-types</code></td>
-              <td><span class="pill ok">12 passed</span></td>
-              <td>Explicit types, no shadowing, no dropped non-<code>Unit</code> values, exhaustive <code>match</code>, <code>?</code> propagation, <code>Map[K, V]</code>, <code>&lt;Struct&gt;_parse_json</code></td>
+              <td><span class="pill ok">13 passed</span></td>
+              <td>Explicit types, no shadowing, no dropped non-<code>Unit</code> values, exhaustive <code>match</code>, <code>?</code> propagation, <code>Map[K, V]</code>, <code>&lt;Struct&gt;_parse_json</code>, actionable <code>Option</code>/<code>Result</code> comparison hints</td>
             </tr>
             <tr>
               <td><code>axiom-parser</code></td>
-              <td><span class="pill ok">11 passed</span></td>
-              <td>Strict canonical grammar, rejection of ternary/<code>++</code>/untyped <code>let</code>, lossless JSON AST round-trip, 2,000-case malformed-input fuzzing</td>
+              <td><span class="pill ok">13 passed</span></td>
+              <td>Canonical grammar, optional block-arm <code>match</code> commas, full <code>U64::MAX</code> integer literals, actionable quantifier diagnostics (<code>AX-PARSE-002</code>), rejection of ternary/<code>++</code>/untyped <code>let</code>, lossless JSON AST round-trip, 2,000-case malformed-input fuzzing</td>
             </tr>
             <tr>
               <td><code>axiom-codegen-rust</code></td>

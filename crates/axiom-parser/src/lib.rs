@@ -17,7 +17,7 @@ use axiom_ast::{
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tok {
     Ident(String),
-    Int(i64),
+    Int(u64),
     Float(f64),
     Str(String),
     Bytes(Vec<u8>),
@@ -181,7 +181,7 @@ pub fn lex(source: &str) -> (Vec<Token>, Vec<Diagnostic>) {
                         }
                     }
                 } else {
-                    match text.parse::<i64>() {
+                    match text.parse::<u64>() {
                         Ok(v) => tokens.push(Token {
                             tok: Tok::Int(v),
                             span,
@@ -189,7 +189,7 @@ pub fn lex(source: &str) -> (Vec<Token>, Vec<Diagnostic>) {
                         Err(_) => {
                             diag!(
                                 "AX-PARSE-004",
-                                "integer literal does not fit in I64",
+                                "integer literal does not fit in U64",
                                 start,
                                 i,
                                 line,
@@ -1818,5 +1818,14 @@ fn g(m: Map[Str, U64]) -> Bool
             "{:?}",
             parsed.diagnostics
         );
+    }
+
+    #[test]
+    fn parses_full_u64_max_literal() {
+        let _ = ok(r#"
+fn max_u64(x: U64) -> Bool {
+    return x < 18446744073709551615;
+}
+"#);
     }
 }

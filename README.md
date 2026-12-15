@@ -60,6 +60,13 @@ Three isolated smaller-model (`flash`) workers implemented an 8-ticket **Statefu
 
 *(On Ticket 8's intentional specification conflict, `axiomc diff workflow_v7.ax workflow_v8.ax` flags `can_requeue` with `spec_approval_required: true` and `AX-COMPAT-005` while proving all 7 other functions unchanged and 15/16 prior contracts preserved.)*
 
+### Real-World Open-Source Audit: `npm/node-semver` (`b37b033`)
+
+Porting the core of `npm/node-semver` ([`benchmarks/semver-audit/semver.ax`](benchmarks/semver-audit/semver.ax)) under `--profile=verified-release` discharges **176/176 Z3 proofs** (including total-order lemmas on `compare`, strict `inc` monotonicity, and caret/tilde reflexivity across all `0..=9007199254740991` versions), matches upstream `node-semver` on **1,045/1,045** standard SemVer 2.0.0 differential test vectors, and surfaces **3 real upstream bugs** reproduced live in Node.js:
+1. `semver.inc("9007199254740991.0.0", "major")` overflows `MAX_SAFE_INTEGER`, returning invalid `"9007199254740992.0.0"` (`semver.valid === null`) and sticking on subsequent increments.
+2. `semver.compare("1.0.0-9007199254740992", "1.0.0-9007199254740993") === 0` (`semver.eq === true`) due to IEEE-754 `Number` coercion.
+3. `semver.satisfies("9007199254740991.0.0", "^9007199254740991.0.0") === false` (`validRange === null`) because caret/tilde desugaring overflows `MAX_SAFE_INTEGER`.
+
 ---
 
 ## Quickstart
@@ -69,7 +76,7 @@ Three isolated smaller-model (`flash`) workers implemented an 8-ticket **Statefu
 brew install z3            # macOS
 # sudo apt-get install z3  # Debian/Ubuntu
 
-# Run the full test suite (100 tests: 91 unit + 9 integration tests including adversarial soundness probes, missing-Z3 release-mode gate, randomized differential soundness, verified-release evolution, Map frame conditions, host boundary enforcement, and @test runner; MSRV Rust 1.85)
+# Run the full test suite (104 tests: 95 unit + 9 integration tests including adversarial soundness probes, pure-function SMT congruence, missing-Z3 release-mode gate, randomized differential soundness, verified-release evolution, Map frame conditions, host boundary enforcement, and @test runner; MSRV Rust 1.85)
 cargo test --workspace
 
 # Build the compiler

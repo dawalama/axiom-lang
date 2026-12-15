@@ -1658,7 +1658,14 @@ impl<'a> Builder<'a> {
                             ty: field_ty,
                         };
                         // A struct field satisfies both its base type bounds
-                        // (e.g. U64 >= 0) and any refinement predicate.
+                        // (e.g. U64 >= 0) and any refinement predicate. Emit
+                        // unconditional bounds into `decls` so short-circuit
+                        // `and`/`or` scoping cannot discard them.
+                        if let Some(bounds) =
+                            int_bounds_smt(&self.checked.resolve_named(&term.ty), &term.smt)
+                        {
+                            self.decls.push(format!("(assert {bounds})"));
+                        }
                         self.assume_bounds(&term);
                         self.assume_refinement(&term);
                         term
@@ -2100,7 +2107,47 @@ impl<'a> Builder<'a> {
                 );
             }
             self.in_spec = prev_spec;
-            let result = self.opaque(&sig.ret, &format!("call_{name}"));
+            let is_pure = sig
+                .params
+                .iter()
+                .all(|p| !matches!(p, ParamInfo::Cap { .. }))
+                && !self.recursive_fns.contains(&name);
+            let result = if is_pure {
+                let param_sorts: Vec<String> = sig
+                    .params
+                    .iter()
+                    .filter_map(|p| match p {
+                        ParamInfo::Value { ty, .. } => Some(self.sort_of(ty)),
+                        _ => None,
+                    })
+                    .collect();
+                let ret_sort = self.sort_of(&sig.ret);
+                let fn_sym = format!("fn_{}", sanitize(&name));
+                if param_sorts.is_empty() {
+                    self.declare_const(&fn_sym, &ret_sort);
+                    Term {
+                        smt: fn_sym,
+                        ty: sig.ret.clone(),
+                    }
+                } else {
+                    let sort_refs: Vec<&str> = param_sorts.iter().map(String::as_str).collect();
+                    self.declare_fun(&fn_sym, &sort_refs, &ret_sort);
+                    let arg_smts: Vec<&str> = arg_terms.iter().map(|t| t.smt.as_str()).collect();
+                    Term {
+                        smt: format!("({fn_sym} {})", arg_smts.join(" ")),
+                        ty: sig.ret.clone(),
+                    }
+                }
+            } else {
+                self.opaque(&sig.ret, &format!("call_{name}"))
+            };
+            if is_pure {
+                if let Some(bounds) =
+                    int_bounds_smt(&self.checked.resolve_named(&result.ty), &result.smt)
+                {
+                    self.decls.push(format!("(assert {bounds})"));
+                }
+            }
             self.assume_bounds(&result);
             // Passing a value into a parameter of refinement type is an
             // obligation, exactly like `let x: Refined = value;`.
@@ -2130,25 +2177,45 @@ impl<'a> Builder<'a> {
             }
             // Never assume postconditions of an unverified recursive callee.
             if !self.recursive_fns.contains(&name) {
-                let prev_spec = self.in_spec;
-                self.in_spec = true;
-                let saved = self.override_callee_params(&sig, &arg_terms);
-                let saved_result = self.env.insert("result".to_string(), result.clone());
-                let ensures = sig.ensures.clone();
-                for ens in &ensures {
-                    let term = self.translate(ens);
-                    self.assume(&term.smt);
-                }
-                self.restore_env(saved);
-                match saved_result {
-                    Some(old) => {
-                        self.env.insert("result".to_string(), old);
+                let assume_key = format!("call_ensures:{}", result.smt);
+                if self.assuming.insert(assume_key.clone()) {
+                    let prev_spec = self.in_spec;
+                    self.in_spec = true;
+                    let saved = self.override_callee_params(&sig, &arg_terms);
+                    let saved_result = self.env.insert("result".to_string(), result.clone());
+                    let req_guard = if is_pure && !sig.requires.is_empty() {
+                        let req_terms: Vec<String> =
+                            sig.requires.iter().map(|r| self.translate(r).smt).collect();
+                        Some(format!("(and {})", req_terms.join(" ")))
+                    } else {
+                        None
+                    };
+                    let ensures = sig.ensures.clone();
+                    for ens in &ensures {
+                        let term = self.translate(ens);
+                        if is_pure {
+                            if let Some(guard) = &req_guard {
+                                self.decls
+                                    .push(format!("(assert (=> {guard} {}))", term.smt));
+                            } else {
+                                self.decls.push(format!("(assert {})", term.smt));
+                            }
+                        } else {
+                            self.assume(&term.smt);
+                        }
                     }
-                    None => {
-                        self.env.remove("result");
+                    self.restore_env(saved);
+                    match saved_result {
+                        Some(old) => {
+                            self.env.insert("result".to_string(), old);
+                        }
+                        None => {
+                            self.env.remove("result");
+                        }
                     }
+                    self.in_spec = prev_spec;
+                    self.assuming.remove(&assume_key);
                 }
-                self.in_spec = prev_spec;
                 self.assume_refinement(&result);
             }
             return result;
@@ -2867,12 +2934,8 @@ fn sanitize(name: &str) -> String {
         .collect()
 }
 
-fn int_lit(value: i64) -> String {
-    if value < 0 {
-        format!("(- {})", value.unsigned_abs())
-    } else {
-        value.to_string()
-    }
+fn int_lit(value: u64) -> String {
+    value.to_string()
 }
 
 /// Detects all directly or mutually recursive functions via call-graph reachability.
@@ -4507,6 +4570,34 @@ fn caller(a: I64) -> I64
         return helper(a);
     }
     return 0;
+}
+"#,
+        );
+        assert!(!ok.has_errors(), "{:?}", ok.diagnostics);
+    }
+
+    #[test]
+    fn pure_function_congruence_proves_modular_helper_specs() {
+        if z3_version().is_none() {
+            return;
+        }
+        let ok = verify_source(
+            r#"
+fn cmp_u64(a: U64, b: U64) -> I64
+    ensures (result == -1 or result == 0 or result == 1)
+    ensures ((a == b) == (result == 0))
+    ensures ((a < b) == (result == -1))
+    ensures ((a > b) == (result == 1))
+{
+    if (a < b) { return -1; }
+    else if (a > b) { return 1; }
+    else { return 0; }
+}
+
+fn lemma_antisymmetric(a: U64, b: U64) -> Bool
+    ensures (result == true)
+{
+    return cmp_u64(a, b) == -cmp_u64(b, a);
 }
 "#,
         );

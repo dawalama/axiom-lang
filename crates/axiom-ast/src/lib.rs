@@ -345,7 +345,7 @@ pub struct Expr {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ExprKind {
     IntLit {
-        value: i64,
+        value: u64,
     },
     FloatLit {
         value: f64,
@@ -567,7 +567,7 @@ pub enum Pattern {
         name: String,
     },
     IntLit {
-        value: i64,
+        value: u64,
     },
     BoolLit {
         value: bool,
