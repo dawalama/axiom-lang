@@ -1,4 +1,4 @@
-# Axiom v0.9.0
+# Axiom v0.9.1
 
 **A programming language designed to minimize the cost of generating, verifying, repairing, and maintaining correct software by autonomous agents.**
 
