@@ -52,7 +52,9 @@ Extending the same checkout engine sequentially through 6 additional tickets ([`
 | **Implementation + test LOC** | 509 + 329 = **838 LOC** | 289 + 354 = **643 LOC** | **373 LOC** *(305 static Z3 proofs, 0 test LOC)* |
 | **Hidden adversarial suite** | 56 / 56 | 56 / 56 | **56 / 56** |
 | **Turns across Tickets 13–18** | 1 | 1 | **9** *(1 each on T14/15/16/18; 2 on T13 str, 3 on T17 Map)* |
-| **Static regression catch (12 mutants)** | **0 / 12 static** *(dynamic tests)* | **0 / 12 static** *(dynamic tests)* | **12 / 12 static** *(incl. `process_refund` always-Err)* |
+| **Mutants caught statically (12)** | 0 / 12 | 0 / 12 | **12 / 12** *(universal Z3 proofs)* |
+| **Mutants caught by unit tests (12)** | 11 / 12 *(329 test LOC)* | **12 / 12** *(354 test LOC)* | — *(0 test LOC)* |
+| **Mutants escaping entire pipeline** | **1 / 12 escaped** *(`M3_tax_includes_shipping`)* | **0 / 12 escaped** | **0 / 12 escaped** |
 | **Contract preservation (`v12 -> v18`)** | — | — | **28 / 28 preserved** (`axiomc diff`) |
 
 ---

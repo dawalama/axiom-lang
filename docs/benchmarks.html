@@ -137,16 +137,28 @@
               <td><span class="pill ok">28 / 28 preserved</span> <span style="color: var(--muted); font-size: 0.82rem;">(<code>axiomc diff</code>, 0 broken)</span></td>
             </tr>
             <tr>
-              <td><strong>Static regression catch (12 mutants)</strong></td>
-              <td><span class="pill err">0 / 12 static</span> <span style="color: var(--muted); font-size: 0.82rem;">(relies on unit tests)</span></td>
-              <td><span class="pill err">0 / 12 static</span> <span style="color: var(--muted); font-size: 0.82rem;">(relies on unit tests)</span></td>
-              <td><span class="pill ok">12 / 12 static</span> <span style="color: var(--muted); font-size: 0.82rem;">(incl. <code>process_refund</code> always-Err &amp; expiry off-by-1)</span></td>
+              <td><strong>Mutants caught statically (12)</strong></td>
+              <td>0 / 12</td>
+              <td>0 / 12</td>
+              <td><span class="pill ok">12 / 12</span> <span style="color: var(--muted); font-size: 0.82rem;">(universal Z3 proofs, 0 tests)</span></td>
+            </tr>
+            <tr>
+              <td><strong>Mutants caught by unit tests (12)</strong></td>
+              <td>11 / 12 <span style="color: var(--muted); font-size: 0.82rem;">(329 test LOC)</span></td>
+              <td><span class="pill ok">12 / 12</span> <span style="color: var(--muted); font-size: 0.82rem;">(354 test LOC)</span></td>
+              <td>&mdash; <span style="color: var(--muted); font-size: 0.82rem;">(0 test LOC)</span></td>
+            </tr>
+            <tr>
+              <td><strong>Mutants escaping entire pipeline</strong></td>
+              <td><span class="pill err">1 / 12 escaped</span> <span style="color: var(--muted); font-size: 0.82rem;">(<code>M3_tax_includes_shipping</code>)</span></td>
+              <td><span class="pill ok">0 / 12 escaped</span></td>
+              <td><span class="pill ok">0 / 12 escaped</span></td>
             </tr>
           </tbody>
         </table>
       </div>
       <p style="color: var(--muted); font-size: 0.9rem; margin-top: 12px;">
-        <strong>What this shows honestly:</strong> With <code>serde_json</code>, Rust's implementation (289 LOC) is compact, but keeping it safe requires 354 LOC of unit tests (643 LOC total) vs. Axiom's 373 LOC total with 305 static proofs and 12/12 static mutant catches. Axiom verified all 4 arithmetic/state/<code>Result</code> tickets (T14, T15, T16, T18) on Turn 1, while string-equality (T13) and <code>Map</code> lookup (T17) took extra turns because string content equality and map state are currently uninterpreted in Z3.
+        <strong>What this shows honestly:</strong> Comparing full validation pipelines (not just static checkers) is much fairer: Rust's 354-line unit test suite caught all 12/12 injected regressions dynamically (643 LOC total), while TypeScript's 329-line test suite caught 11/12 dynamically and let 1 subtle regression (<code>M3_tax_includes_shipping</code>) escape (838 LOC total). Axiom caught all 12/12 statically across the entire input domain in 373 LOC total with 305 Z3 proofs and 0 unit test LOC — verifying T14/15/16/18 on Turn 1, while T13 (string dispatch) and T17 (<code>Map</code> state) required extra turns on the frozen <code>v0.6.0</code> baseline.
       </p>
     </section>
 
