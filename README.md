@@ -60,13 +60,11 @@ Three isolated smaller-model (`flash`) workers implemented an 8-ticket **Statefu
 
 *(On Ticket 8's intentional specification conflict, `axiomc diff workflow_v7.ax workflow_v8.ax` flags `can_requeue` with `spec_approval_required: true` and `AX-COMPAT-005` while proving all 7 other functions unchanged and 15/16 prior contracts preserved.)*
 
-### Real-World Open-Source Audits: `npm/node-semver` & `boinkor-net/governor`
+### Real-World Open-Source Audits: `day.js`, `node-semver` & `governor`
 
+- **`iamkun/dayjs` (~47k ★, `7e639f3`)** ([`benchmarks/dayjs-audit/calendar.ax`](benchmarks/dayjs-audit/calendar.ax)): **490/490 Z3 proofs** under `--profile=verified-release`, **520/520** post-1900 differential vectors matched upstream, and **3 live upstream bugs** reproduced in Node.js (`startOf("year")`/`startOf("month")` teleport years `0..99` forward by +1,900 years so `y50.isSame(y50, "year") === false` and `y50.isAfter(y50, "year") === true`; leap-year `0000` `daysInMonth()` returns `28` instead of `29`; `dayjs("2023-02-29").isValid() === true` silently rolls over to `2023-03-01`).
 - **`npm/node-semver` (`b37b033`)** ([`benchmarks/semver-audit/semver.ax`](benchmarks/semver-audit/semver.ax)): **176/176 Z3 proofs** under `--profile=verified-release`, **1,045/1,045** standard differential vectors matched upstream, and **3 live upstream bugs** reproduced in Node.js (`inc()` `MAX_SAFE_INTEGER` overflow returning invalid version & sticking; `compare()` `f64` collapse on `>= 2^53`; `satisfies("9007199254740991.0.0", "^9007199254740991.0.0") === false`).
-- **`boinkor-net/governor` (`v0.10.4`, `c14b7ff`)** ([`benchmarks/governor-audit/gcra.ax`](benchmarks/governor-audit/gcra.ax)): **98/98 Z3 proofs** under `--profile=verified-release` (0 `unsafe`), **112/112** standard GCRA differential vectors matched upstream, and **3 live upstream bugs** reproduced in `--release` Rust:
-  1. **Rate-limit bypass:** `limiter.check_n(213_505)` on a 1/day, burst=10 limiter returns `Ok(Ok(()))` because `t * (n - 1)` wraps around `u64::MAX` (`gcra.rs:151`).
-  2. `Quota::per_second(2_000_000_000)` silently yields `Duration::ZERO` (`0ns`).
-  3. `burst_size_replenished_in()` silently truncates `u128 as u64`.
+- **`boinkor-net/governor` (`v0.10.4`, `c14b7ff`)** ([`benchmarks/governor-audit/gcra.ax`](benchmarks/governor-audit/gcra.ax)): **98/98 Z3 proofs** under `--profile=verified-release` (0 `unsafe`), **112/112** standard GCRA differential vectors matched upstream, and **3 live upstream bugs** reproduced in `--release` Rust (`limiter.check_n(213_505)` on a 1/day, burst=10 limiter returns `Ok(Ok(()))` rate-limit bypass via `u64` mul wrap-around; `Quota::per_second(2_000_000_000) == 0ns`; `burst_size_replenished_in()` `u128 as u64` truncation).
 
 ---
 

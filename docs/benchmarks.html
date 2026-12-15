@@ -166,13 +166,18 @@
 
     <!-- REAL-WORLD OPEN-SOURCE AUDITS -->
     <section>
-      <span class="eyebrow">benchmarks/semver-audit/ &amp; benchmarks/governor-audit/ &bull; Verified Core Extraction</span>
-      <h2>Real-World Open-Source Audits: <code>npm/node-semver</code> &amp; <code>boinkor-net/governor</code></h2>
+      <span class="eyebrow">benchmarks/{dayjs,semver,governor}-audit/ &bull; Verified Core Extraction</span>
+      <h2>Real-World Open-Source Audits: <code>day.js</code>, <code>node-semver</code> &amp; <code>governor</code></h2>
       <p class="lead">
-        To test Axiom as a formal bug-finding auditor on pre-existing production libraries across both JavaScript and Rust ecosystems, we ported the cores of <strong><code>npm/node-semver</code></strong> (<code>b37b033</code>) and <strong><code>boinkor-net/governor</code></strong> (<code>v0.10.4</code>, <code>c14b7ff</code>) into verified Axiom modules under <code>--profile=verified-release</code>, compiled them to <code>rust-lib</code> crates, and ran differential equivalence against the real upstream libraries.
+        To test Axiom as a formal bug-finding auditor on pre-existing production libraries across JavaScript and Rust, we ported the cores of <strong><code>iamkun/dayjs</code></strong> (~47k &#9733;, <code>7e639f3</code>), <strong><code>npm/node-semver</code></strong> (<code>b37b033</code>), and <strong><code>boinkor-net/governor</code></strong> (<code>v0.10.4</code>, <code>c14b7ff</code>) into verified Axiom modules under <code>--profile=verified-release</code>, compiled them to <code>rust-lib</code> crates, and ran differential equivalence against the real upstream libraries (<strong>764 Z3 proofs</strong>, <strong>1,677/1,677</strong> standard differential vectors matched, <strong>9 live upstream bugs</strong> reproduced).
       </p>
 
       <div class="cards">
+        <div class="card">
+          <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">IAMKUN/DAYJS (~47K &#9733;) &bull; 490 PROOFS</span>
+          <h3>3 Live Bugs Found in <code>day.js</code></h3>
+          <p><strong>520/520</strong> post-1900 differential vectors matched upstream (<a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/dayjs-audit/calendar.ax" target="_blank" rel="noopener"><code>calendar.ax</code></a>), with Z3 proving Gregorian leap-year exactness and <code>isSame</code>/<code>isAfter</code> reflexivity across <code>0000..=9999</code>. Live upstream bugs found: <strong>1)</strong> <code>startOf("year")</code>/<code>startOf("month")</code> teleport years <code>0..99</code> forward by <strong>+1,900 years</strong>, breaking reflexivity (<code>y50.isSame(y50, "year") === false</code> and <code>y50.isAfter(y50, "year") === true</code>); <strong>2)</strong> leap-year <code>0000</code> <code>daysInMonth()</code> returns <code>28</code> instead of <code>29</code>; <strong>3)</strong> <code>dayjs("2023-02-29").isValid() === true</code> silently rolls over to <code>2023-03-01</code>.</p>
+        </div>
         <div class="card">
           <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">NPM/NODE-SEMVER &bull; 176 PROOFS</span>
           <h3>3 Live Bugs Found in <code>node-semver</code></h3>
@@ -180,7 +185,7 @@
         </div>
         <div class="card">
           <span class="card-icon" style="color: #fbbf24; background: rgba(251,191,36,0.14);">RUST GOVERNOR &bull; 98 PROOFS</span>
-          <h3>Live <code>--release</code> Rate-Limit Bypass Found in <code>governor v0.10.4</code></h3>
+          <h3>Live <code>--release</code> Rate-Limit Bypass in <code>governor v0.10.4</code></h3>
           <p><strong>112/112</strong> normal GCRA differential vectors matched upstream (<a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/governor-audit/gcra.ax" target="_blank" rel="noopener"><code>gcra.ax</code></a>) with <strong>0 <code>unsafe</code></strong>. Live upstream bugs reproduced in <code>--release</code> Rust: <strong>1)</strong> <code>limiter.check_n(213_505)</code> on a 1/day, burst=10 limiter returns <code>Ok(Ok(()))</code> (<strong>full rate-limit bypass</strong>) because <code>t * (n - 1)</code> wraps around <code>u64::MAX</code> in <code>gcra.rs:151</code>; <strong>2)</strong> <code>Quota::per_second(2_000_000_000)</code> yields <code>0ns</code>; <strong>3)</strong> <code>burst_size_replenished_in()</code> silently truncates <code>u128 as u64</code>.</p>
         </div>
       </div>
