@@ -41,4 +41,5 @@ cargo test --workspace
 ```
 
 - All crates target MSRV **Rust 1.85** (`rust-version = "1.85"` in workspace `Cargo.toml`).
-- Keep `README.md` and `docs/` in present tense (state where Axiom is today, not changelog prose).
+- Keep `README.md`, `benchmarks/README.md` and `docs/` in the present tense. Describe supported behavior and limitations. Keep release history and comparisons with older Axiom revisions out of these pages.
+- Name the compiler version used for published benchmark results. Rerun the relevant checks with that build before updating the version label.

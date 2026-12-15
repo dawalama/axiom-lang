@@ -1,25 +1,24 @@
-# Axiom Verified Checkout App
+# Axiom checkout app
 
-A runnable Rust CLI application that embeds a formally verified Axiom business-logic crate (`checkout-core`, built from [`benchmarks/checkout-evolution/axiom/checkout_v12.ax`](../../benchmarks/checkout-evolution/axiom/checkout_v12.ax) under `--profile=verified-release --compat-base checkout_v11.ax`).
-
-## Run It
+The Rust CLI embeds the [checkout library](../../benchmarks/checkout-evolution/axiom/checkout_v24.ax) compiled with Axiom v0.9.0 under `verified-release`. It parses an order, computes its total, applies a gift card and processes a refund.
 
 ```bash
-# 1. (Optional) Rebuild the verified Axiom rust-lib core + SHA-256 manifest
-cargo run -p axiom-cli -- build \
-  benchmarks/checkout-evolution/axiom/checkout_v12.ax \
-  --profile=verified-release \
-  --compat-base benchmarks/checkout-evolution/axiom/checkout_v11.ax \
-  --target=rust-lib \
-  --out-dir examples/checkout-app/checkout-core
-
-# 2. Run the host Rust app consuming the verified Axiom core
 cargo run --offline --manifest-path examples/checkout-app/Cargo.toml
 ```
 
-## What It Demonstrates
+The host also submits invalid JSON and an out-of-range discount. The JSON parser checks field refinements and the order invariant. The `apply_pct_discount_checked` wrapper returns an error for a percentage above 100.
 
-1. **JSON Trust Boundary (`@boundary(json)`)**: Untrusted JSON payloads are validated against every refinement type (`Sku`, `Money`, `Qty`, `Pct`, `TaxBps`) at ingress.
-2. **182 Static Z3 Proofs**: Overflow safety, discount ordering, receipt conservation (`total == discounted + shipping + tax`), gift-card conservation (`gift_used + card_charge == total`), loyalty 50% cap, and cumulative refund bounds are proved before compilation.
-3. **Host Boundary Guards (`*_checked`)**: Even if the unverified Rust host calls `apply_pct_discount_checked(5000, 150)` with an out-of-range percentage, the generated boundary guard rejects it with `BoundaryErr`.
-4. **Artifact Manifest**: Inspect [`checkout-core/axiom.manifest.json`](checkout-core/axiom.manifest.json) for SHA-256 source hashes, compiler/Z3 versions, and discharged proof obligations.
+## Rebuild the embedded library
+
+Run these commands from the repository root. The compatibility check covers the contracts of the ticket 18 baseline.
+
+```bash
+cargo run -p axiom-cli -- build \
+  benchmarks/checkout-evolution/axiom/checkout_v24.ax \
+  --profile=verified-release \
+  --compat-base benchmarks/checkout-evolution/axiom/checkout_v18.ax \
+  --target=rust-lib \
+  --out-dir examples/checkout-app/checkout-core
+```
+
+The [manifest](checkout-core/axiom.manifest.json) records the source hashes, compiler and solver versions, and verification results.

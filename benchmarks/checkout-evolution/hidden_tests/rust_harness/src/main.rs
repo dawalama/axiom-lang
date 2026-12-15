@@ -223,7 +223,9 @@ fn run_axiom_suite() -> (usize, Vec<String>) {
         ("J10_non_bool_express", r#"{"sku":"A","unit_cents":100,"qty":1,"pct":0,"coupon_cents":0,"tax_bps":0,"is_express":"yes"}"#, false),
     ];
     for (id, raw, expect_ok) in json_cases {
-        check(id, CheckoutRequest_parse_json(raw.as_bytes().to_vec()).is_ok() == *expect_ok);
+        let bytes = raw.as_bytes().to_vec();
+        check(id, CheckoutRequest_parse_json(bytes.clone()).is_ok() == *expect_ok);
+        assert_eq!(execute_checkout(bytes, 0).is_ok(), *expect_ok, "checkout for {id}");
     }
 
     // Tickets 13-18 (20 hidden adversarial cases)
@@ -301,4 +303,5 @@ fn main() {
     println!("Axiom hidden adversarial suite: {a_pass}/72 passed, {} failed {:?}", a_fail.len(), a_fail);
     assert!(r_fail.is_empty(), "Rust failures: {r_fail:?}");
     assert!(a_fail.is_empty(), "Axiom failures: {a_fail:?}");
+    assert_eq!((r_pass, a_pass), (72, 72));
 }

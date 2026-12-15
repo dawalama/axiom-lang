@@ -1,38 +1,49 @@
-# Benchmarks
+# Axiom v0.9.0 benchmarks
 
-## Verification cost and regression detection
+## Run the verification benchmarks
 
-The [paired sample](verification-sample.jsonl) compares debug builds of `8da286c` and the current compiler on the same six inputs under `verified-release`. Each row reports the median of three checks per compiler, alternating order. Times include compiler startup, the Python measurement proxy and Z3. The host uses macOS, Rust 1.94.1, Python 3.14.3 and Z3 5.5.0.
+Build the compiler from the repository root with `cargo build -p axiom-cli`. The verification commands require Z3 on `PATH`.
 
-| Input | 8da286c (s) | Current (s) | Baseline SMT bytes | Current SMT bytes | Obligations proved |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| [checkout_v24.ax](checkout-evolution/axiom/checkout_v24.ax) | 0.705 | 0.520 | 5,190,020 | 774,071 | 478 → 558 |
-| [workflow_v8.ax](workflow-eval/axiom/workflow_v8.ax) | 0.276 | 0.262 | 127,702 | 62,750 | 47 → 67 |
-| [step8_policy_change.ax](evolution-eval/step8_policy_change.ax) | 0.261 | 0.253 | 181,144 | 69,977 | 59 → 59 |
-| [calendar.ax](dayjs-audit/calendar.ax) | 1.375 | 0.553 | 12,102,742 | 1,697,007 | 490 → 490 |
-| [gcra.ax](governor-audit/gcra.ax) | 0.526 | 0.337 | 2,707,837 | 382,131 | 198 → 260 |
-| [semver.ax](semver-audit/semver.ax) | 11.573 | 2.727 | 145,121,984 | 17,970,907 | 295 → 713 |
-| **Total** | **14.716** | **4.652** | **165,431,429** | **20,956,843** | **1,567 → 2,147** |
-
-The sum of medians drops by 68%. SemVer accounts for most of the difference. Z3 receives 2,368 queries across the six inputs, up from 1,788. Reusing common assumptions reduces the amount of repeated text, and successful proofs need no model requests. Both compilers report zero failed and zero unknown obligations. More obligations reflect additional checks, including variant checks before extraction. Proof counts alone do not measure specification quality.
-
-The checkout and workflow runners detect 18/18 and 6/6 curated regressions respectively with both compilers. The checkout control with proofs disabled detects 0/6. These results cover the Axiom verification step. Historical agent retries and hidden tests belong to their original studies.
-
-### Reproduce the measurements
-
-From the repository root, build the baseline in an isolated directory. The comparison uses the same working-tree inputs for both compilers.
+### Runtime cases
 
 ```bash
-cargo build -p axiom-cli
-baseline="$(mktemp -d)"
-git archive 8da286c | tar -x -C "$baseline"
-cargo build --manifest-path "$baseline/Cargo.toml" -p axiom-cli
-python3 benchmarks/measure_smt.py --suite --runs 3 --baseline "$baseline/target/debug/axiomc"
+target/debug/axiomc --version
+./benchmarks/scripts/run_axiom_cases.sh
+```
+
+The runner builds fresh Rust libraries in a temporary directory. Both checkout variants pass the same 72 cases. Workflow passes 24 state and retry cases plus 6 JSON boundary cases. These results measure the checked-in programs with `axiomc 0.9.0`. The runner uses Cargo offline and requires cached dependencies.
+
+### Regression detection
+
+The runners check the unmodified program first, then introduce each change in isolation. A mutation counts as detected when verification reports a failed postcondition or refinement. Solver failures and unexpected diagnostics stop the run.
+
+| Suite | What changes | Detected |
+| --- | --- | ---: |
+| [Checkout](checkout-evolution/axiom/checkout_v24.ax) | Discount order, tax, refunds, store credit and coupon records | 18/18 |
+| [Workflow](workflow-eval/axiom/workflow_v8.ax) | State transitions, retries, authorization and unrelated map entries | 6/6 |
+| [Checkout control](checkout-evolution/axiom_ablation/checkout_v24.ax) | Six checkout changes with proofs disabled | 0/6 |
+
+```bash
 python3 -B benchmarks/checkout-evolution/run_mutants.py
 python3 -B benchmarks/workflow-eval/run_mutants.py --axiom-only
 ```
 
-For one input, use `python3 benchmarks/measure_smt.py benchmarks/semver-audit/semver.ax`. The JSON includes total solver queries, proved obligations, bytes sent, longest line and model requests.
+The curated edits above are separate from `axiomc audit --mutations`, which generates its own edits. A comparison changed from `>` to `>=` can survive when both branches return the same value at equality.
+
+### Contract compatibility
+
+The ledger suite checks whether the refactored functions accept the same inputs and preserve the guarantees of the fee policy. A successful comparison reports `comparison_complete: true` and `spec_approval_required: false`.
+
+```bash
+target/debug/axiomc diff benchmarks/evolution-eval/step8_policy_change.ax \
+  benchmarks/evolution-eval/step9_transformative_refactor.ax --format=json
+```
+
+### Solver measurements
+
+Run `python3 benchmarks/measure_smt.py --suite --runs 3` to measure verification on checkout, workflow, ledger, Day.js, Governor and SemVer. Each JSON record reports elapsed times, proof obligations, solver queries, SMT-LIB bytes and model requests. Times include compiler startup, the measurement proxy and Z3.
+
+To measure a single input, run `python3 benchmarks/measure_smt.py benchmarks/semver-audit/semver.ax`.
 
 ## Upstream behavior
 

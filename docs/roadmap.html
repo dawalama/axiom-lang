@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Software Readiness &amp; Roadmap — Axiom v0.8</title>
+  <title>Software Readiness &amp; limits — Axiom v0.9.0</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -11,13 +11,13 @@
     <div class="nav-inner">
       <a class="brand" href="index.html">
         <span class="brand-badge">Ax</span>
-        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.8</span></span>
+        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.9.0</span></span>
       </a>
       <nav>
         <a href="index.html">Overview</a>
         <a href="guide.html">Agent Guide</a>
         <a href="benchmarks.html">Benchmarks &amp; Tests</a>
-        <a href="roadmap.html" class="active">Readiness &amp; Roadmap</a>
+        <a href="roadmap.html" class="active">Readiness &amp; limits</a>
         <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener" class="gh-link">GitHub &nearr;</a>
       </nav>
     </div>
@@ -25,19 +25,19 @@
 
   <main>
     <section style="margin-top: 12px;">
-      <span class="eyebrow">Honest Scope &amp; Prioritization</span>
-      <h1>Software Readiness Matrix &amp; Current Limitations</h1>
+      <span class="eyebrow">Language support</span>
+      <h1>What can I build with Axiom?</h1>
       <p class="lead">
-        A single, non-redundant view of what Axiom v0.8 handles well today, what is still missing, and what is intentionally out of scope.
+        Axiom supports verified libraries and command-line tools. A host application can handle networking, storage and user interfaces while the Axiom library checks data and applies business rules.
       </p>
 
       <div class="cards">
         <div class="card" style="border-color: rgba(110, 231, 183, 0.4);">
           <h3 style="display: flex; justify-content: space-between; align-items: center;">
-            Ready Today <span class="pill ok">READY NOW</span>
+            Supported uses
           </h3>
           <ul>
-            <li><strong style="color: var(--text);">Verified Core Libraries:</strong> Multi-file <code>import</code>s + <code>--target=rust-lib|wasm-pkg</code> (with runtime host boundary guards, <code>*_checked</code> wrappers, 64-bit <code>bigint</code> <code>index.d.ts</code>, and SHA-256 <code>axiom.manifest.json</code>) embedded in Rust or Web hosts.</li>
+            <li><strong>Rust libraries</strong> expose <code>pub fn</code> entry points with input validation. For web integration, <code>--target=wasm-pkg</code> generates a Rust scaffold and TypeScript declarations. Browser bindings require a separate build step.</li>
             <li><strong style="color: var(--text);">Business Logic &amp; State Engines:</strong> Billing/ledger/checkout math, <code>struct</code> invariants, <code>Result</code>/<code>Option</code> payload specs, string-dispatch &amp; <code>Map[K, V]</code> Array-theory frame proofs, and <code>while ... invariant(...) decreases(...)</code> loops.</li>
             <li><strong style="color: var(--text);">Round-Trip JSON Trust Boundaries:</strong> Nested <code>@boundary(json)</code> structs with both <code>&lt;Struct&gt;_parse_json</code> (enforcing refinements &amp; struct invariants) and <code>&lt;Struct&gt;_to_json</code>.</li>
             <li><strong style="color: var(--text);">Built-In Test Runner &amp; CLI Tools:</strong> <code>axiomc test</code> (<code>@test</code> + <code>assert</code>), <code>else if</code>, <code>break</code>/<code>continue</code>, <code>pub</code>, plus single-binary utilities using <code>FsRead</code>, <code>FsWrite</code>, <code>Clock</code>, <code>Random</code>, and <code>Logger</code>.</li>
@@ -47,19 +47,19 @@
 
         <div class="card" style="border-color: rgba(251, 191, 36, 0.38);">
           <h3 style="display: flex; justify-content: space-between; align-items: center;">
-            Current Limitations <span class="pill warn">GAPS</span>
+            Limitations
           </h3>
           <ul>
-            <li><strong style="color: var(--text);">Expressiveness:</strong> No user-defined generics, traits/interfaces, closures/lambdas, tuples, string interpolation, or external package registry yet.</li>
+            <li><strong style="color: var(--text);">Expressiveness:</strong> No user-defined generics, traits/interfaces, closures/lambdas, tuples, string interpolation, or external package registry.</li>
             <li><strong style="color: var(--text);">Verification scope:</strong> No <code>forall</code>/<code>exists</code> quantifiers over <code>List[T]</code>, no IEEE-754 float proofs (<code>F64</code> is uninterpreted in SMT and excluded from specs via <code>AX-SMT-004</code>), and symbolic SMT counterexamples (e.g., <code>Str!val!0</code>) for uninterpreted sorts.</li>
-            <li><strong style="color: var(--text);">Capabilities &amp; regions:</strong> Capabilities are coarse-grained (no path/domain scoping like <code>FsRead["/config/*"]</code> yet), and region codegen uses heap <code>.clone()</code> rather than bumpalo slices.</li>
+            <li><strong style="color: var(--text);">Capabilities &amp; regions:</strong> Capabilities are coarse-grained (no path/domain scoping like <code>FsRead["/config/*"]</code> yet), and generated Rust clones region-owned values on the heap.</li>
             <li><strong style="color: var(--text);">Overflow defaults:</strong> Enforced statically under <code>--profile=verified-release</code>; checked at runtime by default in <code>dev</code> profile.</li>
           </ul>
         </div>
 
         <div class="card" style="border-color: rgba(248, 113, 113, 0.38);">
           <h3 style="display: flex; justify-content: space-between; align-items: center;">
-            Not Ready Yet <span class="pill err">OUT OF SCOPE</span>
+            Outside the runtime
           </h3>
           <ul>
             <li><strong style="color: var(--text);">Standalone Web Servers &amp; DBs:</strong> <code>NetListen</code>, <code>NetHttp</code>, <code>DbRead</code>, <code>DbWrite</code> have no runtime builtins; no async I/O or connection pooling.</li>
@@ -75,7 +75,7 @@
       <span class="eyebrow">Trust Boundaries &amp; Scope</span>
       <h2>What Axiom Guarantees</h2>
       <p class="lead">
-        Formal verification is only as useful as its boundaries are explicit. Here is what <code>--profile=verified-release</code> proves today, and where each guarantee stops:
+        The <code>verified-release</code> profile requires Z3. Each guarantee depends on the declared contracts, the compiler and the runtime.
       </p>
       <div class="table-wrap">
         <table>
@@ -98,78 +98,8 @@
       </div>
     </section>
 
-    <section>
-      <span class="eyebrow">Milestones</span>
-      <h2>Roadmap</h2>
-      <div class="roadmap">
-        <div class="phase" style="border-color: rgba(110, 231, 183, 0.35);">
-          <div class="phase-label" style="color: var(--accent);">v0.1 – v0.2 &bull; COMPLETE</div>
-          <div>
-            <h3>Sound Verifier, Persistent Z3 &amp; Core Stdlib</h3>
-            <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.92rem;">
-              Canonical AST, capability purity, persistent Z3 <code>(push 1)/(pop 1)</code> sessions, SMT <code>(ite)</code> joins, offline Cargo builds, <code>?</code> propagation, <code>Map[K, V]</code>, 5 wired capabilities, and nested <code>@boundary(json)</code>.
-            </p>
-          </div>
-        </div>
-
-        <div class="phase" style="border-color: rgba(110, 231, 183, 0.35);">
-          <div class="phase-label" style="color: var(--accent);">v0.3 – v0.4 &bull; COMPLETE</div>
-          <div>
-            <h3>Correctness-Debt Governance &amp; Embeddable Core</h3>
-            <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.92rem;">
-              Multi-file <code>import</code>s, <code>--target=rust-lib|wasm-pkg</code> (+ TypeScript <code>.d.ts</code>), loop <code>invariant(...)</code>, <code>--profile=verified-release</code> + SHA-256 <code>axiom.manifest.json</code>, <code>axiomc diff</code>, <code>query</code>/<code>patch</code>/<code>fix</code>, <code>AX-SPEC-001/002</code>, differential &amp; spec-mutation tests, and real Rust host integration.
-            </p>
-          </div>
-        </div>
-
-        <div class="phase" style="border-color: rgba(110, 231, 183, 0.35);">
-          <div class="phase-label" style="color: var(--accent);">v0.5 – v0.6 &bull; COMPLETE</div>
-          <div>
-            <h3>Expressive Verification, Host Boundaries &amp; 24-Ticket Symmetrical Study</h3>
-            <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.92rem;">
-              Runtime host boundary guards (<code>*_checked</code>) &amp; 64-bit <code>bigint</code> TS bindings, <code>else if</code>, <code>break</code>/<code>continue</code>, <code>struct</code> invariants, round-trip <code>&lt;Struct&gt;_to_json</code>, <code>Result</code>/<code>Option</code> payload specs, interned string equality, <code>Map[K, V]</code> Array theory &amp; frame conditions, <code>axiomc test</code>, runnable <code>examples/checkout-app</code>, and the frozen-compiler 24-ticket 4-arm study.
-            </p>
-          </div>
-        </div>
-
-        <div class="phase" style="border-color: rgba(110, 231, 183, 0.35);">
-          <div class="phase-label" style="color: var(--accent);">v0.7 – v0.8 &bull; COMPLETE</div>
-          <div>
-            <h3>Verification checks, specification coverage and library audits</h3>
-            <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.92rem;">
-              Sound <code>break</code>/<code>continue</code> loop-context verification, path-scoped pure-function SMT congruence, <code>match</code> <code>(ite)</code> joins in loops, literal &amp; pattern range checks (<code>AX-TYPE-016</code>), unsigned unary-neg rejection, call-graph recursion rejection (<code>AX-PROOF-010</code>), contradictory <code>ensures</code> rejection (<code>AX-SPEC-003</code>), uninterpreted <code>F64</code> + spec exclusion (<code>AX-SMT-004</code>), <code>I64::MIN / -1</code> / <code>% -1</code> / unary <code>-</code> overflow checks, fail-hard missing-Z3 <code>verified-release</code>, full <code>U64::MAX</code> literals, optional <code>match</code> arm commas, <code>axiomc audit --mutations</code>, MSRV Rust 1.85 CI job, suite, 0-retry <code>flash</code> workflow study, and 3 pinned library audits with independent checks of upstream behavior. The verifier and Rust generator share typed expression operations. Integer bounds use shared metadata, and Z3 reuses common assumptions across queries.
-            </p>
-          </div>
-        </div>
-
-        <div class="phase" style="border-color: rgba(192, 132, 252, 0.45);">
-          <div class="phase-label">NEXT &bull; v0.9</div>
-          <div>
-            <h3>Dafny / Verus / Kani Comparative Study, Token-Cost Telemetry &amp; Expressiveness</h3>
-            <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.92rem;">
-              Measure total tokens, latency, and cost per verified change against Dafny, Verus, and Kani across multiple LLM families; add function-level recursive <code>decreases</code>, checked integer casts (<code>u64_to_i64</code>/<code>i64_to_u64</code>), user-defined generics, closures, resource-scoped capabilities (<code>FsRead["/app/config/*"]</code>), and borrow-based region lowering.
-            </p>
-          </div>
-        </div>
-      </div>
-
-      <div class="callout">
-        <h3 style="margin-bottom: 6px; color: var(--accent);">Verification Scope &amp; Known Limitations</h3>
-        <p style="margin: 0; color: var(--text); font-size: 0.92rem;">
-          <strong><code>F64</code></strong> is uninterpreted in SMT and excluded from contracts/refinements (<code>AX-SMT-004</code>); use fixed-point integers for verified math. <strong>Recursion</strong> is rejected by SMT (<code>AX-PROOF-010</code>) pending function-level <code>decreases</code>. <strong><code>for</code> loops</strong> havoc assigned variables without invariants (use <code>while ... invariant(...) decreases(...)</code>). <strong>Regions</strong> are statically checked (<code>AX-REGION-002</code>) and currently lower to <code>.clone()</code> at runtime.
-        </p>
-      </div>
-
-      <div class="callout">
-        <h3 style="margin-bottom: 6px; color: var(--accent);">The Pragmatic Strategy for Production Web &amp; Desktop Apps</h3>
-        <p style="margin: 0; color: var(--text); font-size: 0.94rem;">
-          Axiom owns the correctness-critical core (business rules, authz policies, financial math, state transitions, JSON trust boundaries) compiled into a safe Rust crate with optional TypeScript declarations. Battle-tested ecosystems (Next.js, Axum, Tauri, Postgres) own UI, HTTP, and OS integration.
-        </p>
-      </div>
-    </section>
-
     <footer>
-      <span>Axiom v0.8 &bull; <a href="index.html">Overview</a> &bull; <a href="guide.html">Agent Guide</a> &bull; <a href="benchmarks.html">Benchmarks</a></span>
+      <span>Axiom v0.9.0 &bull; <a href="index.html">Overview</a> &bull; <a href="guide.html">Agent Guide</a> &bull; <a href="benchmarks.html">Benchmarks</a></span>
       <span><a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener">github.com/dawalama/axiom-lang</a></span>
     </footer>
   </main>

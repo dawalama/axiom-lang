@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Full-pipeline stateful regression mutant runner (WM1-WM6) for the
-Stateful Workflow Orchestration benchmark (Axiom v0.6.1, Rust+serde, TypeScript).
+Stateful Workflow Orchestration benchmark (Axiom, Rust+serde, TypeScript).
 """
 
 import argparse

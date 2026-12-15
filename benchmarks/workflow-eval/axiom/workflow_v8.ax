@@ -26,7 +26,7 @@ struct JobSpec {
     base_delay_ms: BaseDelayMs,
 }
 
-fn is_terminal(state: JobState) -> Bool
+pub fn is_terminal(state: JobState) -> Bool
     ensures (result == (state == JobState::Completed or state == JobState::Failed or state == JobState::Cancelled))
 {
     match (state) {
@@ -39,7 +39,7 @@ fn is_terminal(state: JobState) -> Bool
     }
 }
 
-fn start_job(state: JobState, attempts: Attempts, max_retries: MaxRetries) -> Result[JobState, Str]
+pub fn start_job(state: JobState, attempts: Attempts, max_retries: MaxRetries) -> Result[JobState, Str]
     ensures (is_ok(result) == ((state == JobState::Pending or state == JobState::Retrying) and attempts <= max_retries))
     ensures ((not is_ok(result)) or (unwrap_ok(result) == JobState::Running))
 {
@@ -49,7 +49,7 @@ fn start_job(state: JobState, attempts: Attempts, max_retries: MaxRetries) -> Re
     return Err("cannot start job");
 }
 
-fn record_failure(state: JobState, attempts: Attempts, max_retries: MaxRetries) -> Result[FailTransition, Str]
+pub fn record_failure(state: JobState, attempts: Attempts, max_retries: MaxRetries) -> Result[FailTransition, Str]
     ensures (is_ok(result) == (state == JobState::Running and attempts <= max_retries))
     ensures ((not is_ok(result)) or (unwrap_ok(result).next_attempts == attempts + 1 and unwrap_ok(result).next_attempts <= max_retries + 1))
     ensures ((not is_ok(result)) or (((attempts + 1) <= max_retries) == (unwrap_ok(result).next_state == JobState::Retrying)))
@@ -65,7 +65,7 @@ fn record_failure(state: JobState, attempts: Attempts, max_retries: MaxRetries) 
     return Ok(FailTransition { next_state: JobState::Failed, next_attempts: next_attempts });
 }
 
-fn cancel_job(state: JobState) -> Result[JobState, Str]
+pub fn cancel_job(state: JobState) -> Result[JobState, Str]
     ensures (is_ok(result) == (state != JobState::Completed and state != JobState::Failed and state != JobState::Cancelled))
     ensures ((not is_ok(result)) or (unwrap_ok(result) == JobState::Cancelled))
 {
@@ -75,7 +75,7 @@ fn cancel_job(state: JobState) -> Result[JobState, Str]
     return Ok(JobState::Cancelled);
 }
 
-fn complete_step(done_steps: Map[Str, U64], step_id: Str, finished_at: U64) -> Result[Map[Str, U64], Str]
+pub fn complete_step(done_steps: Map[Str, U64], step_id: Str, finished_at: U64) -> Result[Map[Str, U64], Str]
     ensures (is_err(result) == map_contains(done_steps, step_id))
     ensures (is_ok(result) == (not map_contains(done_steps, step_id)))
     ensures ((not is_ok(result)) or (unwrap_ok(result) == map_insert(done_steps, step_id, finished_at)))
@@ -87,7 +87,7 @@ fn complete_step(done_steps: Map[Str, U64], step_id: Str, finished_at: U64) -> R
     return Ok(updated);
 }
 
-fn retry_backoff_ms(base_ms: BaseDelayMs, attempt: Attempts) -> U64
+pub fn retry_backoff_ms(base_ms: BaseDelayMs, attempt: Attempts) -> U64
     ensures (result >= base_ms and result <= 300000)
     ensures ((base_ms * (attempt + 1) <= 300000 and result == base_ms * (attempt + 1)) or (base_ms * (attempt + 1) > 300000 and result == 300000))
 {
@@ -104,7 +104,7 @@ fn can_requeue(state: JobState, is_admin: Bool) -> Bool
     return state == JobState::Retrying or (state == JobState::Failed and is_admin);
 }
 
-fn admin_resume_job(state: JobState, is_admin: Bool) -> Result[JobState, Str]
+pub fn admin_resume_job(state: JobState, is_admin: Bool) -> Result[JobState, Str]
     ensures (is_ok(result) == (state == JobState::Failed and is_admin))
     ensures ((not is_ok(result)) or (unwrap_ok(result) == JobState::Pending))
 {
@@ -114,7 +114,7 @@ fn admin_resume_job(state: JobState, is_admin: Bool) -> Result[JobState, Str]
     return Err("only admins can resume failed jobs");
 }
 
-fn parse_job_spec(raw: Bytes) -> Result[JobSpec, Str] {
+pub fn parse_job_spec(raw: Bytes) -> Result[JobSpec, Str] {
     let spec: JobSpec = JobSpec_parse_json(raw)?;
     return Ok(spec);
 }

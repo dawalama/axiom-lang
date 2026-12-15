@@ -1,4 +1,4 @@
-# Axiom (v0.8) — Agent & LLM Language Reference
+# Axiom (v0.9.0) — Agent & LLM Language Reference
 # Canonical URL: https://dawalama.github.io/axiom-lang/llms.txt
 # Repository: https://github.com/dawalama/axiom-lang
 

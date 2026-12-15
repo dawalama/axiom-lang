@@ -1,10 +1,10 @@
 # Symmetrical Sequential Evolution Benchmark Protocol (Tickets 19–24)
 
-## Frozen Toolchain Pin
-- **Axiom Compiler**: `axiomc 0.6.1` — git tag `v0.6.1`, commit `322a931` (**frozen**: zero compiler edits permitted during benchmark execution)
-- **Z3 Solver**: `Z3 version 5.5.0 - 64 bit`
-- **Rust Toolchain**: `rustc 1.94.1`, `serde 1.0.230`, `serde_json 1.0.157`
-- **TypeScript Toolchain**: `tsc 5.9.3`, `node v22.20.0`
+## Toolchain and scope
+
+The [Axiom v0.9.0 benchmark](../README.md) checks the committed programs, runs the 72 runtime cases against freshly generated Rust libraries and evaluates the curated mutations. The sequential experiment below also measures agent attempts and retries. Those measurements require running the implementation tasks.
+
+For a sequential experiment, record the output of `axiomc --version`, `z3 --version`, `rustc --version`, `tsc --version` and `node --version`. Keep the toolchains fixed throughout all tickets.
 
 ## Four Experimental Arms
 1. **Axiom (Full Verification)**: `--profile=verified-release --compat-base <prev>` after every ticket.

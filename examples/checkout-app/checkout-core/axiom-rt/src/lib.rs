@@ -115,6 +115,10 @@ pub fn mul_i64(a: i64, b: i64) -> i64 {
     a.checked_mul(b).expect("Axiom: I64 overflow")
 }
 
+pub fn neg_i64(a: i64) -> i64 {
+    a.checked_neg().expect("Axiom: I64 overflow")
+}
+
 macro_rules! checked_unsigned {
     ($ty:ty, $add:ident, $sub:ident, $mul:ident, $div:ident, $rem:ident) => {
         pub fn $add(a: $ty, b: $ty) -> $ty {
@@ -159,13 +163,15 @@ pub fn mul_u64(a: u64, b: u64) -> u64 {
 /// Euclidean division, matching the SMT-LIB `div` used by the verifier.
 pub fn div_i64(a: i64, b: i64) -> i64 {
     assert!(b != 0, "Axiom: division by zero");
-    a.div_euclid(b)
+    a.checked_div_euclid(b)
+        .expect("Axiom: I64 division overflow")
 }
 
 /// Euclidean remainder, matching the SMT-LIB `mod` used by the verifier.
 pub fn rem_i64(a: i64, b: i64) -> i64 {
     assert!(b != 0, "Axiom: division by zero");
-    a.rem_euclid(b)
+    a.checked_rem_euclid(b)
+        .expect("Axiom: I64 remainder overflow")
 }
 
 pub fn div_u64(a: u64, b: u64) -> u64 {

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Benchmarks &amp; Verification Suite — Axiom v0.8</title>
+  <title>Benchmarks &amp; Verification Suite — Axiom v0.9.0</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -11,239 +11,90 @@
     <div class="nav-inner">
       <a class="brand" href="index.html">
         <span class="brand-badge">Ax</span>
-        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.8</span></span>
+        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.9.0</span></span>
       </a>
       <nav>
         <a href="index.html">Overview</a>
         <a href="guide.html">Agent Guide</a>
         <a href="benchmarks.html" class="active">Benchmarks &amp; Tests</a>
-        <a href="roadmap.html">Readiness &amp; Roadmap</a>
+        <a href="roadmap.html">Readiness &amp; limits</a>
         <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener" class="gh-link">GitHub &nearr;</a>
       </nav>
     </div>
   </header>
 
   <main>
-    <section>
-      <span class="eyebrow">Current compiler &bull; verified-release</span>
-      <h1>Verification cost across six programs</h1>
-      <p class="lead">The current compiler proves 2,147 obligations across checkout, workflow, payments, Day.js, Governor and SemVer. Both builds catch all 24 curated checkout and workflow regressions. The checkout control with proofs disabled catches 0 of 6.</p>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Metric</th><th>8da286c</th><th>Current compiler</th></tr></thead>
-          <tbody>
-            <tr><td>Sum of median check times</td><td>14.72 s</td><td>4.65 s</td></tr>
-            <tr><td>SMT-LIB sent to Z3</td><td>165.43 MB</td><td>20.96 MB</td></tr>
-            <tr><td>Obligations proved</td><td>1,567</td><td>2,147</td></tr>
-            <tr><td>Failed or unknown obligations</td><td>0</td><td>0</td></tr>
-            <tr><td>Solver queries</td><td>1,788</td><td>2,368</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <p>Three runs per program and compiler use the same inputs, debug builds and Z3 5.5.0. Checks include the measurement proxy. SemVer accounts for most of the improvement, with its median falling from 11.57 s to 2.73 s. The historical studies below retain their original compiler versions and proof counts.</p>
-      <p><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/README.md">Method and reproduction commands</a> &middot; <a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/verification-sample.jsonl">Raw samples</a></p>
-    </section>
-
-    <!-- 24-TICKET SYMMETRICAL CHECKOUT STUDY -->
     <section style="margin-top: 12px;">
-      <span class="eyebrow">Frozen-Compiler Study (v0.6.1 / 322a931) &bull; benchmarks/checkout-evolution/</span>
-      <h2>24-Ticket E-Commerce Checkout Study (Axiom vs. Ablation vs. Rust+Serde vs. TypeScript)</h2>
-      <p class="lead">
-        Four isolated experimental arms implemented the same 24-ticket <strong>E-Commerce Checkout &amp; Loyalty Cart Engine</strong> — with Tickets 19–24 executed <strong>symmetrically one ticket at a time</strong> against the strictly frozen <code>v0.6.1</code> compiler (<a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/checkout-evolution/BENCHMARK_PROTOCOL.md" target="_blank" rel="noopener">protocol</a>), graded against <strong>72 independent hidden adversarial cases</strong> and <strong>18 injected business-logic mutants</strong> (including Map frame corruption).
-      </p>
-
+      <span class="eyebrow">Axiom v0.9.0 &bull; Benchmarks &amp; tests</span>
+      <h1>Checkout and workflow benchmarks</h1>
+      <p class="lead">Axiom catches all 18 checkout regressions and all 6 workflow regressions under <code>verified-release</code>. With proofs disabled, the checkout control passes the same runtime cases but misses all six regressions tested in that build.</p>
       <div class="table-wrap">
-        <table>
+        <table class="case-results">
           <thead>
-            <tr>
-              <th>Metric (24-Ticket Checkout Engine)</th>
-              <th>TypeScript (<code>tsc --strict</code>)</th>
-              <th>Rust (<code>serde</code> + <code>serde_json</code>)</th>
-              <th>Axiom Ablation (<code>--no-proofs</code>)</th>
-              <th>Axiom Full (<code>verified-release</code>)</th>
-            </tr>
+            <tr><th>Program</th><th>Cases passed</th><th>Regressions caught</th></tr>
           </thead>
           <tbody>
             <tr>
-              <td><strong>Implementation LOC</strong></td>
-              <td>618 LOC</td>
-              <td><span class="pill ok">387 LOC</span></td>
-              <td>497 LOC</td>
-              <td>553 LOC <span style="color: var(--muted); font-size: 0.82rem;">(+56 LOC contracts on T19–24)</span></td>
+              <td><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/checkout-evolution/axiom/checkout_v24.ax">Checkout</a><br><code>verified-release</code></td>
+              <td>72 / 72</td>
+              <td><span class="pill ok">18 / 18</span></td>
             </tr>
             <tr>
-              <td><strong>Dynamic unit test LOC</strong></td>
-              <td>520 LOC <span style="color: var(--muted); font-size: 0.82rem;">(1,138 total)</span></td>
-              <td>554 LOC <span style="color: var(--muted); font-size: 0.82rem;">(941 total)</span></td>
-              <td>0 LOC <span style="color: var(--muted); font-size: 0.82rem;">(497 total)</span></td>
-              <td><span class="pill ok">0 LOC</span> <span style="color: var(--muted); font-size: 0.82rem;">(553 total; 478 Z3 proofs)</span></td>
+              <td><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/workflow-eval/axiom/workflow_v8.ax">Workflow</a><br><code>verified-release</code></td>
+              <td>30 / 30</td>
+              <td><span class="pill ok">6 / 6</span></td>
             </tr>
             <tr>
-              <td><strong>Symmetrical T19–24 retries</strong></td>
-              <td><span class="pill ok">0 retries</span> <span style="color: var(--muted); font-size: 0.82rem;">(6/6 checks)</span></td>
-              <td><span class="pill ok">0 retries</span> <span style="color: var(--muted); font-size: 0.82rem;">(6/6 checks)</span></td>
-              <td><span class="pill ok">0 retries</span> <span style="color: var(--muted); font-size: 0.82rem;">(6/6 checks)</span></td>
-              <td><span class="pill ok">0 retries</span> <span style="color: var(--muted); font-size: 0.82rem;">(6/6 checks)</span></td>
-            </tr>
-            <tr>
-              <td><strong>Hidden adversarial suite (72 cases)</strong></td>
-              <td><span class="pill ok">72 / 72</span></td>
-              <td><span class="pill ok">72 / 72</span></td>
-              <td><span class="pill ok">72 / 72</span></td>
-              <td><span class="pill ok">72 / 72</span></td>
-            </tr>
-            <tr>
-              <td><strong>Mutants caught statically (18)</strong></td>
-              <td>0 / 18</td>
-              <td>0 / 18</td>
-              <td>0 / 6 <span style="color: var(--muted); font-size: 0.82rem;">(T19–24 ablation)</span></td>
-              <td><span class="pill ok">18 / 18</span> <span style="color: var(--muted); font-size: 0.82rem;">(incl. Map frame corruption)</span></td>
-            </tr>
-            <tr>
-              <td><strong>Mutants caught by unit tests (18)</strong></td>
-              <td>17 / 18 <span style="color: var(--muted); font-size: 0.82rem;">(520 test LOC)</span></td>
-              <td><span class="pill ok">18 / 18</span> <span style="color: var(--muted); font-size: 0.82rem;">(554 test LOC)</span></td>
-              <td>&mdash;</td>
-              <td>&mdash; <span style="color: var(--muted); font-size: 0.82rem;">(0 test LOC)</span></td>
-            </tr>
-            <tr>
-              <td><strong>Mutants escaping entire pipeline</strong></td>
-              <td><span class="pill err">1 / 18 escaped</span> <span style="color: var(--muted); font-size: 0.82rem;">(<code>M3_tax_includes_shipping</code>)</span></td>
-              <td><span class="pill ok">0 / 18 escaped</span></td>
-              <td><span class="pill err">6 / 6 escaped</span> <span style="color: var(--muted); font-size: 0.82rem;">(T19–24)</span></td>
-              <td><span class="pill ok">0 / 18 escaped</span></td>
+              <td>Checkout control<br><code>--no-proofs</code></td>
+              <td>72 / 72</td>
+              <td>0 / 6</td>
             </tr>
           </tbody>
         </table>
       </div>
-      <p style="color: var(--muted); font-size: 0.9rem; margin-top: 12px;">
-        <strong>Key takeaway:</strong> On the frozen <code>v0.6.1</code> compiler, all four arms completed Tickets 19–24 with 0 retries (6/6 first-shot checks each). Rust + unit tests and Axiom Full achieved identical <strong>18/18</strong> defect detection and <strong>72/72</strong> hidden test accuracy, while TypeScript let 1 regression escape and the <code>--no-proofs</code> ablation let all 6/6 T19–24 mutants escape (isolating that the verification gain comes from SMT contracts, not syntax). Axiom achieved that parity statically before execution with <strong>41.2% less total code than Rust</strong> (553 vs. 941 LOC) and <strong>51.4% less than TypeScript</strong> (553 vs. 1,138 LOC), while <code>axiomc diff</code> additionally verified 40/40 preserved contracts across <code>v18 &rarr; v24</code>. Run the live Rust host app via <code>cargo run --offline --manifest-path examples/checkout-app/Cargo.toml</code>.
-      </p>
-    </section>
-
-    <!-- DOMAIN TRANSFER: STATEFUL WORKFLOW ORCHESTRATION -->
-    <section>
-      <span class="eyebrow">benchmarks/workflow-eval/ &bull; Smaller-Model (flash) Study &bull; Axiom v0.7</span>
-      <h2>Stateful Workflow Orchestration Study</h2>
-      <p class="lead">
-        To test domain transfer beyond arithmetic business logic — and evaluate how a smaller, faster LLM (<code>flash</code>) performs on an unfamiliar verified language — three isolated <code>flash</code> workers implemented an 8-ticket <strong>Stateful Workflow Orchestration Engine</strong> (state-machine transitions, retry budgets, terminal immutability, idempotent step completion with Map frame preservation, linear backoff caps, JSON boundary validation, and an intentionally conflicting Ticket 8 admin-resume rule) against Axiom <code>v0.7</code>. Graded against <strong>30 independent hidden cases</strong> and <strong>6 stateful regression mutants</strong> (<code>WM1</code>–<code>WM6</code> via <code>run_mutants.py</code>).
-      </p>
-
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Metric (8-Ticket Workflow Engine &bull; <code>flash</code>)</th>
-              <th>TypeScript (<code>tsc --strict</code>)</th>
-              <th>Rust (<code>serde_json</code>)</th>
-              <th>Axiom (<code>verified-release</code>)</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><strong>Implementation + unit-test LOC</strong></td>
-              <td>217 + 184 = <strong>401 LOC</strong></td>
-              <td>150 + 172 = <strong>322 LOC</strong></td>
-              <td><strong>120 LOC</strong> <span style="color: var(--muted); font-size: 0.82rem;">(47 Z3 proofs, 0 test LOC)</span></td>
-            </tr>
-            <tr>
-              <td><strong><code>flash</code> repair cycles</strong></td>
-              <td><span class="pill ok">0</span></td>
-              <td><span class="pill ok">0</span></td>
-              <td><span class="pill ok">0</span> <span style="color: var(--muted); font-size: 0.82rem;">(v7 &amp; Ticket 8)</span></td>
-            </tr>
-            <tr>
-              <td><strong>Hidden adversarial suite (30 cases)</strong></td>
-              <td><span class="pill ok">30 / 30</span></td>
-              <td><span class="pill ok">30 / 30</span></td>
-              <td><span class="pill ok">30 / 30</span></td>
-            </tr>
-            <tr>
-              <td><strong>Mutants caught statically (6)</strong></td>
-              <td>0 / 6</td>
-              <td>0 / 6</td>
-              <td><span class="pill ok">6 / 6</span> <span style="color: var(--muted); font-size: 0.82rem;">(incl. Map frame &amp; authz)</span></td>
-            </tr>
-            <tr>
-              <td><strong>Mutants caught by unit tests (6)</strong></td>
-              <td><span class="pill ok">6 / 6</span> <span style="color: var(--muted); font-size: 0.82rem;">(184 test LOC)</span></td>
-              <td><span class="pill ok">6 / 6</span> <span style="color: var(--muted); font-size: 0.82rem;">(172 test LOC)</span></td>
-              <td>&mdash; <span style="color: var(--muted); font-size: 0.82rem;">(0 test LOC)</span></td>
-            </tr>
-            <tr>
-              <td><strong>Mutants escaping entire pipeline</strong></td>
-              <td><span class="pill ok">0 / 6 escaped</span></td>
-              <td><span class="pill ok">0 / 6 escaped</span></td>
-              <td><span class="pill ok">0 / 6 escaped</span></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p style="color: var(--muted); font-size: 0.9rem; margin-top: 12px;">
-        <strong>Key takeaway &amp; governance check:</strong> All three <code>flash</code> workers passed on Turn 1 (<strong>0 repair cycles</strong>) and achieved identical <strong>30/30 hidden test accuracy</strong> and <strong>0/6 escaped mutants</strong>. Axiom delivered that parity statically before execution with <strong>62.7% less total code than Rust</strong> (120 vs. 322 LOC) and <strong>70.1% less than TypeScript</strong> (120 vs. 401 LOC), catching all 6 stateful regressions (terminal resurrection, infinite retries, Map frame corruption, unbounded backoff, and non-admin privilege escalation) in Z3. On Ticket 8's intentional specification conflict, <code>axiomc diff workflow_v7.ax workflow_v8.ax</code> automatically flagged <code>can_requeue</code> with <code>spec_approval_required: true</code> and <code>AX-COMPAT-005</code> (concrete Z3 counterexample <code>state = Failed, is_admin = true</code>) while proving all 7 other functions unchanged and 15/16 prior contracts preserved.
-      </p>
+      <p>The runtime suite checks freshly generated Rust libraries. The regression suite changes one behavior at a time, such as the order of discounts or whether a completed job can restart. The control covers six of the 18 checkout changes.</p>
+      <p>Each regression runner checks the unmodified program first. A failed postcondition or refinement counts as a detection. A solver failure or an unexpected diagnostic stops the run.</p>
+      <p><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/README.md">Run the benchmarks</a> &middot; <a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/checkout-evolution/run_mutants.py">Checkout cases</a> &middot; <a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/workflow-eval/run_mutants.py">Workflow cases</a></p>
     </section>
 
     <!-- REAL-WORLD OPEN-SOURCE AUDITS -->
     <section>
-      <span class="eyebrow">benchmarks/{dayjs,semver,governor}-audit/ &bull; Verified Core Extraction</span>
-      <h2>Real-World Open-Source Audits: <code>day.js</code>, <code>node-semver</code> &amp; <code>governor</code></h2>
+      <span class="eyebrow">Library audits</span>
+      <h2>How does generated Rust compare with upstream libraries?</h2>
       <p class="lead">
         The audit scripts test pinned upstream code directly and separately verify bounded Axiom ports compiled to Rust. All <strong>1,677 ordinary comparisons</strong> agree. The eight edge-case observations below have separate assertions and are excluded from that count.
       </p>
 
       <div class="cards">
         <div class="card">
-          <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">IAMKUN/DAYJS (~47K &#9733;)</span>
-          <h3>2 Locally Reproduced Findings in <code>day.js</code> (pre-existing <a href="https://github.com/iamkun/dayjs/issues/2591" target="_blank" rel="noopener">#2591</a>)</h3>
-          <p><strong>520/520</strong> ordinary comparisons across 10 dates from 1900 onward matched (<a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/dayjs-audit/run_audit.sh" target="_blank" rel="noopener"><code>run_audit.sh</code></a>, core Gregorian subset). Findings reproduced locally: <strong>1)</strong> <code>startOf("year")</code>/<code>startOf("month")</code> teleport years <code>0..99</code> by <strong>+1,900 years</strong> (<code>y50.isSame(y50, "year") === false</code>, <code>y50.isAfter(y50, "year") === true</code>); <strong>2)</strong> leap-year <code>0000</code> <code>daysInMonth()</code> returns <code>28</code> instead of <code>29</code>. <em>(Semantic difference by design: Day.js default parsing normalizes invalid dates like <code>2023-02-29</code> unless strict mode is enabled, whereas Axiom's <code>CalendarDate</code> invariant enforces strict validity by default.)</em></p>
+          <h3>Day.js <a href="https://github.com/iamkun/dayjs/issues/2591">#2591</a></h3>
+          <p><strong>520/520</strong> ordinary comparisons match across ten dates from 1900 onward. For year 50, Day.js returns 1950 for the start of the month and year. It reports 28 days for February of year 0. The Axiom port preserves year 50 and returns 29 days. <a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/dayjs-audit/README.md">Scope and controls</a></p>
         </div>
         <div class="card">
-          <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">NPM/NODE-SEMVER</span>
-          <h3>3 Locally Reproduced Findings in <code>node-semver</code> (<a href="https://github.com/npm/node-semver/issues/977" target="_blank" rel="noopener">#977</a>)</h3>
+          <h3>node-semver <a href="https://github.com/npm/node-semver/issues/977">#977</a></h3>
           <p><strong>1,045/1,045</strong> ordinary vectors match. Increment at the safe integer limit returns an invalid version. Repeated increments stall on a mutable instance. Two distinct numeric prereleases compare equal, contrary to <a href="https://semver.org/#spec-item-11">SemVer §11</a>. The range cases affect caret at maximum major and tilde at maximum minor. <a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/semver-audit/README.md">Scope and controls</a></p>
         </div>
         <div class="card">
-          <span class="card-icon" style="color: #fbbf24; background: rgba(251,191,36,0.14);">RUST GOVERNOR</span>
-          <h3>3 Locally Reproduced Findings in <code>governor v0.10.4</code> (<a href="https://github.com/boinkor-net/governor/issues/306" target="_blank" rel="noopener">#306</a>)</h3>
+          <h3>Governor <a href="https://github.com/boinkor-net/governor/issues/306">#306</a></h3>
           <p><strong>112/112</strong> ordinary admission decisions match. Direct release-mode tests reproduce the capacity error, a subnanosecond interval rounded down to zero, and a truncated burst duration. The Axiom port restricts intervals to 1 ns through 1,000 s and bursts to 100,000 cells. Its boundary rejects the one-day example. <a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/governor-audit/README.md">Scope and controls</a></p>
         </div>
       </div>
     </section>
 
-    <!-- EVOLUTION SUITE -->
     <section>
-      <span class="eyebrow">benchmarks/evolution-eval/</span>
-      <h2>Ledger Evolution Suite &amp; Verification Evidence</h2>
-      <p class="lead">
-        Generating a greenfield snippet is easy. The real test is whether an autonomous agent can evolve a system across sequential requirement changes without accumulating <strong>correctness debt</strong>.
-      </p>
-
-      <div class="cards">
-        <div class="card">
-          <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">BENCHMARK A: ADDITIVE</span>
-          <h3>8-Step Evolving Ledger</h3>
-          <p>9 multi-file modules (<code>types.ax</code> &rarr; <code>step1_transfer.ax</code> &hellip; <code>step8_policy_change.ax</code>): transfers, fees, refunds, multi-currency, daily limits, freezes, <code>Map</code> idempotency, and tiered fee policy with loop-invariant batch settlement. All stages pass <code>--profile=verified-release</code> (<strong>59 Z3 proofs</strong> on <code>step8</code>, including static overflow &amp; termination).</p>
-        </div>
-        <div class="card">
-          <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">BENCHMARK B: TRANSFORMATIVE</span>
-          <h3>In-Place Refactor Verification</h3>
-          <p><code>step9_transformative_refactor.ax</code> rewrites <code>transfer</code>, <code>transfer_with_fee</code>, and <code>tiered_fee_bps</code> internals in place under <code>--profile=verified-release</code> (<strong>55 Z3 proofs</strong>). <code>axiomc diff step8 step9</code> proves all contracts preserved with <code>spec_approval_required: false</code>.</p>
-        </div>
-        <div class="card">
-          <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">SPEC MUTATION COVERAGE</span>
-          <h3>5 / 5 Tested Behavioral Mutants Rejected</h3>
-          <p>Automated spec-mutation tests inject zero-fee, max-fee, no-op transfer, opposite-direction transfer, and no-op <code>transfer_with_fee</code> mutants into the ledger specs — Z3 rejects 5/5 tested behavioral mutants statically.</p>
-        </div>
-      </div>
+      <span class="eyebrow">Ledger</span>
+      <h2>Does the refactor preserve the transfer rules?</h2>
+      <p class="lead">The ledger suite covers transfers, fees, refunds, currency conversion, daily limits, account freezes and duplicate requests. The final step changes the implementation of three functions. <code>axiomc diff</code> confirms that the refactor preserves all 20 contract checks.</p>
+      <p>The integration tests also introduce five deliberate errors, including a transfer that leaves both balances unchanged and one that moves funds in the wrong direction. Verification rejects all five.</p>
+      <p><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/README.md#contract-compatibility">Run the compatibility check</a></p>
     </section>
 
     <!-- TEST SUITE -->
     <section>
       <span class="eyebrow">Verified in CI &bull; cargo test --workspace &bull; MSRV Rust 1.85 Job</span>
-      <h2>Compiler, Soundness Probe &amp; Differential Suite</h2>
+      <h2>Compiler tests</h2>
       <p class="lead">
-        Workspace tests, MSRV Rust 1.85 <code>cargo check</code> compatibility, and all <code>examples/*.ax</code> under <code>--profile=verified-release</code> run on every commit alongside <code>cargo fmt --check</code> and <code>cargo clippy -- -D warnings</code>.
+        Workspace tests, MSRV Rust 1.85 <code>cargo check</code> compatibility, and all <code>examples/*.ax</code> under <code>--profile=verified-release</code> run on pull requests and pushes to <code>main</code> alongside <code>cargo fmt --check</code> and <code>cargo clippy -- -D warnings</code>.
       </p>
 
       <div class="table-wrap">
@@ -269,11 +120,11 @@
             </tr>
             <tr>
               <td><code>axiom-parser</code></td>
-              <td>Canonical grammar, optional block-arm <code>match</code> commas, full <code>U64::MAX</code> integer literals, actionable quantifier diagnostics (<code>AX-PARSE-002</code>), rejection of ternary/<code>++</code>/untyped <code>let</code>, lossless JSON AST round-trip, 2,000-case malformed-input fuzzing</td>
+              <td>Canonical grammar, optional block-arm <code>match</code> commas, full <code>U64::MAX</code> integer literals, actionable quantifier diagnostics (<code>AX-PARSE-002</code>), rejection of ternary/<code>++</code>/untyped <code>let</code>, JSON AST output, 2,000-case malformed-input fuzzing</td>
             </tr>
             <tr>
               <td><code>axiom-codegen-rust</code></td>
-              <td><code>#![forbid(unsafe_code)]</code> Rust output, checked math, host boundary precondition guards &amp; <code>*_checked</code> wrappers, 64-bit <code>bigint</code> TS bindings, capability/region threading, <code>?</code>, <code>BTreeMap</code>, nested <code>@boundary(json)</code></td>
+              <td><code>#![forbid(unsafe_code)]</code> Rust output, checked math, host boundary precondition guards &amp; <code>*_checked</code> wrappers, TypeScript <code>bigint</code> declarations, capability/region threading, <code>?</code>, <code>BTreeMap</code>, nested <code>@boundary(json)</code></td>
             </tr>
             <tr>
               <td><code>axiom-rt</code></td>
@@ -281,7 +132,7 @@
             </tr>
             <tr>
               <td><code>axiom-cli</code> (integration)</td>
-              <td><code>--profile=verified-release</code> + SHA-256 <code>axiom.manifest.json</code>, fail-hard missing-Z3 gate (<code>AX-SMT-001</code>), parallel <code>axiomc audit --mutations</code> specification coverage, seeded differential soundness gate, <code>I64::MIN</code> literal verification &amp; compilation, all 9 evolution stages under strict <code>verified-release</code>, <code>axiomc diff</code> transformative refactor, 5-mutant spec-mutation coverage, differential runtime vs. SMT semantics, real Rust host boundary enforcement, and end-to-end <code>axiomc test</code></td>
+              <td><code>--profile=verified-release</code> + SHA-256 <code>axiom.manifest.json</code>, fail-hard missing-Z3 gate (<code>AX-SMT-001</code>), parallel <code>axiomc audit --mutations</code> specification coverage, seeded differential soundness gate, <code>I64::MIN</code> literal verification &amp; compilation, all 9 evolution stages under strict <code>verified-release</code>, <code>axiomc diff</code> transformative refactor, five ledger mutations, differential runtime vs. SMT semantics, real Rust host boundary enforcement, and end-to-end <code>axiomc test</code></td>
             </tr>
           </tbody>
         </table>
@@ -289,7 +140,7 @@
     </section>
 
     <footer>
-      <span>Axiom v0.8 &bull; <a href="index.html">Overview</a> &bull; <a href="guide.html">Agent Guide</a> &bull; <a href="roadmap.html">Roadmap</a></span>
+      <span>Axiom v0.9.0 &bull; <a href="index.html">Overview</a> &bull; <a href="guide.html">Agent Guide</a> &bull; <a href="roadmap.html">Readiness &amp; limits</a></span>
       <span><a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener">github.com/dawalama/axiom-lang</a></span>
     </footer>
   </main>

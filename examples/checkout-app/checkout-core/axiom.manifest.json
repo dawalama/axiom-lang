@@ -6,20 +6,20 @@
     "sha256": "801be7da4e6b4afed95b787014ec1e50c46284b5fe69f0847ff6e6995f748bf8",
     "unknown": 0
   },
-  "compiler": "axiomc 0.6.1",
+  "compiler": "axiomc 0.9.0",
   "profile": "verified-release",
   "schema_version": "1.0",
   "solver": "Z3 version 5.5.0 - 64 bit",
   "sources": [
     {
       "path": "benchmarks/checkout-evolution/axiom/checkout_v24.ax",
-      "sha256": "de284dea45c6621335c89906fc6cfd07c6ccccd3b4eabbe9b09d194ce955aa81"
+      "sha256": "62e0bf6b898bfb31f42bfbf68457f2778416444b2e1c7bffa14da06ab5e17a73"
     }
   ],
   "target": "rust-lib",
   "verification": {
     "failed": 0,
-    "proved": 478,
+    "proved": 560,
     "unknown": 0
   },
   "verification_manifest": {

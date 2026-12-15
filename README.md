@@ -1,4 +1,4 @@
-# Axiom
+# Axiom v0.9.0
 
 **A programming language designed to minimize the cost of generating, verifying, repairing, and maintaining correct software by autonomous agents.**
 
@@ -24,53 +24,19 @@ When AI agents generate code at scale, **correctness debt** — the growing set 
 
 ---
 
-## Current verifier measurements
+## Benchmarks
 
-On [six paired checks](benchmarks/README.md), the current compiler sends 21.0 MB to Z3 and proves 2,147 obligations. The same sources at `8da286c` use 165.4 MB for 1,567 obligations. The sum of median check times is 4.65 s versus 14.72 s on one machine, with most of the gain in SemVer. Both versions catch all 24 curated checkout and workflow regressions. [Raw samples](benchmarks/verification-sample.jsonl) include three runs per input and compiler.
+Axiom v0.9.0 compiles the [checkout](benchmarks/checkout-evolution/axiom/checkout_v24.ax) and [workflow](benchmarks/workflow-eval/axiom/workflow_v8.ax) programs to Rust libraries. The runtime cases check the generated code. The regression tests change one behavior at a time and check whether the compiler rejects the change.
 
-## 24-Ticket Symmetrical Checkout Evolution Study (Frozen `v0.6.1`)
+| Program | Profile | Runtime cases passed | Curated regressions caught |
+| --- | --- | ---: | ---: |
+| Checkout | `verified-release` | 72/72 | 18/18 |
+| Workflow | `verified-release` | 30/30 | 6/6 |
+| Checkout control | `--no-proofs` | 72/72 | 0/6 |
 
-Four isolated arms implemented the same 24-ticket **E-Commerce Checkout & Loyalty Cart Engine** ([`BENCHMARK_PROTOCOL.md`](benchmarks/checkout-evolution/BENCHMARK_PROTOCOL.md), [`TICKETS_19_24.md`](benchmarks/checkout-evolution/TICKETS_19_24.md)) — with Tickets 19–24 executed **symmetrically one ticket at a time** against the strictly frozen `v0.6.1` (`322a931`) compiler and graded against **72 independent hidden adversarial cases** and **18 injected mutants** (including Map frame corruption):
+The control uses a subset of six checkout regressions. The [ledger suite](benchmarks/evolution-eval) checks contract compatibility across a refactor. The [library audits](benchmarks/README.md#upstream-behavior) compare generated Rust with pinned versions of Day.js, node-semver and Governor on 1,677 ordinary inputs and check known edge cases separately.
 
-| Metric (24-Ticket Checkout Engine) | TypeScript (`tsc --strict`) | Rust (`serde` + `serde_json`) | Axiom Ablation (`--no-proofs`) | Axiom Full (`verified-release`) |
-| --- | --- | --- | --- | --- |
-| **Implementation + test LOC** | 618 + 520 = **1,138 LOC** | 387 + 554 = **941 LOC** | **497 LOC** *(0 tests)* | **553 LOC** *(478 Z3 proofs, 0 tests)* |
-| **Symmetrical T19–24 retries** | **0** *(6/6 checks)* | **0** *(6/6 checks)* | **0** *(6/6 checks)* | **0** *(6/6 checks)* |
-| **Hidden adversarial suite** | 72 / 72 | 72 / 72 | 72 / 72 | **72 / 72** |
-| **Mutants caught statically (18)** | 0 / 18 | 0 / 18 | 0 / 6 *(T19–24)* | **18 / 18** *(incl. Map frame)* |
-| **Mutants caught by unit tests (18)** | 17 / 18 *(520 test LOC)* | **18 / 18** *(554 test LOC)* | — | — *(0 test LOC)* |
-| **Mutants escaping entire pipeline** | **1 / 18 escaped** | **0 / 18 escaped** | **6 / 6 escaped** *(T19–24)* | **0 / 18 escaped** |
-
-*(Axiom's `axiomc diff` also proved 40/40 prior contracts preserved across `v18 -> v24`.)*
-
-Try the runnable Rust host app embedding the verified Axiom `checkout_v24` `rust-lib` crate:
-
-```bash
-cargo run --offline --manifest-path examples/checkout-app/Cargo.toml
-```
-
-### Domain Transfer: Stateful Workflow Orchestration (`flash` Model, Axiom `v0.7`)
-
-Three isolated smaller-model (`flash`) workers implemented an 8-ticket **Stateful Workflow Orchestration Engine** ([`benchmarks/workflow-eval/SPEC.md`](benchmarks/workflow-eval/SPEC.md) — state-machine transitions, retry budgets, idempotent step completion with Map frame preservation, linear backoff caps, JSON boundary validation, and an intentionally conflicting Ticket 8 admin-resume rule) against Axiom `v0.7`, graded against **30 independent hidden cases** and **6 stateful regression mutants** ([`run_mutants.py`](benchmarks/workflow-eval/run_mutants.py)):
-
-| Metric (8-Ticket Workflow Engine · `flash`) | TypeScript (`tsc --strict`) | Rust (`serde_json`) | Axiom (`verified-release`) |
-| --- | --- | --- | --- |
-| **Implementation + test LOC** | 217 + 184 = **401 LOC** | 150 + 172 = **322 LOC** | **120 LOC** *(47 Z3 proofs, 0 tests)* |
-| **`flash` repair cycles** | **0** | **0** | **0** *(v7 & Ticket 8)* |
-| **Hidden adversarial suite** | 30 / 30 | 30 / 30 | **30 / 30** |
-| **Mutants caught statically (6)** | 0 / 6 | 0 / 6 | **6 / 6** *(incl. Map frame & authz)* |
-| **Mutants caught by unit tests (6)** | 6 / 6 *(184 test LOC)* | 6 / 6 *(172 test LOC)* | — *(0 test LOC)* |
-| **Mutants escaping entire pipeline** | **0 / 6 escaped** | **0 / 6 escaped** | **0 / 6 escaped** |
-
-*(On Ticket 8's intentional specification conflict, `axiomc diff workflow_v7.ax workflow_v8.ax` flags `can_requeue` with `spec_approval_required: true` and `AX-COMPAT-005` while proving all 7 other functions unchanged and 15/16 prior contracts preserved.)*
-
-### Real-World Open-Source Audits: `day.js`, `node-semver` & `governor`
-
-The scripts check the pinned upstream libraries directly. They also verify bounded Axiom ports and compare generated Rust on 1,677 ordinary cases. Edge cases have separate assertions. Maintainer confirmation remains open.
-
-- [Day.js](benchmarks/dayjs-audit/README.md) matches **520/520** ordinary comparisons. The early-year arithmetic and leap-year observations relate to the pre-existing [#2591](https://github.com/iamkun/dayjs/issues/2591).
-- [node-semver](benchmarks/semver-audit/README.md) matches **1,045/1,045** vectors. [#977](https://github.com/npm/node-semver/issues/977) covers invalid increments, numeric prerelease ordering and range boundaries.
-- [Governor](benchmarks/governor-audit/README.md) matches **112/112** admission decisions. [#306](https://github.com/boinkor-net/governor/issues/306) covers capacity arithmetic, interval precision and duration truncation. The port rejects inputs outside its bounded domain.
+[Run the benchmarks](benchmarks/README.md) or [try the Rust checkout app](examples/checkout-app/README.md).
 
 ---
 
@@ -87,7 +53,7 @@ cargo test --workspace
 # Build the compiler
 cargo build -p axiom-cli
 
-# Verify with machine-readable JSON diagnostics (~18ms)
+# Verify with machine-readable JSON diagnostics
 ./target/debug/axiomc check examples/01_safe_math.ax --format=json
 
 # Compile to safe Rust (offline-capable) and execute natively
@@ -179,14 +145,12 @@ fn main(cap log: Logger, cap clk: Clock) -> Unit {
 
 ---
 
-## Verification Scope & Known Limitations
+## Verification scope
 
 - **Trust boundary** — Verification relies on parsing, typing, effects, SMT translation, Z3, Rust lowering, runtime builtins and the Rust toolchain. The CLI selects inputs and profiles and reports the results. Host guards check input contracts. Differential tests sample agreement between the verifier and generated code.
 - **Assertions and extraction** — The verifier proves `assert` before using its condition. Private `@test` functions run assertions at runtime and cannot be called from Axiom code. Extraction requires a proof of `is_ok` or `is_some`. Contracts, type predicates, invariants, and termination metrics must be pure.
-- **Solver measurements** — Run `python3 benchmarks/measure_smt.py benchmarks/semver-audit/semver.ax` after building the compiler. The report separates proof counts from total solver queries and includes SMT-LIB bytes, elapsed time, and model requests.
-
 - **Floating-point (`F64`)**: `F64` is modeled as an uninterpreted sort in SMT and rejected inside contracts, refinements, and loop invariants (`AX-SMT-004`) because IEEE-754 rounding does not match exact real arithmetic. Use fixed-point integers (e.g., cents, basis points) for formally verified math.
-- **Recursion**: Direct and mutual recursion are detected via the call graph and rejected by the SMT verifier (`AX-PROOF-010`) until function-level `decreases` termination clauses are supported.
+- **Recursion**: Direct and mutual recursion are detected via the call graph and rejected by the SMT verifier (`AX-PROOF-010`).
 - **`for` loops**: `for` loops havoc all variables assigned in their body and do not yet accept loop invariants; use `while (...) invariant (...) decreases (...)` when post-loop invariants are required.
 - **Regions**: Region scoping and non-escape rules are statically verified (`AX-REGION-002`); runtime Rust codegen currently lowers region-owned values via `.clone()`.
 - **Release solver requirement**: `--profile=verified-release` requires Z3 on `PATH` and fails closed (`AX-SMT-001`) without emitting a manifest if Z3 is unavailable.
@@ -197,19 +161,25 @@ fn main(cap log: Logger, cap clk: Clock) -> Unit {
 
 | Status | Categories |
 | --- | --- |
-| **Ready Today** | Verified Rust libraries (`--target=rust-lib` with `axiom.manifest.json`), multi-file domain & business logic engines (billing/ledger math, quotas, authz policies, accumulating `while ... invariant(...)` loops), nested `@boundary(json)` validators, pure byte/text parsers, local CLI & file-processing tools (`FsRead`/`FsWrite`/`Clock`/`Random`/`Map`), AI agent verification & semantic-diff workflows. |
-| **Almost Ready (Next Up)** | Multi-file generic data pipelines (needs user-defined generics and closures), cross-language multi-model evolution benchmarks against Dafny & Verus. |
-| **Not Ready Yet** | Full-stack web servers & DB services (`Net*`/`Db*` builtins + async I/O), browser frontend UI apps (JS/DOM interop), native desktop GUI apps (widget/GPU bindings + OS integration), high-throughput zero-copy infra (true bumpalo arena codegen + concurrency), ML/numerical computing. |
+| **Supported** | Verified Rust libraries (`--target=rust-lib` with `axiom.manifest.json`), multi-file domain & business logic engines (billing/ledger math, quotas, authz policies, accumulating `while ... invariant(...)` loops), nested `@boundary(json)` validators, pure byte/text parsers, local CLI & file-processing tools (`FsRead`/`FsWrite`/`Clock`/`Random`/`Map`), AI agent verification & semantic-diff workflows. |
+| **Unsupported** | Standalone web and database services, browser and desktop interfaces, concurrent processing, and zero-copy pipelines. |
 
 ---
+
+## Language and build limits
+
+- User-defined generics, traits, and closures are unsupported.
+- The dev profile checks integer overflow at runtime unless `--prove-overflow` is set. The verified release profile requires static overflow proofs.
+- `NetHttp`, `NetListen`, `DbRead`, and `DbWrite` have no runtime builtins.
+- `--target=wasm` requires the `wasm32-unknown-unknown` Rust target (`rustup target add wasm32-unknown-unknown`).
 
 ## Repository Layout
 
 ```text
 crates/
-  axiom-ast/          canonical AST + lossless JSON round-trip + diagnostics
+  axiom-ast/          syntax tree, expression traversal, JSON output, diagnostics
   axiom-parser/       strict canonical-form parser (.ax)
-  axiom-types/        name resolution, type & exhaustiveness checking
+  axiom-types/        name resolution, type checking, typed expression operations
   axiom-effects/      capability purity + region scope & escape checking
   axiom-smt/          SMT-LIB2 lowering, (ite) joins, persistent Z3 session
   axiom-codegen-rust/ transpiler to #![forbid(unsafe_code)] safe Rust
@@ -221,14 +191,6 @@ docs/                 interactive HTML explainer (docs/index.html)
 ```
 
 ---
-
-## Current Limitations
-
-- User-defined generics, traits, and closures are unsupported.
-- Static integer overflow proofs are opt-in via `--prove-overflow`; by default, overflow is checked at runtime.
-- Region types are enforced statically (scope + return/assignment escape) and erased to heap `.clone()` in generated Rust.
-- `NetHttp`, `NetListen`, `DbRead`, and `DbWrite` capability tokens do not yet have runtime builtins.
-- `--target=wasm` requires the `wasm32-unknown-unknown` Rust target (`rustup target add wasm32-unknown-unknown`).
 
 ## License
 
