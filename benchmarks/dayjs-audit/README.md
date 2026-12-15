@@ -1,0 +1,15 @@
+# `iamkun/dayjs` Formal Audit (`7e639f3`)
+
+- **Upstream repository:** `https://github.com/iamkun/dayjs` (commit `7e639f3`)
+- **Axiom port:** `calendar.ax` (**490 Z3 proofs** under `--profile=verified-release`)
+- **Scope:** Core Gregorian calendar arithmetic (`is_leap_year`, `days_in_month`, `CalendarDate` invariant, `start_of_year`/`end_of_year`, `start_of_month`/`end_of_month`, `is_same_year`, `is_same_month`, `is_after_year`, `add_months`, `add_years`, `@boundary(json)`). Excludes locale formatting and timezone plugins.
+- **Locally reproduced upstream findings (not yet upstream-patched):**
+  1. `startOf("year")` / `startOf("month")` teleport years `0..99` forward by +1,900 years (`new Date(y, m, d)`), causing `y50.isSame(y50, "year") === false` and `y50.isAfter(y50, "year") === true`.
+  2. Year `0000` (a Gregorian leap year) `daysInMonth()` returns `28` instead of `29` (computed for `1900`).
+  3. `dayjs("2023-02-29").isValid() === true` silently rolls over to `2023-03-01`; `dayjs("2024-04-31").isValid() === true` silently rolls over to `2024-05-01`.
+
+## Reproduce
+
+```bash
+./benchmarks/dayjs-audit/run_audit.sh
+```

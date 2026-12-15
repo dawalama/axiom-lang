@@ -1318,18 +1318,72 @@ impl<'a> Builder<'a> {
                 let subject_term = self.translate(subject);
                 let mut all_return = !arms.is_empty();
                 let mut assigned: HashSet<String> = HashSet::new();
+                let mut fallthrough_arms: Vec<(Option<String>, HashMap<String, Term>)> = Vec::new();
+                let env_before = self.env.clone();
                 for arm in arms {
                     let env_mark = self.env.clone();
                     let amark = self.assumptions.len();
+                    let cond = self.pattern_cond(&arm.pattern, &subject_term);
                     self.bind_pattern(&arm.pattern, &subject_term);
                     let returns = self.walk_block(&arm.body);
                     all_return = all_return && returns;
                     collect_assigned(&arm.body, &mut assigned);
+                    if !returns {
+                        fallthrough_arms.push((cond, self.env.clone()));
+                    }
                     self.assumptions.truncate(amark);
                     self.env = env_mark;
                 }
-                self.havoc_names(&assigned);
-                all_return
+                if all_return {
+                    return true;
+                }
+                if fallthrough_arms.len() == 1 {
+                    let (cond, arm_env) = fallthrough_arms.pop().unwrap();
+                    if let Some(c) = cond {
+                        self.assume(&c);
+                    }
+                    for name in &assigned {
+                        if env_before.contains_key(name) {
+                            if let Some(t) = arm_env.get(name) {
+                                self.env.insert(name.clone(), t.clone());
+                            }
+                        }
+                    }
+                } else {
+                    let all_have_conds = fallthrough_arms.iter().all(|(c, _)| c.is_some());
+                    if all_have_conds && !fallthrough_arms.is_empty() {
+                        for name in &assigned {
+                            let Some(old) = env_before.get(name) else {
+                                continue;
+                            };
+                            let mut iter = fallthrough_arms.iter().rev();
+                            let (_, last_env) = iter.next().unwrap();
+                            let mut acc = last_env
+                                .get(name)
+                                .map(|t| t.smt.clone())
+                                .unwrap_or_else(|| old.smt.clone());
+                            for (cond, arm_env) in iter {
+                                let val = arm_env
+                                    .get(name)
+                                    .map(|t| t.smt.clone())
+                                    .unwrap_or_else(|| old.smt.clone());
+                                if val != acc {
+                                    acc = format!("(ite {} {val} {acc})", cond.as_ref().unwrap());
+                                }
+                            }
+                            self.env.insert(
+                                name.clone(),
+                                Term {
+                                    smt: acc,
+                                    ty: old.ty.clone(),
+                                },
+                            );
+                        }
+                    } else {
+                        self.havoc_names(&assigned);
+                    }
+                }
+                false
             }
             StmtKind::Region { body, .. } => self.walk_block(body),
             StmtKind::Return { value } => {
@@ -1429,6 +1483,30 @@ impl<'a> Builder<'a> {
                 predicate.to_source(),
                 "add_guard_or_narrow_input_type",
             );
+        }
+    }
+
+    fn pattern_cond(&mut self, pattern: &Pattern, subject: &Term) -> Option<String> {
+        match pattern {
+            Pattern::Wildcard | Pattern::Binding { .. } => Some("true".to_string()),
+            Pattern::BoolLit { value } => Some(format!("(= {} {value})", subject.smt)),
+            Pattern::IntLit { value } => Some(format!("(= {} {})", subject.smt, int_lit(*value))),
+            Pattern::StrLit { value } => {
+                let sym = self.string_literal(value);
+                Some(format!("(= {} {sym})", subject.smt))
+            }
+            Pattern::Variant { variant, .. } => {
+                let resolved_subj = self.checked.resolve_named(&subject.ty);
+                let is_opt_or_res = matches!(resolved_subj, Type::Option(_) | Type::Result(_, _));
+                self.variant_tag(&subject.ty, variant).map(|tag| {
+                    if is_opt_or_res {
+                        self.declare_fun("tag_of", &["Int"], "Int");
+                        format!("(= (tag_of {}) {tag})", subject.smt)
+                    } else {
+                        format!("(= {} {tag})", subject.smt)
+                    }
+                })
+            }
         }
     }
 
@@ -1806,14 +1884,22 @@ impl<'a> Builder<'a> {
     fn translate_binary(&mut self, op: BinOp, left: &Expr, right: &Expr, ty: &Type) -> Term {
         if matches!(op, BinOp::And | BinOp::Or) {
             let l = self.translate(left).smt;
-            let mark = self.assumptions.len();
-            match op {
-                BinOp::And => self.assume(&l),
-                BinOp::Or => self.assume(&format!("(not {l})")),
+            let guard = match op {
+                BinOp::And => l.clone(),
+                BinOp::Or => format!("(not {l})"),
                 _ => unreachable!(),
-            }
+            };
+            let mark = self.assumptions.len();
+            self.assume(&guard);
             let r = self.translate(right).smt;
+            // Keep any assumptions produced while translating `right` (such as
+            // pure callee postconditions), but strictly guard them by `guard` so
+            // they never leak into paths where `right` is not evaluated.
+            let rhs_assumptions = self.assumptions.split_off(mark + 1);
             self.assumptions.truncate(mark);
+            for a in rhs_assumptions {
+                self.assume(&format!("(=> {guard} {a})"));
+            }
             let smt = match op {
                 BinOp::And => format!("(and {l} {r})"),
                 BinOp::Or => format!("(or {l} {r})"),
@@ -2141,13 +2227,6 @@ impl<'a> Builder<'a> {
             } else {
                 self.opaque(&sig.ret, &format!("call_{name}"))
             };
-            if is_pure {
-                if let Some(bounds) =
-                    int_bounds_smt(&self.checked.resolve_named(&result.ty), &result.smt)
-                {
-                    self.decls.push(format!("(assert {bounds})"));
-                }
-            }
             self.assume_bounds(&result);
             // Passing a value into a parameter of refinement type is an
             // obligation, exactly like `let x: Refined = value;`.
@@ -2176,6 +2255,8 @@ impl<'a> Builder<'a> {
                 }
             }
             // Never assume postconditions of an unverified recursive callee.
+            // Always push callee postconditions into path-scoped `self.assumptions`
+            // (never global `self.decls`) so they only apply on paths AFTER the call.
             if !self.recursive_fns.contains(&name) {
                 let assume_key = format!("call_ensures:{}", result.smt);
                 if self.assuming.insert(assume_key.clone()) {
@@ -2183,26 +2264,10 @@ impl<'a> Builder<'a> {
                     self.in_spec = true;
                     let saved = self.override_callee_params(&sig, &arg_terms);
                     let saved_result = self.env.insert("result".to_string(), result.clone());
-                    let req_guard = if is_pure && !sig.requires.is_empty() {
-                        let req_terms: Vec<String> =
-                            sig.requires.iter().map(|r| self.translate(r).smt).collect();
-                        Some(format!("(and {})", req_terms.join(" ")))
-                    } else {
-                        None
-                    };
                     let ensures = sig.ensures.clone();
                     for ens in &ensures {
                         let term = self.translate(ens);
-                        if is_pure {
-                            if let Some(guard) = &req_guard {
-                                self.decls
-                                    .push(format!("(assert (=> {guard} {}))", term.smt));
-                            } else {
-                                self.decls.push(format!("(assert {})", term.smt));
-                            }
-                        } else {
-                            self.assume(&term.smt);
-                        }
+                        self.assume(&term.smt);
                     }
                     self.restore_env(saved);
                     match saved_result {
@@ -4598,6 +4663,69 @@ fn lemma_antisymmetric(a: U64, b: U64) -> Bool
     ensures (result == true)
 {
     return cmp_u64(a, b) == -cmp_u64(b, a);
+}
+"#,
+        );
+        assert!(!ok.has_errors(), "{:?}", ok.diagnostics);
+    }
+
+    #[test]
+    fn soundness_probe_pure_call_ensures_does_not_leak_before_call() {
+        if z3_version().is_none() {
+            return;
+        }
+        // In dev mode (overflow unchecked statically), `helper(x)` assumes `x + 1 <= U64::MAX`
+        // AFTER the call, NOT on an earlier branch that never calls `helper(x)`.
+        let exploit = verify_source(
+            r#"
+fn helper(x: U64) -> U64
+    ensures (result == x + 1)
+{
+    return x + 1;
+}
+
+fn exploit(x: U64) -> U64
+    ensures (result < 18446744073709551615)
+{
+    if (x == 18446744073709551615) {
+        return x;
+    }
+    let y: U64 = helper(x);
+    return 0;
+}
+"#,
+        );
+        assert!(
+            exploit.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+            "callee ensures must not leak to earlier branches: {:?}",
+            exploit.diagnostics
+        );
+    }
+
+    #[test]
+    fn match_inside_loop_preserves_arm_assignments_and_break() {
+        if z3_version().is_none() {
+            return;
+        }
+        let ok = verify_source(
+            r#"
+enum Step { Inc, Stop }
+
+fn run_loop(limit: U64, s: Step) -> U64
+    requires (limit <= 100)
+    ensures (result <= limit)
+{
+    let i: U64 = 0;
+    while (i < limit)
+        invariant (i <= limit)
+        decreases (limit - i)
+    {
+        match (s) {
+            Step::Inc => { i = i + 1; }
+            Step::Stop => { break; }
+        }
+    }
+    return i;
 }
 "#,
         );

@@ -62,9 +62,11 @@ Three isolated smaller-model (`flash`) workers implemented an 8-ticket **Statefu
 
 ### Real-World Open-Source Audits: `day.js`, `node-semver` & `governor`
 
-- **`iamkun/dayjs` (~47k ★, `7e639f3`)** ([`benchmarks/dayjs-audit/calendar.ax`](benchmarks/dayjs-audit/calendar.ax)): **490/490 Z3 proofs** under `--profile=verified-release`, **520/520** post-1900 differential vectors matched upstream, and **3 live upstream bugs** reproduced in Node.js (`startOf("year")`/`startOf("month")` teleport years `0..99` forward by +1,900 years so `y50.isSame(y50, "year") === false` and `y50.isAfter(y50, "year") === true`; leap-year `0000` `daysInMonth()` returns `28` instead of `29`; `dayjs("2023-02-29").isValid() === true` silently rolls over to `2023-03-01`).
-- **`npm/node-semver` (`b37b033`)** ([`benchmarks/semver-audit/semver.ax`](benchmarks/semver-audit/semver.ax)): **176/176 Z3 proofs** under `--profile=verified-release`, **1,045/1,045** standard differential vectors matched upstream, and **3 live upstream bugs** reproduced in Node.js (`inc()` `MAX_SAFE_INTEGER` overflow returning invalid version & sticking; `compare()` `f64` collapse on `>= 2^53`; `satisfies("9007199254740991.0.0", "^9007199254740991.0.0") === false`).
-- **`boinkor-net/governor` (`v0.10.4`, `c14b7ff`)** ([`benchmarks/governor-audit/gcra.ax`](benchmarks/governor-audit/gcra.ax)): **98/98 Z3 proofs** under `--profile=verified-release` (0 `unsafe`), **112/112** standard GCRA differential vectors matched upstream, and **3 live upstream bugs** reproduced in `--release` Rust (`limiter.check_n(213_505)` on a 1/day, burst=10 limiter returns `Ok(Ok(()))` rate-limit bypass via `u64` mul wrap-around; `Quota::per_second(2_000_000_000) == 0ns`; `burst_size_replenished_in()` `u128 as u64` truncation).
+Each audit includes a committed `README.md` and one-command `run_audit.sh` reproduction & differential harness (all findings below were reproduced locally against the pinned upstream commits; none are claimed as upstream-confirmed/patched):
+
+- **`iamkun/dayjs` (~47k ★, `7e639f3`)** ([`benchmarks/dayjs-audit/`](benchmarks/dayjs-audit/README.md)): **490/490 Z3 proofs** under `--profile=verified-release`, **520/520** post-1900 differential vectors matched, and **3 locally reproduced findings** (`startOf("year")`/`startOf("month")` teleport years `0..99` by +1,900 years so `y50.isSame(y50, "year") === false` and `y50.isAfter(y50, "year") === true`; leap-year `0000` `daysInMonth()` returns `28` instead of `29`; `dayjs("2023-02-29").isValid() === true` silently rolls over to `2023-03-01`).
+- **`npm/node-semver` (`b37b033`)** ([`benchmarks/semver-audit/`](benchmarks/semver-audit/README.md)): **305/305 Z3 proofs** under `--profile=verified-release` (numeric core subset with single numeric prerelease; excludes alphanumeric prereleases & build metadata), **1,045/1,045** standard differential vectors matched, and **3 locally reproduced findings** (`inc()` `MAX_SAFE_INTEGER` overflow returning invalid version & sticking; `compare()` `f64` collapse on `>= 2^53`; `satisfies("9007199254740991.0.0", "^9007199254740991.0.0") === false`).
+- **`boinkor-net/governor` (`v0.10.4`, `c14b7ff`)** ([`benchmarks/governor-audit/`](benchmarks/governor-audit/README.md)): **98/98 Z3 proofs** under `--profile=verified-release` (0 `unsafe`; bounded to `1ns..=1,000s` replenishment & `1..=100k` burst plus pre-multiply `n > max_burst` guard), **112/112** standard GCRA differential vectors matched, and **3 locally reproduced `--release` Rust findings** (`check_n(213_505)` on a 1/day, burst=10 limiter returns `Ok(Ok(()))` via `u64` mul wrap-around; `Quota::per_second(2_000_000_000) == 0ns`; `burst_size_replenished_in()` `u128 as u64` truncation).
 
 ---
 
@@ -75,7 +77,7 @@ Three isolated smaller-model (`flash`) workers implemented an 8-ticket **Statefu
 brew install z3            # macOS
 # sudo apt-get install z3  # Debian/Ubuntu
 
-# Run the full test suite (104 tests: 95 unit + 9 integration tests including adversarial soundness probes, pure-function SMT congruence, missing-Z3 release-mode gate, randomized differential soundness, verified-release evolution, Map frame conditions, host boundary enforcement, and @test runner; MSRV Rust 1.85)
+# Run the full test suite (107 tests: 98 unit + 9 integration tests including adversarial soundness probes, path-scoped pure-function congruence, literal range checks, missing-Z3 release-mode gate, randomized differential soundness, verified-release evolution, Map frame conditions, host boundary enforcement, and @test runner; MSRV Rust 1.85)
 cargo test --workspace
 
 # Build the compiler

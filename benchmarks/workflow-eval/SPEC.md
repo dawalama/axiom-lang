@@ -1,6 +1,6 @@
 # Stateful Workflow Orchestration Engine — 8-Ticket Spec (Smaller-Model Study)
 
-This benchmark tests **stateful business logic** (state machines, retry budgets, terminal-state immutability, idempotent step completion, backoff calculation, JSON job ingestion, and an **intentionally conflicting specification change** in Ticket 8) on the **frozen Axiom `v0.6.1`** compiler (`322a931`).
+This benchmark tests **stateful business logic** (state machines, retry budgets, terminal-state immutability, idempotent step completion, backoff calculation, JSON job ingestion, and an **intentionally conflicting specification change** in Ticket 8) on **Axiom `v0.7.0`**.
 
 ---
 

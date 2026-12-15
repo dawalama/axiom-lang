@@ -169,24 +169,24 @@
       <span class="eyebrow">benchmarks/{dayjs,semver,governor}-audit/ &bull; Verified Core Extraction</span>
       <h2>Real-World Open-Source Audits: <code>day.js</code>, <code>node-semver</code> &amp; <code>governor</code></h2>
       <p class="lead">
-        To test Axiom as a formal bug-finding auditor on pre-existing production libraries across JavaScript and Rust, we ported the cores of <strong><code>iamkun/dayjs</code></strong> (~47k &#9733;, <code>7e639f3</code>), <strong><code>npm/node-semver</code></strong> (<code>b37b033</code>), and <strong><code>boinkor-net/governor</code></strong> (<code>v0.10.4</code>, <code>c14b7ff</code>) into verified Axiom modules under <code>--profile=verified-release</code>, compiled them to <code>rust-lib</code> crates, and ran differential equivalence against the real upstream libraries (<strong>764 Z3 proofs</strong>, <strong>1,677/1,677</strong> standard differential vectors matched, <strong>9 live upstream bugs</strong> reproduced).
+        To test Axiom as a formal bug-finding auditor on pre-existing production libraries across JavaScript and Rust, we ported bounded cores of <strong><code>iamkun/dayjs</code></strong> (~47k &#9733;, <code>7e639f3</code>), <strong><code>npm/node-semver</code></strong> (<code>b37b033</code>), and <strong><code>boinkor-net/governor</code></strong> (<code>v0.10.4</code>, <code>c14b7ff</code>) into verified Axiom modules under <code>--profile=verified-release</code>, compiled them to <code>rust-lib</code> crates, and committed one-command reproduction &amp; differential harnesses (<code>run_audit.sh</code>) in each directory (<strong>893 Z3 proofs</strong>, <strong>1,677/1,677</strong> standard differential vectors matched, <strong>9 locally reproduced upstream findings</strong>).
       </p>
 
       <div class="cards">
         <div class="card">
           <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">IAMKUN/DAYJS (~47K &#9733;) &bull; 490 PROOFS</span>
-          <h3>3 Live Bugs Found in <code>day.js</code></h3>
-          <p><strong>520/520</strong> post-1900 differential vectors matched upstream (<a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/dayjs-audit/calendar.ax" target="_blank" rel="noopener"><code>calendar.ax</code></a>), with Z3 proving Gregorian leap-year exactness and <code>isSame</code>/<code>isAfter</code> reflexivity across <code>0000..=9999</code>. Live upstream bugs found: <strong>1)</strong> <code>startOf("year")</code>/<code>startOf("month")</code> teleport years <code>0..99</code> forward by <strong>+1,900 years</strong>, breaking reflexivity (<code>y50.isSame(y50, "year") === false</code> and <code>y50.isAfter(y50, "year") === true</code>); <strong>2)</strong> leap-year <code>0000</code> <code>daysInMonth()</code> returns <code>28</code> instead of <code>29</code>; <strong>3)</strong> <code>dayjs("2023-02-29").isValid() === true</code> silently rolls over to <code>2023-03-01</code>.</p>
+          <h3>3 Locally Reproduced Findings in <code>day.js</code></h3>
+          <p><strong>520/520</strong> post-1900 differential vectors matched (<a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/dayjs-audit/run_audit.sh" target="_blank" rel="noopener"><code>run_audit.sh</code></a>, core Gregorian subset). Findings reproduced locally: <strong>1)</strong> <code>startOf("year")</code>/<code>startOf("month")</code> teleport years <code>0..99</code> by <strong>+1,900 years</strong> (<code>y50.isSame(y50, "year") === false</code>, <code>y50.isAfter(y50, "year") === true</code>); <strong>2)</strong> leap-year <code>0000</code> <code>daysInMonth()</code> returns <code>28</code> instead of <code>29</code>; <strong>3)</strong> <code>dayjs("2023-02-29").isValid() === true</code> silently rolls over to <code>2023-03-01</code>.</p>
         </div>
         <div class="card">
-          <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">NPM/NODE-SEMVER &bull; 176 PROOFS</span>
-          <h3>3 Live Bugs Found in <code>node-semver</code></h3>
-          <p><strong>1,045/1,045</strong> standard differential vectors matched upstream (<a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/semver-audit/semver.ax" target="_blank" rel="noopener"><code>semver.ax</code></a>), with Z3 proving total-order and caret/tilde reflexivity lemmas. Live upstream bugs found: <strong>1)</strong> <code>inc("9007199254740991.0.0", "major")</code> overflows <code>MAX_SAFE_INTEGER</code>, returning invalid <code>"9007199254740992.0.0"</code> and sticking on subsequent increments; <strong>2)</strong> <code>compare("1.0.0-9007199254740992", "1.0.0-9007199254740993") === 0</code> via <code>f64</code> coercion; <strong>3)</strong> <code>satisfies("9007199254740991.0.0", "^9007199254740991.0.0") === false</code>.</p>
+          <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">NPM/NODE-SEMVER &bull; 305 PROOFS</span>
+          <h3>3 Locally Reproduced Findings in <code>node-semver</code></h3>
+          <p><strong>1,045/1,045</strong> standard vectors matched (<a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/semver-audit/run_audit.sh" target="_blank" rel="noopener"><code>run_audit.sh</code></a>; numeric core subset with single numeric prerelease, excluding alphanumeric prereleases &amp; build metadata). Findings reproduced locally: <strong>1)</strong> <code>inc("9007199254740991.0.0", "major")</code> overflows <code>MAX_SAFE_INTEGER</code>, returning invalid <code>"9007199254740992.0.0"</code> and sticking; <strong>2)</strong> <code>compare("1.0.0-9007199254740992", "1.0.0-9007199254740993") === 0</code>; <strong>3)</strong> <code>satisfies("9007199254740991.0.0", "^9007199254740991.0.0") === false</code>.</p>
         </div>
         <div class="card">
           <span class="card-icon" style="color: #fbbf24; background: rgba(251,191,36,0.14);">RUST GOVERNOR &bull; 98 PROOFS</span>
-          <h3>Live <code>--release</code> Rate-Limit Bypass in <code>governor v0.10.4</code></h3>
-          <p><strong>112/112</strong> normal GCRA differential vectors matched upstream (<a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/governor-audit/gcra.ax" target="_blank" rel="noopener"><code>gcra.ax</code></a>) with <strong>0 <code>unsafe</code></strong>. Live upstream bugs reproduced in <code>--release</code> Rust: <strong>1)</strong> <code>limiter.check_n(213_505)</code> on a 1/day, burst=10 limiter returns <code>Ok(Ok(()))</code> (<strong>full rate-limit bypass</strong>) because <code>t * (n - 1)</code> wraps around <code>u64::MAX</code> in <code>gcra.rs:151</code>; <strong>2)</strong> <code>Quota::per_second(2_000_000_000)</code> yields <code>0ns</code>; <strong>3)</strong> <code>burst_size_replenished_in()</code> silently truncates <code>u128 as u64</code>.</p>
+          <h3>3 Locally Reproduced Findings in <code>governor v0.10.4</code></h3>
+          <p><strong>112/112</strong> GCRA vectors matched (<a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/governor-audit/run_audit.sh" target="_blank" rel="noopener"><code>run_audit.sh</code></a>, 0 <code>unsafe</code>; domain bounded to <code>1ns..=1000s</code> replenishment &amp; <code>1..=100k</code> burst, plus pre-multiply <code>n &gt; max_burst</code> guard). Findings reproduced locally in <code>--release</code> Rust: <strong>1)</strong> <code>check_n(213_505)</code> on a 1/day, burst=10 limiter returns <code>Ok(Ok(()))</code> via <code>u64</code> mul wrap-around; <strong>2)</strong> <code>Quota::per_second(2_000_000_000)</code> yields <code>0ns</code>; <strong>3)</strong> <code>burst_size_replenished_in()</code> truncates <code>u128 as u64</code>.</p>
         </div>
       </div>
     </section>
@@ -218,12 +218,12 @@
       </div>
     </section>
 
-    <!-- 104-TEST SUITE -->
+    <!-- 107-TEST SUITE -->
     <section>
       <span class="eyebrow">Verified in CI &bull; cargo test --workspace &bull; MSRV Rust 1.85</span>
-      <h2>104-Test Compiler, Soundness Probe &amp; Differential Suite</h2>
+      <h2>107-Test Compiler, Soundness Probe &amp; Differential Suite</h2>
       <p class="lead">
-        All 104 tests and all <code>examples/*.ax</code> under <code>--profile=verified-release</code> run on every commit alongside <code>cargo fmt --check</code> and <code>cargo clippy -- -D warnings</code>.
+        All 107 tests and all <code>examples/*.ax</code> under <code>--profile=verified-release</code> run on every commit alongside <code>cargo fmt --check</code> and <code>cargo clippy -- -D warnings</code>.
       </p>
 
       <div class="table-wrap">
@@ -238,8 +238,8 @@
           <tbody>
             <tr>
               <td><code>axiom-smt</code></td>
-              <td><span class="pill ok">43 passed</span></td>
-              <td>Refinements, <code>struct</code> invariants (<code>AX-PROOF-009</code>), <code>Result</code>/<code>Option</code> payload specs, pure-function SMT congruence, interned strings, <code>Map[K, V]</code> Array theory &amp; frame conditions, short-circuit path guards, vacuity/triviality/unsat-ensures (<code>AX-SPEC-001/002/003</code>), <code>check-compat</code>, <code>--prove-overflow</code> (incl. <code>I64::MIN / -1</code>, <code>% -1</code>, unary <code>-</code>), <code>while</code>/<code>break</code>/<code>continue</code> soundness probes, recursion call-graph rejection (<code>AX-PROOF-010</code>), <code>F64</code> spec rejection (<code>AX-SMT-004</code>), TCB mutation suite</td>
+              <td><span class="pill ok">45 passed</span></td>
+              <td>Refinements, <code>struct</code> invariants (<code>AX-PROOF-009</code>), <code>Result</code>/<code>Option</code> payload specs, path-scoped pure-function SMT congruence, <code>match</code> <code>(ite)</code> joins in loops, interned strings, <code>Map[K, V]</code> Array theory &amp; frame conditions, short-circuit path guards, vacuity/triviality/unsat-ensures (<code>AX-SPEC-001/002/003</code>), <code>check-compat</code>, <code>--prove-overflow</code> (incl. <code>I64::MIN / -1</code>, <code>% -1</code>, unary <code>-</code>), <code>while</code>/<code>break</code>/<code>continue</code> soundness probes, recursion rejection (<code>AX-PROOF-010</code>), <code>F64</code> spec rejection (<code>AX-SMT-004</code>), TCB mutation suite</td>
             </tr>
             <tr>
               <td><code>axiom-effects</code></td>
@@ -248,8 +248,8 @@
             </tr>
             <tr>
               <td><code>axiom-types</code></td>
-              <td><span class="pill ok">13 passed</span></td>
-              <td>Explicit types, no shadowing, no dropped non-<code>Unit</code> values, exhaustive <code>match</code>, <code>?</code> propagation, <code>Map[K, V]</code>, <code>&lt;Struct&gt;_parse_json</code>, actionable <code>Option</code>/<code>Result</code> comparison hints</td>
+              <td><span class="pill ok">14 passed</span></td>
+              <td>Explicit types, integer literal range checks (<code>AX-TYPE-016</code>), no shadowing, no dropped non-<code>Unit</code> values, exhaustive <code>match</code>, <code>?</code> propagation, <code>Map[K, V]</code>, <code>&lt;Struct&gt;_parse_json</code>, actionable <code>Option</code>/<code>Result</code> comparison hints</td>
             </tr>
             <tr>
               <td><code>axiom-parser</code></td>

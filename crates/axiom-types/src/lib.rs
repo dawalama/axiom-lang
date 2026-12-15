@@ -1276,10 +1276,27 @@ impl<'a> BodyChecker<'a> {
 
     fn check_expr_inner(&mut self, expr: &Expr, expected: Option<&Type>) -> Type {
         match &expr.kind {
-            ExprKind::IntLit { .. } => {
+            ExprKind::IntLit { value } => {
                 let expected = expected.map(|t| self.env.resolve_named(t));
                 match expected {
-                    Some(t) if t.is_integer() => t,
+                    Some(t) if t.is_integer() => {
+                        let out_of_range = match &t {
+                            Type::U8 => *value > u8::MAX as u64,
+                            Type::U32 => *value > u32::MAX as u64,
+                            Type::U64 => false,
+                            Type::I64 => *value > i64::MAX as u64,
+                            _ => false,
+                        };
+                        if out_of_range {
+                            self.error(
+                                "AX-TYPE-016",
+                                format!("integer literal `{value}` is out of range for `{t}`"),
+                                expr.id,
+                                expr.span,
+                            );
+                        }
+                        t
+                    }
                     Some(other) => {
                         self.error(
                             "AX-TYPE-003",
@@ -1378,6 +1395,17 @@ impl<'a> BodyChecker<'a> {
                     let expected_num = expected
                         .map(|t| self.env.resolve_named(t))
                         .filter(|t| t.is_numeric());
+                    // Allow `-9223372036854775808` (`I64::MIN`) without flagging
+                    // `9223372036854775808` as out of range for `I64`.
+                    if matches!(expected_num, Some(Type::I64) | None) {
+                        if let ExprKind::IntLit {
+                            value: 9_223_372_036_854_775_808,
+                        } = &inner.kind
+                        {
+                            self.expr_types.insert(inner.id, Type::I64);
+                            return Type::I64;
+                        }
+                    }
                     let ty = self.check_expr(inner, expected_num.as_ref());
                     let resolved = self.env.resolve_named(&ty);
                     if resolved.is_numeric() || resolved.is_error() {
@@ -2585,5 +2613,15 @@ fn f(m: Map[Str, U64], k: Str, v: U64) -> Bool {
             diag.suggested_fix_kind.as_deref(),
             Some("unwrap_option_with_unwrap_some")
         );
+    }
+
+    #[test]
+    fn rejects_out_of_range_integer_literals() {
+        assert_err("fn f() -> U8 { let x: U8 = 300; return x; }", "AX-TYPE-016");
+        assert_err(
+            "fn f() -> U32 { let x: U32 = 5000000000; return x; }",
+            "AX-TYPE-016",
+        );
+        assert_ok("fn f() -> U8 { let x: U8 = 255; return x; }");
     }
 }
