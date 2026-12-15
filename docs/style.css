@@ -519,32 +519,6 @@ summary { cursor: pointer; color: var(--accent-2); }
 }
 .btn-ghost:hover { border-color: var(--accent-2); }
 
-.hero-stats {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 14px;
-  margin-top: 24px;
-}
-@media (max-width: 640px) { .hero-stats { grid-template-columns: 1fr; } }
-.stat-box {
-  padding: 14px 16px;
-  border-radius: 12px;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-}
-.stat-val {
-  font-family: var(--mono);
-  font-size: 1.35rem;
-  font-weight: 800;
-  color: var(--accent);
-  line-height: 1.2;
-}
-.stat-label {
-  font-size: 0.82rem;
-  color: var(--muted);
-  margin-top: 4px;
-}
-
 .toc-bar {
   display: flex;
   flex-wrap: wrap;
@@ -623,6 +597,7 @@ footer {
   .hero-split .pane { padding: 0; border: none; }
   .hero-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .hero-actions .btn { width: 100%; justify-content: center; text-align: center; padding: 11px 12px; font-size: 0.86rem; }
+  .hero-actions .btn-primary { grid-column: 1 / -1; }
   .pane { padding: 14px; }
   .lab-bar { padding: 12px 14px; gap: 8px; }
   .tab-btn { padding: 9px 12px; font-size: 0.76rem; }
