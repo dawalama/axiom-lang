@@ -842,6 +842,14 @@ impl<'a> Generator<'a> {
                     .expr_type(expr)
                     .map(|t| matches!(self.checked.resolve_named(t), Type::I64))
                     .unwrap_or(false);
+                if matches!(op, UnOp::Neg) && is_i64 {
+                    if let ExprKind::IntLit {
+                        value: 9_223_372_036_854_775_808,
+                    } = inner.kind
+                    {
+                        return "i64::MIN".to_string();
+                    }
+                }
                 let inner = self.expr(inner);
                 match op {
                     UnOp::Neg if is_i64 => format!("axiom_rt::neg_i64({inner})"),

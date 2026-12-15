@@ -816,3 +816,37 @@ fn weak_discount(price: U64) -> U64
         "weak spec should allow a mutant to survive: {j_weak}"
     );
 }
+
+#[test]
+fn i64_min_literal_verifies_and_compiles() {
+    let tmp = unique_temp_dir("i64_min_lit");
+    let src = tmp.join("min.ax");
+    fs::write(
+        &src,
+        r#"
+fn get_min() -> I64
+    ensures (result < 0)
+{
+    let x: I64 = -9223372036854775808;
+    return x;
+}
+
+@test
+fn test_i64_min() -> Unit {
+    assert(get_min() < 0);
+}
+"#,
+    )
+    .unwrap();
+
+    let out = Command::new(axiomc())
+        .args(["test", src.to_str().unwrap(), "--profile=verified-release"])
+        .output()
+        .expect("run axiomc test on I64::MIN literal");
+    assert!(
+        out.status.success(),
+        "I64::MIN literal should verify and compile cleanly:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

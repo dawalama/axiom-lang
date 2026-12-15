@@ -2364,55 +2364,103 @@ fn cmd_audit(args: &[String]) -> i32 {
     }
     sites.truncate(limit);
 
+    #[derive(Clone, Copy)]
+    enum MutantOutcome {
+        ContractKill,
+        SafetyKill,
+        Inconclusive,
+        Survived,
+    }
+
+    let next_idx = std::sync::atomic::AtomicUsize::new(0);
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .min(sites.len().max(1));
+
+    let mut indexed_results: Vec<(usize, MutantOutcome)> = std::thread::scope(|s| {
+        let mut handles = Vec::with_capacity(workers);
+        for _ in 0..workers {
+            handles.push(s.spawn(|| {
+                let mut local = Vec::new();
+                loop {
+                    let idx = next_idx.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if idx >= sites.len() {
+                        break;
+                    }
+                    let site = &sites[idx];
+                    let mut mutated = program.clone();
+                    for item in &mut mutated.items {
+                        if let axiom_ast::Item::Fn(f) = item {
+                            if f.name == site.fn_name && apply_mutant_block(&mut f.body, site) {
+                                break;
+                            }
+                        }
+                    }
+                    let outcome =
+                        check_program(&mutated, &file, false, 5_000, strict, strict, strict);
+                    let status = if outcome.has_errors() {
+                        let err_ids: Vec<&str> = outcome
+                            .diagnostics
+                            .iter()
+                            .filter(|d| matches!(d.severity, Severity::Error))
+                            .map(|d| d.id.as_str())
+                            .collect();
+                        let all_solver_unknown = !err_ids.is_empty()
+                            && err_ids
+                                .iter()
+                                .all(|id| matches!(*id, "AX-SMT-002" | "AX-SMT-003"));
+                        let has_contract_kill = err_ids.iter().any(|id| {
+                            matches!(
+                                *id,
+                                "AX-PROOF-001"
+                                    | "AX-PROOF-002"
+                                    | "AX-PROOF-004"
+                                    | "AX-PROOF-007"
+                                    | "AX-PROOF-008"
+                                    | "AX-PROOF-009"
+                            )
+                        });
+                        if all_solver_unknown {
+                            MutantOutcome::Inconclusive
+                        } else if has_contract_kill {
+                            MutantOutcome::ContractKill
+                        } else {
+                            MutantOutcome::SafetyKill
+                        }
+                    } else {
+                        MutantOutcome::Survived
+                    };
+                    local.push((idx, status));
+                }
+                local
+            }));
+        }
+        let mut all = Vec::with_capacity(sites.len());
+        for h in handles {
+            all.extend(h.join().unwrap_or_default());
+        }
+        all
+    });
+    indexed_results.sort_by_key(|(idx, _)| *idx);
+
     let mut killed_by_contract = 0usize;
     let mut killed_by_safety = 0usize;
     let mut inconclusive = 0usize;
     let mut surviving = Vec::new();
-    for site in &sites {
-        let mut mutated = program.clone();
-        for item in &mut mutated.items {
-            if let axiom_ast::Item::Fn(f) = item {
-                if f.name == site.fn_name && apply_mutant_block(&mut f.body, site) {
-                    break;
-                }
+    for (idx, status) in indexed_results {
+        match status {
+            MutantOutcome::ContractKill => killed_by_contract += 1,
+            MutantOutcome::SafetyKill => killed_by_safety += 1,
+            MutantOutcome::Inconclusive => inconclusive += 1,
+            MutantOutcome::Survived => {
+                let site = &sites[idx];
+                surviving.push(serde_json::json!({
+                    "function": site.fn_name,
+                    "ast_node_id": site.node_id,
+                    "mutation": site.description,
+                }));
             }
-        }
-        let outcome = check_program(&mutated, &file, false, 5_000, strict, strict, strict);
-        if outcome.has_errors() {
-            let err_ids: Vec<&str> = outcome
-                .diagnostics
-                .iter()
-                .filter(|d| matches!(d.severity, Severity::Error))
-                .map(|d| d.id.as_str())
-                .collect();
-            let all_solver_unknown = !err_ids.is_empty()
-                && err_ids
-                    .iter()
-                    .all(|id| matches!(*id, "AX-SMT-002" | "AX-SMT-003"));
-            let has_contract_kill = err_ids.iter().any(|id| {
-                matches!(
-                    *id,
-                    "AX-PROOF-001"
-                        | "AX-PROOF-002"
-                        | "AX-PROOF-004"
-                        | "AX-PROOF-007"
-                        | "AX-PROOF-008"
-                        | "AX-PROOF-009"
-                )
-            });
-            if all_solver_unknown {
-                inconclusive += 1;
-            } else if has_contract_kill {
-                killed_by_contract += 1;
-            } else {
-                killed_by_safety += 1;
-            }
-        } else {
-            surviving.push(serde_json::json!({
-                "function": site.fn_name,
-                "ast_node_id": site.node_id,
-                "mutation": site.description,
-            }));
         }
     }
 
