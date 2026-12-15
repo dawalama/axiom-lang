@@ -29,6 +29,7 @@ html {
 
 body {
   margin: 0;
+  overflow-x: clip;
   background-image:
     radial-gradient(circle at 15% 10%, rgba(192, 132, 252, 0.12), transparent 38%),
     radial-gradient(circle at 85% 18%, rgba(110, 231, 183, 0.10), transparent 40%),
@@ -145,16 +146,10 @@ section[id] { scroll-margin-top: 84px; }
 }
 
 h1 {
-  font-size: clamp(2rem, 4.2vw, 3.2rem);
+  font-size: clamp(1.75rem, 4.2vw, 3.1rem);
   line-height: 1.12;
   letter-spacing: -0.03em;
   margin: 0 0 16px;
-}
-
-.gradient-text {
-  background: linear-gradient(95deg, #ffffff 0%, #c084fc 45%, #6ee7b7 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
 }
 
 h2 {
@@ -328,6 +323,8 @@ h3 {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-bottom: 10px;
   font-family: var(--mono);
   font-size: 0.78rem;
@@ -378,8 +375,9 @@ code {
   padding: 2px 6px;
   border-radius: 5px;
   color: #e2e8f0;
+  overflow-wrap: anywhere;
 }
-pre code { background: none; padding: 0; font-size: inherit; }
+pre code { background: none; padding: 0; font-size: inherit; overflow-wrap: normal; }
 
 .cards {
   display: grid;
@@ -611,6 +609,32 @@ footer {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
+}
+
+@media (max-width: 640px) {
+  .nav-inner { padding: 12px 14px; gap: 10px; }
+  nav { gap: 8px 14px; font-size: 0.86rem; width: 100%; }
+  main { padding: 20px 14px 64px; }
+  section { margin-top: 44px; }
+  .lead { font-size: 0.98rem; margin-bottom: 18px; }
+  .hero { padding: 18px 16px; border-radius: 16px; }
+  .hero-split { gap: 18px; }
+  .hero-split .pane { padding: 0; border: none; }
+  .hero-actions { gap: 10px; }
+  .btn { padding: 11px 15px; font-size: 0.88rem; }
+  .pane { padding: 14px; }
+  .lab-bar { padding: 12px 14px; gap: 8px; }
+  .tab-btn { padding: 9px 12px; font-size: 0.76rem; }
+  .lab-caption { padding: 12px 14px; font-size: 0.86rem; }
+  pre { padding: 12px; font-size: 0.78rem; -webkit-overflow-scrolling: touch; }
+  .copy-wrap pre { padding-top: 40px; }
+  .cards, .cta-grid { grid-template-columns: 1fr; }
+  .card, .cta-card, .phase, .callout { padding: 16px; }
+  .pipeline { grid-template-columns: 1fr 1fr; }
+  .table-wrap { -webkit-overflow-scrolling: touch; }
+  th, td { padding: 10px 12px; font-size: 0.84rem; }
+  .toc-bar { gap: 6px; padding: 10px; }
+  .toc-bar a { padding: 6px 10px; font-size: 0.78rem; }
 }
 
 .readiness { overflow-wrap: anywhere; }
