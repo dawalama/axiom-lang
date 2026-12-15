@@ -13,7 +13,7 @@ fn is_leap_year(year: Year) -> Bool
     return ((year % 4 == 0) and (year % 100 != 0)) or (year % 400 == 0);
 }
 
-fn days_in_month(year: Year, month: Month) -> Day
+pub fn days_in_month(year: Year, month: Month) -> Day
     ensures (result >= 28 and result <= 31)
     ensures (month != 2 or not is_leap_year(year) or result == 29)
     ensures (month != 2 or is_leap_year(year) or result == 28)
@@ -67,28 +67,28 @@ fn compare_date(a: CalendarDate, b: CalendarDate) -> I64
 
 // Preserves `result.year == d.year` for ALL years 0..=9999 (unlike day.js,
 // where new Date(y, 0, 1) teleports years 0..99 forward by +1,900 years!).
-fn start_of_year(d: CalendarDate) -> CalendarDate
+pub fn start_of_year(d: CalendarDate) -> CalendarDate
     ensures (result.year == d.year and result.month == 1 and result.day == 1)
     ensures (compare_date(result, d) <= 0)
 {
     return CalendarDate { year: d.year, month: 1, day: 1 };
 }
 
-fn end_of_year(d: CalendarDate) -> CalendarDate
+pub fn end_of_year(d: CalendarDate) -> CalendarDate
     ensures (result.year == d.year and result.month == 12 and result.day == 31)
     ensures (compare_date(d, result) <= 0)
 {
     return CalendarDate { year: d.year, month: 12, day: 31 };
 }
 
-fn start_of_month(d: CalendarDate) -> CalendarDate
+pub fn start_of_month(d: CalendarDate) -> CalendarDate
     ensures (result.year == d.year and result.month == d.month and result.day == 1)
     ensures (compare_date(result, d) <= 0)
 {
     return CalendarDate { year: d.year, month: d.month, day: 1 };
 }
 
-fn end_of_month(d: CalendarDate) -> CalendarDate
+pub fn end_of_month(d: CalendarDate) -> CalendarDate
     ensures (result.year == d.year and result.month == d.month and result.day == days_in_month(d.year, d.month))
     ensures (compare_date(d, result) <= 0)
 {
@@ -99,19 +99,19 @@ fn end_of_month(d: CalendarDate) -> CalendarDate
     };
 }
 
-fn is_same_year(a: CalendarDate, b: CalendarDate) -> Bool
+pub fn is_same_year(a: CalendarDate, b: CalendarDate) -> Bool
     ensures (result == (a.year == b.year))
 {
     return compare_date(start_of_year(a), b) <= 0 and compare_date(b, end_of_year(a)) <= 0;
 }
 
-fn is_same_month(a: CalendarDate, b: CalendarDate) -> Bool
+pub fn is_same_month(a: CalendarDate, b: CalendarDate) -> Bool
     ensures (result == (a.year == b.year and a.month == b.month))
 {
     return compare_date(start_of_month(a), b) <= 0 and compare_date(b, end_of_month(a)) <= 0;
 }
 
-fn is_after_year(a: CalendarDate, b: CalendarDate) -> Bool
+pub fn is_after_year(a: CalendarDate, b: CalendarDate) -> Bool
     ensures (result == (a.year > b.year))
 {
     return compare_date(b, start_of_year(a)) < 0;
@@ -150,7 +150,7 @@ fn clamp_day(day: Day, max_day: Day) -> Day
 
 // Add/subtract months with exact end-of-month clamping (e.g. 2023-01-31 + 1m = 2023-02-28)
 // and explicit calendar-range bounds (returns Err instead of Invalid Date / NaN).
-fn add_months(d: CalendarDate, delta: I64) -> Result[CalendarDate, Str]
+pub fn add_months(d: CalendarDate, delta: I64) -> Result[CalendarDate, Str]
     requires (delta >= -120000 and delta <= 120000)
 {
     let total_months: I64 = ((d.year * 12) + (d.month - 1)) + delta;
@@ -168,7 +168,7 @@ fn add_months(d: CalendarDate, delta: I64) -> Result[CalendarDate, Str]
     });
 }
 
-fn add_years(d: CalendarDate, delta: I64) -> Result[CalendarDate, Str]
+pub fn add_years(d: CalendarDate, delta: I64) -> Result[CalendarDate, Str]
     requires (delta >= -10000 and delta <= 10000)
 {
     return add_months(d, delta * 12);

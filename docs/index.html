@@ -31,7 +31,7 @@
           <span class="eyebrow">Open-Source &bull; Rust &amp; WebAssembly &bull; Z3 SMT</span>
           <h1>A programming language <span class="gradient-text">built for AI agents.</span></h1>
           <p class="lead">
-            Generate, verify, and evolve business-critical software with machine-checkable contracts, explicit capabilities, and deterministic compiler feedback &mdash; compiling to <code>#![forbid(unsafe_code)]</code> Rust crates and TypeScript-typed WebAssembly.
+            Generate, verify, and evolve business-critical software with machine-checkable contracts, explicit capabilities, and deterministic compiler feedback &mdash; compiling to <code>#![forbid(unsafe_code)]</code> Rust crates and WebAssembly.
           </p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="guide.html#quickstart">Get Started &rarr;</a>
@@ -56,8 +56,8 @@
 
       <div class="hero-stats">
         <div class="stat-box">
-          <div class="stat-val">883</div>
-          <div class="stat-label">Z3 proof obligations across 3 real-world library audits</div>
+          <div class="stat-val">3</div>
+          <div class="stat-label">Bounded library ports verified with Z3</div>
         </div>
         <div class="stat-box">
           <div class="stat-val">1,677 / 1,677</div>
@@ -65,7 +65,7 @@
         </div>
         <div class="stat-box">
           <div class="stat-val">8 Findings</div>
-          <div class="stat-label">Locally reproduced upstream edge-case findings filed publicly</div>
+          <div class="stat-label">Edge cases reproduced locally across three upstream reports</div>
         </div>
       </div>
     </div>
@@ -138,7 +138,7 @@
           <span class="eq-tag">Embeddable Artifact</span>
           <strong>Safe Rust / Wasm + Manifest</strong>
           <div style="color: var(--muted); font-size: 0.87rem; margin-top: 4px;">
-            <code>#![forbid(unsafe_code)]</code> native binaries, Rust crates, or Wasm+TS packages with SHA-256 <code>axiom.manifest.json</code>.
+            <code>#![forbid(unsafe_code)]</code> native binaries, Rust crates, or WebAssembly binaries with SHA-256 <code>axiom.manifest.json</code>.
           </div>
         </div>
       </div>
@@ -211,7 +211,7 @@
         </a>
         <a class="cta-card" href="benchmarks.html">
           <strong>Benchmarks &amp; 24-Ticket Checkout Study &rarr;</strong>
-          <span>24-ticket checkout study (72 hidden tests, 18 mutants), 0-retry <code>flash</code> workflow study, 3 pinned open-source audits (<code>day.js</code>, <code>node-semver</code>, <code>governor</code>), <code>axiomc audit --mutations</code>, and 109-test CI suite.</span>
+          <span>24-ticket checkout study (72 hidden tests, 18 mutants), 0-retry <code>flash</code> workflow study, 3 pinned open-source audits (<code>day.js</code>, <code>node-semver</code>, <code>governor</code>), <code>axiomc audit --mutations</code>, and CI suite.</span>
         </a>
         <a class="cta-card" href="roadmap.html">
           <strong>Readiness Matrix &amp; Roadmap &rarr;</strong>
@@ -232,7 +232,7 @@
       '<strong>Types &amp; Exhaustiveness (<code>axiom-types</code>):</strong> Checks explicit types, <code>List[T]</code> / <code>Map[K, V]</code>, <code>&lt;Struct&gt;_parse_json</code>, forbids shadowing and dropped non-<code>Unit</code> values (<code>AX-TYPE-009</code>), and enforces 100% exhaustive <code>match</code>.',
       '<strong>Capabilities &amp; Regions (<code>axiom-effects</code>):</strong> Enforces capability purity across <code>Logger</code>, <code>Clock</code>, <code>FsRead</code>, <code>FsWrite</code>, and <code>Random</code>, and blocks local <code>borrow[r]</code> escapes on returns and outer-variable assignments (<code>AX-REGION-002</code>).',
       '<strong>Z3 SMT &amp; Spec Governance (<code>axiom-smt</code>):</strong> Persistent Z3 <code>(push 1)/(pop 1)</code> session (~20 ms) with <code>(ite)</code> joins proving contracts, refinements, loop <code>invariant</code>/<code>decreases</code>, index bounds, opt-in/release overflow, vacuity (<code>AX-SPEC-001</code>), triviality (<code>AX-SPEC-002</code>), unsatisfiable postconditions (<code>AX-SPEC-003</code>), and <code>check-compat</code>.',
-      '<strong>Safe Rust / Wasm + Manifest (<code>axiom-codegen-rust</code> &amp; <code>axiomc</code>):</strong> Emits <code>#![forbid(unsafe_code)]</code> binaries, <code>rust-lib</code> crates, or <code>wasm-pkg</code> + TypeScript <code>.d.ts</code> packages, accompanied by a SHA-256 <code>axiom.manifest.json</code>.'
+      '<strong>Safe Rust / Wasm + Manifest (<code>axiom-codegen-rust</code> &amp; <code>axiomc</code>):</strong> Emits <code>#![forbid(unsafe_code)]</code> binaries, <code>rust-lib</code> crates, or <code>wasm-pkg</code> scaffolds with TypeScript declarations, accompanied by a SHA-256 <code>axiom.manifest.json</code>.'
     ];
 
     const stages = document.querySelectorAll('.stage');

@@ -5,7 +5,7 @@ import "types.ax";
 // calculation and branch-reassigned tiered policy) while preserving 100% of
 // Step 8's contracts (verified by `axiomc diff step8 step9`).
 
-fn transfer(sender: Money, receiver: Money, amount: Money) -> TransferOut
+pub fn transfer(sender: Money, receiver: Money, amount: Money) -> TransferOut
     requires (amount <= sender)
     ensures (result.sender_after == sender - amount)
     ensures (result.receiver_after == receiver + amount)
@@ -19,7 +19,7 @@ fn transfer(sender: Money, receiver: Money, amount: Money) -> TransferOut
     };
 }
 
-fn transfer_with_fee(sender: Money, receiver: Money, amount: Money, fee_bps: FeeBps) -> FeeTransferOut
+pub fn transfer_with_fee(sender: Money, receiver: Money, amount: Money, fee_bps: FeeBps) -> FeeTransferOut
     requires (sender >= amount + (amount * fee_bps) / 10000)
     ensures (result.fee == (amount * fee_bps) / 10000)
     ensures (result.sender_after == sender - amount - result.fee)
@@ -89,7 +89,7 @@ fn record_idempotent(seen: Map[Str, U64], key: Str, amount: U64) -> Result[Map[S
     return Ok(map_insert(seen, key, amount));
 }
 
-fn tiered_fee_bps(amount: U64) -> FeeBps
+pub fn tiered_fee_bps(amount: U64) -> FeeBps
     ensures (result <= 250)
     ensures (amount < 100000 or result == 50)
     ensures (amount >= 100000 or result == 250)

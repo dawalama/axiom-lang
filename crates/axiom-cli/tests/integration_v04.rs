@@ -915,3 +915,413 @@ fn test_casts_runtime() -> Unit {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+#[test]
+fn source_only_inputs_and_invalid_gate_flags() {
+    let dir = unique_temp_dir("source_only");
+    fs::write(dir.join("input.ax"), "fn f() -> Unit { return (); }").unwrap();
+    let run = |args: &[&str]| {
+        Command::new(axiomc())
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let ast = run(&["ast", "input.ax"]);
+    assert!(ast.status.success());
+    fs::write(dir.join("out.ax.json"), ast.stdout).unwrap();
+    fs::write(dir.join("import.ax"), "import \"out.ax.json\";").unwrap();
+    for name in ["out.ax.json", "import.ax"] {
+        let out = run(&["check", name, "--format=json"]);
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stdout).contains("AX-AST-001"));
+    }
+    for flag in [
+        "--min-coverage=NaN",
+        "--min-coverage=bad",
+        "--min-coverage=101",
+        "--min-coverage=-1",
+        "--limit=0",
+        "--limit=oops",
+        "--profile=typo",
+    ] {
+        assert_eq!(
+            run(&["audit", "--mutations", "input.ax", flag])
+                .status
+                .code(),
+            Some(2),
+            "{flag}"
+        );
+    }
+    for cmd in ["diff", "check-compat"] {
+        assert_eq!(
+            run(&[cmd, "input.ax", "input.ax", "--timeout-ms=bad"])
+                .status
+                .code(),
+            Some(2)
+        );
+        let output = Command::new(axiomc())
+            .current_dir(&dir)
+            .env("PATH", "")
+            .args([cmd, "input.ax", "input.ax", "--format=json"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stdout).contains("AX-SMT-001"));
+    }
+}
+
+#[test]
+fn compatibility_includes_struct_inputs_outputs_and_visibility() {
+    let dir = unique_temp_dir("invariant_compat");
+    let program = |limit| {
+        format!("struct S {{ n: U64, }} invariant (self.n <= {limit}) pub fn accept(x: S) -> Unit {{ return (); }} pub fn make() -> S {{ return S {{ n: 0 }}; }}")
+    };
+    fs::write(dir.join("base.ax"), program(10)).unwrap();
+    let run = |args: &[&str]| {
+        Command::new(axiomc())
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for (source, code) in [
+        (program(9), "AX-COMPAT-004"),
+        (program(11), "AX-COMPAT-005"),
+        (program(10).replace("pub fn", "fn"), "AX-COMPAT-002"),
+    ] {
+        fs::write(dir.join("new.ax"), source).unwrap();
+        for args in [
+            &["check", "new.ax", "--compat-base=base.ax", "--format=json"][..],
+            &["diff", "base.ax", "new.ax", "--format=json"],
+            &["check-compat", "base.ax", "new.ax", "--format=json"],
+        ] {
+            let out = run(args);
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            assert_eq!(out.status.code(), Some(1), "{args:?} {stdout}");
+            assert!(
+                stdout.contains(code),
+                "{args:?} {stdout} {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+    }
+}
+
+#[test]
+fn nested_rust_host_guards_and_manifest_failure() {
+    let dir = unique_temp_dir("guarded_host");
+    let source = r#"
+type Small = U64 where (self <= 10);
+struct Interval { lo: Small, hi: Small, } invariant (self.lo <= self.hi)
+enum Entry { Empty, Range(Interval) }
+fn helper() -> Unit { return (); }
+pub fn accept(data: Map[Str, List[Option[Result[Entry, Small]]]]) -> Unit { helper(); return (); }
+"#;
+    fs::write(dir.join("host.ax"), source).unwrap();
+    let build = || {
+        Command::new(axiomc())
+            .current_dir(&dir)
+            .args([
+                "build",
+                "host.ax",
+                "--target=wasm-pkg",
+                "--profile=verified-release",
+                "--out-dir=lib",
+            ])
+            .output()
+            .unwrap()
+    };
+    fs::create_dir_all(dir.join("lib/axiom.manifest.json")).unwrap();
+    let fail = build();
+    assert!(!fail.status.success());
+    assert!(
+        String::from_utf8_lossy(&fail.stderr).contains("cannot write verification manifest"),
+        "{}",
+        String::from_utf8_lossy(&fail.stderr)
+    );
+    fs::remove_dir(dir.join("lib/axiom.manifest.json")).unwrap();
+    let out = build();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let dts = fs::read_to_string(dir.join("lib/index.d.ts")).unwrap();
+    assert!(dts.contains("function accept_checked(") && !dts.contains("function helper("));
+    let lib_path = dir.join("lib/src/lib.rs");
+    let mut lib = fs::read_to_string(&lib_path).unwrap();
+    assert!(!lib.contains("pub fn helper("));
+    lib.push_str(r#"
+#[test]
+fn foreign_values() {
+    let input = |entry| std::collections::BTreeMap::from([("x".to_string(),vec![None, Some(entry)])]);
+    let range = |lo,hi| input(Ok(Entry::Range(Interval {lo,hi})));
+    assert!(accept_checked(range(1,10)).is_ok());
+    assert!(accept_checked(range(8,3)).is_err());
+    assert!(accept_checked(range(1,11)).is_err());
+    assert!(accept_checked(input(Err(11))).is_err());
+    assert!(std::panic::catch_unwind(|| accept(range(8,3))).is_err());
+}
+"#);
+    fs::write(lib_path, lib).unwrap();
+    let out = Command::new("cargo")
+        .current_dir(dir.join("lib"))
+        .args(["test", "--offline"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{} {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[cfg(unix)]
+fn executable(path: &std::path::Path, script: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::write(path, script).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn action_distinguishes_changes_from_incomplete_comparisons() {
+    let dir = unique_temp_dir("action");
+    let script = workspace_root().join(".github/actions/axiom-verify/verify.sh");
+    fs::write(
+        dir.join("entry.ax"),
+        "import \"types.ax\"; fn f(x: T) -> Unit { return (); }",
+    )
+    .unwrap();
+    fs::write(dir.join("types.ax"), "type T = U64 where (self <= 10);").unwrap();
+    for args in [
+        vec!["init", "-q"],
+        vec!["add", "entry.ax", "types.ax"],
+        vec![
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "--no-gpg-sign",
+            "-qm",
+            "base",
+        ],
+    ] {
+        assert!(Command::new("git")
+            .current_dir(&dir)
+            .args(args)
+            .status()
+            .unwrap()
+            .success());
+    }
+    let run = |base: &str, fail: &str, bin: PathBuf| {
+        Command::new("bash")
+            .arg(&script)
+            .current_dir(&dir)
+            .env("AXIOM_FILES", "entry.ax")
+            .env("AXIOM_BASE_REF", base)
+            .env("AXIOM_FAIL_ON_SPEC_CHANGE", fail)
+            .env("AXIOMC_BIN", bin)
+            .env("REAL_COMPILER", axiomc())
+            .env_remove("GITHUB_STEP_SUMMARY")
+            .output()
+            .unwrap()
+    };
+    assert!(run("HEAD", "true", axiomc()).status.success());
+    assert!(!run("bad-ref", "false", axiomc()).status.success());
+    fs::write(dir.join("types.ax"), "type T = U64 where (self <= 5);").unwrap();
+    assert_eq!(run("HEAD", "true", axiomc()).status.code(), Some(1));
+    let allowed = run("HEAD", "false", axiomc());
+    assert!(
+        allowed.status.success()
+            && String::from_utf8_lossy(&allowed.stdout).contains("spec_approval_required=true")
+    );
+    let mock = dir.join("mock");
+    for response in ["echo '{}'", "echo '{\"spec_approval_required\": false}'; exit 2", "echo '{\"comparison_complete\":true,\"spec_approval_required\":false,\"contracts_broken\":[],\"contracts_checked\":1,\"contracts_preserved\":1}'; exit 1"] {
+        executable(&mock, &format!("#!/bin/sh\nif [ \"$1\" = diff ]; then {response}; else exec \"$REAL_COMPILER\" \"$@\"; fi\n"));
+        assert_eq!(run("HEAD","false",mock.clone()).status.code(), Some(2));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn inconclusive_mutations_cannot_pass_a_gate() {
+    let dir = unique_temp_dir("inconclusive");
+    fs::write(
+        dir.join("test.ax"),
+        "fn inc(x: U64) -> U64 requires (x < 20) ensures (result == x + 1) { return x + 1; }",
+    )
+    .unwrap();
+    // Let the baseline run normally, then simulate loss of the solver.
+    executable(
+        &dir.join("z3"),
+        r#"#!/bin/sh
+if [ -e started ]; then exit 1; fi
+if [ "$1" != "--version" ]; then touch started; fi
+PATH="$ORIGINAL_PATH" exec z3 "$@"
+"#,
+    );
+    let path = std::env::var_os("PATH").unwrap();
+    let out = Command::new(axiomc())
+        .current_dir(&dir)
+        .env("ORIGINAL_PATH", &path)
+        .env(
+            "PATH",
+            format!("{}:{}", dir.display(), path.to_string_lossy()),
+        )
+        .args([
+            "audit",
+            "--mutations",
+            "test.ax",
+            "--min-coverage=0",
+            "--format=json",
+        ])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(json["mutants_inconclusive"], json["mutants_total"]);
+    assert_eq!(json["spec_coverage_pct"], 0.0);
+    assert_eq!(json["status"], "error");
+
+    executable(
+        &dir.join("z3"),
+        r#"#!/bin/sh
+if [ "$1" = "--version" ]; then echo "Z3 test"; exit 0; fi
+while read -r line; do
+  case "$line" in *AXIOM_QUERY_DONE*) echo unknown; echo AXIOM_QUERY_DONE;; "(exit)") exit 0;; esac
+done
+"#,
+    );
+    fs::write(dir.join("test.ax"), "fn f(x: U64) -> U64 { return x; }").unwrap();
+    let out = Command::new(axiomc())
+        .current_dir(&dir)
+        .env("PATH", &dir)
+        .args(["check", "test.ax", "--format=json"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stdout).contains("AX-SMT-003"));
+}
+
+#[test]
+fn shared_traversal_includes_specifications() {
+    let source = "
+struct Count { n: U64, } invariant (self.n <= 10)
+fn positive(n: U64) -> Bool { return n > 0; }
+fn use_count(n: U64) -> Unit requires (positive(n)) { return (); }
+";
+    let dir = unique_temp_dir("visit");
+    let path = dir.join("visit.ax");
+    fs::write(&path, source).unwrap();
+    let out = Command::new(axiomc())
+        .current_dir(&dir)
+        .args(["query", "callers", "visit.ax", "positive"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["callers"], serde_json::json!(["use_count"]));
+    let parsed = axiom_parser::parse(source);
+    let axiom_ast::Item::Struct(item) = &parsed.program.items[0] else {
+        panic!()
+    };
+    let out = Command::new(axiomc())
+        .current_dir(&dir)
+        .args([
+            "patch",
+            "visit.ax",
+            "--node",
+            &item.invariants[0].id.to_string(),
+            "--expr",
+            "self.n <= 9",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("self.n <= 9"));
+    assert_eq!(fs::read_to_string(path).unwrap(), source);
+}
+
+#[test]
+fn verified_builtins_match_rust_at_integer_and_utf8_boundaries() {
+    let dir = unique_temp_dir("builtin_matrix");
+    let mut code = String::from(
+        r#"
+type NonEmpty = Str where (utf8_len(self) > 0);
+fn first_byte(s: NonEmpty) -> U8 { return s[0]; }
+fn encoded_len(s: Str) -> U64 ensures (result == str_len(s)) {
+    return bytes_len(str_to_bytes(s));
+}
+fn verify_matrix() -> Unit {
+    assert(encoded_len("é🙂") == 6);
+    assert(utf8_len(str_append("é", "a")) == 3);
+"#,
+    );
+    let widths = [
+        ("u8", 0, 255),
+        ("u32", 0, u32::MAX as i128),
+        ("u64", 0, u64::MAX as i128),
+        ("i64", i64::MIN as i128, i64::MAX as i128),
+    ];
+    for (source, min, max) in widths {
+        for (target, lo, hi) in widths {
+            if source == target {
+                continue;
+            }
+            let mut values = vec![min, max, lo - 1, lo, hi, hi + 1, 0];
+            values.sort();
+            values.dedup();
+            for v in values.into_iter().filter(|v| (min..=max).contains(v)) {
+                let call = format!("{source}_to_{target}({v})");
+                if min >= lo && max <= hi {
+                    code.push_str(&format!("assert({call} == {v});\n"));
+                } else if (lo..=hi).contains(&v) {
+                    code.push_str(&format!(
+                        "assert(is_some({call})); assert(unwrap_some({call}) == {v});\n"
+                    ));
+                } else {
+                    code.push_str(&format!("assert(is_none({call}));\n"));
+                }
+            }
+        }
+    }
+    code.push_str(
+        r#"
+    return ();
+}
+@test
+fn run_matrix() -> Unit {
+    verify_matrix();
+    assert(first_byte("é") == 195);
+    return ();
+}
+"#,
+    );
+    fs::write(dir.join("matrix.ax"), code).unwrap();
+    let out = Command::new(axiomc())
+        .current_dir(&dir)
+        .args([
+            "test",
+            "matrix.ax",
+            "--profile=verified-release",
+            "--format=json",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{} {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["passed"], 1);
+}

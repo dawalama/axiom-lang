@@ -332,6 +332,7 @@ fn hex_val(b: &u8) -> Option<u8> {
 
 #[derive(Debug, Default)]
 pub struct ParseOutput {
+    pub next_id: NodeId,
     pub program: Program,
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -352,6 +353,7 @@ pub fn parse_with_offset(source: &str, file: Option<&str>, start_id: NodeId) -> 
     let mut diagnostics = lex_diags;
     diagnostics.extend(parser.diagnostics);
     ParseOutput {
+        next_id: parser.next_id,
         program,
         diagnostics,
     }

@@ -2,7 +2,7 @@ import "step7_idempotency.ax";
 
 // Step 8: Add tiered fee policy + loop-invariant verified batch settlement
 // while preserving ALL Step 1..7 contracts (verified by `axiomc check-compat`).
-fn tiered_fee_bps(amount: U64) -> FeeBps
+pub fn tiered_fee_bps(amount: U64) -> FeeBps
     ensures (result <= 250)
     ensures (amount < 100000 or result == 50)
     ensures (amount >= 100000 or result == 250)

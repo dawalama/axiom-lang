@@ -1,27 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-UPSTREAM="/tmp/governor"
-UPSTREAM_COMMIT="c14b7ff"
-OUT_LIB="/tmp/governor-axiom-lib"
-HARNESS="/tmp/governor-diff-harness"
+REPOSITORY="boinkor-net/governor"
+UPSTREAM_COMMIT="c14b7fff8c0dff52e4e337e683e976c488017051"
+source "$ROOT/benchmarks/audit_setup.sh"
 
-if [ ! -d "$UPSTREAM" ]; then
-  git clone --filter=blob:none https://github.com/boinkor-net/governor.git "$UPSTREAM"
-fi
-git -C "$UPSTREAM" fetch --quiet origin "$UPSTREAM_COMMIT" || true
-git -C "$UPSTREAM" checkout --quiet "$UPSTREAM_COMMIT"
-ACTUAL_COMMIT="$(git -C "$UPSTREAM" rev-parse --short HEAD)"
-if [ "$ACTUAL_COMMIT" != "$UPSTREAM_COMMIT" ]; then
-  echo "ERROR: expected upstream commit $UPSTREAM_COMMIT, got $ACTUAL_COMMIT" >&2
-  exit 1
-fi
-echo "Pinned upstream commit: $ACTUAL_COMMIT"
-echo "axiomc SHA-256:         $(shasum -a 256 "$ROOT/target/debug/axiomc" | awk '{print $1}')"
 
 echo "=== 1. Verify gcra.ax under --profile=verified-release ==="
 "$ROOT/target/debug/axiomc" build "$ROOT/benchmarks/governor-audit/gcra.ax" --profile=verified-release --target=rust-lib --out-dir "$OUT_LIB"
 
+HARNESS="$WORK/harness"
 mkdir -p "$HARNESS/src"
 cat > "$HARNESS/Cargo.toml" << EOF
 [package]
@@ -42,9 +30,30 @@ use governor::{clock::FakeRelativeClock, Quota, RateLimiter};
 fn main() {
     let quota = Quota::with_period(Duration::from_secs(86_400)).unwrap().allow_burst(NonZeroU32::new(10).unwrap());
     let limiter = RateLimiter::direct_with_clock(quota, FakeRelativeClock::default());
-    println!("Repro 1 check_n(213_505) on burst=10: {:?}", limiter.check_n(NonZeroU32::new(213_505).unwrap()));
-    println!("Repro 2 Quota::per_second(2e9): {:?}", Quota::per_second(NonZeroU32::new(2_000_000_000).unwrap()).replenish_interval());
-    println!("Repro 3 burst_size_replenished_in(1/day, 300k): {:?}", Quota::with_period(Duration::from_secs(86_400)).unwrap().allow_burst(NonZeroU32::new(300_000).unwrap()).burst_size_replenished_in());
+    // Check the three observations in the pinned release independently of the Axiom port.
+    assert!(limiter.check_n(NonZeroU32::new(11).unwrap()).is_err());
+    assert!(matches!(limiter.check_n(NonZeroU32::new(213_505).unwrap()), Ok(Ok(_))));
+    let interval = |n| Quota::per_second(NonZeroU32::new(n).unwrap()).replenish_interval();
+    assert_eq!(interval(1_000_000_000), Duration::from_nanos(1));
+    assert_eq!(interval(2_000_000_000), Duration::ZERO);
+    let day = Duration::from_secs(86_400);
+    let duration = |burst| Quota::with_period(day).unwrap()
+        .allow_burst(NonZeroU32::new(burst).unwrap()).burst_size_replenished_in();
+    assert_eq!(duration(10), day * 10);
+    let expected = day * 300_000;
+    assert_ne!(duration(300_000), expected);
+    assert_eq!(duration(300_000).as_nanos(), expected.as_nanos() % (1u128 << 64));
+    println!("Confirmed capacity, interval precision and duration findings");
+    // Independently check both sides of the Axiom input domain.
+    let parse = |t: u64, burst: u64| {
+        let data = format!(r#"{{"replenish_1_per_ns":{t},"max_burst":{burst}}}"#);
+        gcra::QuotaConfig::parse_json(data.as_bytes())
+    };
+    let max = parse(1_000_000_000_000, 100_000).unwrap();
+    assert!(gcra::test_n_all_and_update(gcra::gcra_new(max), false, 0, 0, 100_001).is_err());
+    assert!(parse(0, 10).is_err());
+    assert!(parse(86_400_000_000_000, 10).is_err());
+    assert!(parse(1, 300_000).is_err());
 
     let (mut total, mut matched) = (0usize, 0usize);
     for &t_ns in &[1_000u64, 10_000, 1_000_000, 20_000_000] {
@@ -79,6 +88,7 @@ fn main() {
         }
     }
     println!("Differential equivalence: {matched}/{total} matched");
+    assert_eq!(total, 112);
     assert_eq!(matched, total);
 }
 EOF

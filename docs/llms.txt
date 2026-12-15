@@ -3,8 +3,8 @@
 # Repository: https://github.com/dawalama/axiom-lang
 
 > Axiom is a statically verified programming language built for autonomous AI agents.
-> It compiles to `#![forbid(unsafe_code)]` Rust crates (`rust-lib`), WebAssembly + TypeScript
-> packages (`wasm-pkg`), or native binaries, backed by Z3 SMT verification.
+> It compiles to safe Rust crates, WebAssembly binaries, or native binaries. Z3 checks proofs.
+> Compiler inputs and imports are .ax source. The ast command emits JSON for inspection.
 
 ## 1. Strict Canonical Syntax Rules (Follow Exactly)
 
@@ -35,8 +35,7 @@
   struct Order {
       unit_price: U64,
       qty: U64,
-      invariant (qty >= 1 and unit_price <= 1000000000 and qty <= 10000)
-  }
+  } invariant (self.qty >= 1 and self.unit_price <= 1000000000 and self.qty <= 10000)
   // Exposes: Order_parse_json(raw: Bytes) -> Result[Order, Str]
   ```
 - Enums:
@@ -54,6 +53,8 @@
   - `cap fs_r: FsRead` -> `fs_read(path)`
   - `cap fs_w: FsWrite` -> `fs_write(path, data)`
   - `cap rng: Random` -> `random_u64()`
+- All contract expressions, type predicates, invariants and decreases metrics must be pure.
+- Use `pub fn` for library entry points. Rust guards validate nested arguments and preconditions.
 - Function contracts:
   ```axiom
   fn withdraw(balance: U64, amount: U64) -> U64
@@ -64,6 +65,8 @@
   }
   ```
 - Result/Option helpers in specs: `is_ok(r)`, `is_err(r)`, `unwrap_ok(r)`, `is_some(o)`, `is_none(o)`, `unwrap_some(o)`.
+- Prove `is_ok(r)` or `is_some(o)` before extraction, including in specifications.
+- Assertions require proof except in private runtime tests. Only the test runner calls tests.
 - Unit tests: `@test fn test_name() -> Unit { assert(expr); return (); }`
 
 ## 4. Builtin Functions
@@ -83,18 +86,20 @@
 
 ## 5. CLI Commands & Agent Workflow
 
+- All proof runs require Z3. In dev, `--no-proofs` explicitly skips SMT verification.
 - Fast dev verification (JSON):
   `axiomc check file.ax --format=json`
 - Strict release verification (overflow + termination + fail-closed Z3):
   `axiomc check file.ax --profile=verified-release --format=json`
-- Build embeddable crate / Wasm+TS package (+ SHA-256 `axiom.manifest.json`):
+- Build a Rust crate. The wasm-pkg scaffold includes TypeScript declarations and requires separate Wasm compilation and bindings.
   `axiomc build file.ax --profile=verified-release --target=rust-lib --out-dir ./pkg`
   `axiomc build file.ax --profile=verified-release --target=wasm-pkg --out-dir ./pkg`
 - Run `@test` functions:
   `axiomc test file.ax --profile=verified-release`
 - Semantic PR diff (contract preservation + capability escalation + approval gate):
   `axiomc diff base.ax head.ax --format=json`
-- Specification adequacy audit (parallel mutation testing + CI gate):
+  Require `comparison_complete: true` and a matching exit status. An incomplete comparison blocks the gate.
+- Mutation coverage counts kills over all attempted mutants. Inconclusive results fail strict and threshold gates.
   `axiomc audit --mutations file.ax --profile=verified-release --min-coverage=95 --fail-on-survivors --format=json`
 - Semantic queries & staleness-guarded AST patching:
   `axiomc query summary file.ax`
@@ -108,10 +113,14 @@
 - `AX-PARSE-001` / `AX-PARSE-002`: Syntax error / unsupported construct (e.g., `forall`).
 - `AX-TYPE-003` / `AX-TYPE-009` / `AX-TYPE-011` / `AX-TYPE-016`: Type mismatch, dropped non-Unit value, unary `-` on unsigned, out-of-range integer literal/pattern.
 - `AX-CAP-002` / `AX-REGION-002`: Missing capability / local region borrow escape.
-- `AX-PROOF-001`..`AX-PROOF-010`: Failed postcondition, precondition, division by zero, refinement, index bounds, arithmetic overflow, loop invariant, termination metric, struct invariant, recursive call graph.
+- `AX-PROOF-001` through `AX-PROOF-006` cover postconditions, preconditions, division by zero, refinements, index bounds and arithmetic overflow.
+- `AX-PROOF-007` and `AX-PROOF-008` cover loop invariant entry and preservation. `AX-PROOF-009` covers struct invariants and `AX-PROOF-010` covers cyclic dependencies.
+- `AX-TERM-001` through `AX-TERM-003` cover missing, negative or non-decreasing termination metrics.
+- `AX-PROOF-011` / `AX-PROOF-012` indicate an unproved assertion or an unguarded extraction.
 - `AX-SPEC-001` / `AX-SPEC-002` / `AX-SPEC-003`: Contradictory preconditions, trivial postcondition warning, contradictory/unsatisfiable postconditions.
-- `AX-COMPAT-004` / `AX-COMPAT-005` / `AX-COMPAT-006`: Precondition tightened, postcondition weakened/changed, capability escalated (`spec_approval_required: true`).
-- `AX-SMT-001`..`AX-SMT-004`: Missing Z3 (hard error in `verified-release`), solver timeout, solver unknown, `F64` used in specification.
+- `AX-COMPAT-004` / `AX-COMPAT-005` / `AX-COMPAT-003`: Precondition tightened, postcondition weakened/changed, capability escalated (`spec_approval_required: true`).
+- `AX-SMT-001`..`AX-SMT-004`: Missing Z3, unknown proof result, solver error, `F64` used in specification.
+- `AX-SMT-005` indicates missing semantic information during verification. Treat it as a compiler failure.
 
 ## 7. Governance Rule for Autonomous Agents
 

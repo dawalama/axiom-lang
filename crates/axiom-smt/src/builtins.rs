@@ -1,0 +1,364 @@
+use super::*;
+
+impl Builder<'_> {
+    pub(super) fn translate_builtin(&mut self, builtin: Builtin, args: &[Expr], ty: Type) -> Term {
+        let name = builtin.name();
+        match builtin {
+            Builtin::Utf8Len
+            | Builtin::StrLen
+            | Builtin::BytesLen
+            | Builtin::ListLen
+            | Builtin::MapLen => {
+                let (function, sort) = match builtin {
+                    Builtin::Utf8Len | Builtin::StrLen => ("utf8_len", "Str"),
+                    Builtin::BytesLen => ("bytes_len", "Bytes"),
+                    Builtin::ListLen => ("list_len", "List"),
+                    Builtin::MapLen => ("map_len", "Map"),
+                    _ => unreachable!(),
+                };
+                self.declare_fun(function, &[sort], "Int");
+                let arg = self.translate(&args[0]);
+                let smt = format!("({function} {})", arg.smt);
+                let bounds = Int(&smt).fits(Integer::U64).render();
+                self.decls.push(format!("(assert {bounds})"));
+                Term { smt, ty }
+            }
+            Builtin::Log | Builtin::LogWarn => {
+                if let Some(arg) = args.first() {
+                    self.translate(arg);
+                }
+                Term {
+                    smt: "0".to_string(),
+                    ty: Type::Unit,
+                }
+            }
+            Builtin::ClockNow => {
+                let term = self.opaque(&Type::I64, "clock_now");
+                self.assume_bounds(&term);
+                term
+            }
+            Builtin::StrAppend => {
+                self.declare_fun("str_concat", &["Str", "Str"], "Str");
+                self.declare_fun("utf8_len", &["Str"], "Int");
+                if args.len() >= 2 {
+                    let a = self.translate(&args[0]);
+                    let b = self.translate(&args[1]);
+                    let smt = format!("(str_concat {} {})", a.smt, b.smt);
+                    self.assume(&format!(
+                        "(= (utf8_len {smt}) (+ (utf8_len {}) (utf8_len {})))",
+                        a.smt, b.smt
+                    ));
+                    self.assume(&format!("(>= (utf8_len {smt}) 0)"));
+                    Term { smt, ty: Type::Str }
+                } else {
+                    self.opaque(&ty, "concat")
+                }
+            }
+            Builtin::StrToBytes => {
+                self.declare_fun("str_to_bytes_f", &["Str"], "Bytes");
+                self.declare_fun("bytes_len", &["Bytes"], "Int");
+                self.declare_fun("utf8_len", &["Str"], "Int");
+                match args.first() {
+                    Some(arg) => {
+                        let term = self.translate(arg);
+                        let smt = format!("(str_to_bytes_f {})", term.smt);
+                        self.assume(&format!("(= (bytes_len {smt}) (utf8_len {}))", term.smt));
+                        Term {
+                            smt,
+                            ty: Type::Bytes,
+                        }
+                    }
+                    None => self.opaque(&ty, "bytes"),
+                }
+            }
+            Builtin::IntToStr | Builtin::U64ToStr => {
+                self.declare_fun("int_to_str_f", &["Int"], "Str");
+                match args.first() {
+                    Some(arg) => {
+                        let term = self.translate(arg);
+                        let smt = format!("(int_to_str_f {})", term.smt);
+                        // A decimal rendering of a 64-bit integer is 1..=20 bytes.
+                        self.assume(&format!("(>= (utf8_len {smt}) 1)"));
+                        self.assume(&format!("(<= (utf8_len {smt}) 20)"));
+                        Term { smt, ty: Type::Str }
+                    }
+                    None => self.opaque(&ty, "str"),
+                }
+            }
+            Builtin::U8ToU32
+            | Builtin::U8ToU64
+            | Builtin::U8ToI64
+            | Builtin::U32ToU64
+            | Builtin::U32ToI64 => match args.first() {
+                Some(arg) => {
+                    let term = self.translate(arg);
+                    Term { smt: term.smt, ty }
+                }
+                None => self.opaque(&ty, "cast"),
+            },
+            Builtin::U64ToI64
+            | Builtin::I64ToU64
+            | Builtin::U64ToU32
+            | Builtin::U64ToU8
+            | Builtin::U32ToU8
+            | Builtin::I64ToU32
+            | Builtin::I64ToU8 => match args.first() {
+                Some(arg) => {
+                    let term = self.translate(arg);
+                    self.declare_fun("tag_of", &["Int"], "Int");
+                    self.declare_fun("some_val_Int", &["Int"], "Int");
+                    let out = self.opaque(&ty, name);
+                    self.assume_bounds(&out);
+                    let Type::Option(target) = &ty else {
+                        unreachable!("checked cast returns Option")
+                    };
+                    let width = target.integer().expect("checked cast targets an integer");
+                    let in_range = Int(&term.smt).fits(width).render();
+                    self.assume(&format!("(= (tag_of {}) (ite {in_range} 1 0))", out.smt));
+                    self.assume(&format!(
+                        "(=> {in_range} (= (some_val_Int {}) {}))",
+                        out.smt, term.smt
+                    ));
+                    out
+                }
+                None => self.opaque(&ty, name),
+            },
+            Builtin::Assert => {
+                if let Some(arg) = args.first() {
+                    let cond = self.translate(arg);
+                    // Only isolated runtime tests may rely on the assertion trapping.
+                    if !self.sig.is_test || self.in_spec {
+                        self.obligation(
+                            cond.smt.clone(),
+                            ObligationKind::Assertion,
+                            arg.id,
+                            arg.span,
+                            arg.to_source(),
+                            "prove_assertion",
+                        );
+                    }
+                    self.assume(&cond.smt);
+                }
+                Term {
+                    smt: "0".to_string(),
+                    ty: Type::Unit,
+                }
+            }
+            Builtin::IsOk | Builtin::IsSome => {
+                self.declare_fun("tag_of", &["Int"], "Int");
+                match args.first() {
+                    Some(arg) => {
+                        let term = self.translate(arg);
+                        Term {
+                            smt: format!("(= (tag_of {}) 1)", term.smt),
+                            ty: Type::Bool,
+                        }
+                    }
+                    None => self.opaque(&Type::Bool, "is_ok"),
+                }
+            }
+            Builtin::IsErr | Builtin::IsNone => {
+                self.declare_fun("tag_of", &["Int"], "Int");
+                match args.first() {
+                    Some(arg) => {
+                        let term = self.translate(arg);
+                        Term {
+                            smt: format!("(= (tag_of {}) 0)", term.smt),
+                            ty: Type::Bool,
+                        }
+                    }
+                    None => self.opaque(&Type::Bool, "is_err"),
+                }
+            }
+            Builtin::UnwrapOk | Builtin::UnwrapSome => match args.first() {
+                Some(arg) => {
+                    let term = self.translate(arg);
+                    let test = if builtin == Builtin::UnwrapOk {
+                        "is_ok"
+                    } else {
+                        "is_some"
+                    };
+                    self.obligation(
+                        format!("(= (tag_of {}) 1)", term.smt),
+                        ObligationKind::Variant,
+                        arg.id,
+                        arg.span,
+                        format!("{test}({})", arg.to_source()),
+                        "guard_extraction",
+                    );
+                    let sort = self.sort_of(&ty);
+                    let proj = format!(
+                        "{}_{}",
+                        if builtin == Builtin::UnwrapOk {
+                            "ok_val"
+                        } else {
+                            "some_val"
+                        },
+                        sanitize(&sort)
+                    );
+                    self.declare_fun(&proj, &["Int"], &sort);
+                    let unwrapped = Term {
+                        smt: format!("({proj} {})", term.smt),
+                        ty,
+                    };
+                    self.assume_bounds(&unwrapped);
+                    self.assume_refinement(&unwrapped);
+                    unwrapped
+                }
+                None => self.opaque(&ty, "unwrap"),
+            },
+            Builtin::MapNew => {
+                let term = self.opaque(&ty, "map_new");
+                self.assume_bounds(&term);
+                self.declare_fun("map_len", &["Map"], "Int");
+                self.decls
+                    .push(format!("(assert (= (map_len {}) 0))", term.smt));
+                if let Type::Map(k, _) = self.checked.resolve_named(&ty) {
+                    let ksort = self.sort_of(&k);
+                    let has_fn = format!("map_has_{}", sanitize(&ksort));
+                    let arr_sort = format!("(Array {ksort} Bool)");
+                    self.declare_fun(&has_fn, &["Map"], &arr_sort);
+                    self.decls.push(format!(
+                        "(assert (= ({has_fn} {}) ((as const {arr_sort}) false)))",
+                        term.smt
+                    ));
+                }
+                term
+            }
+            Builtin::MapContains => {
+                if args.len() >= 2 {
+                    let m = self.translate(&args[0]);
+                    let k = self.translate(&args[1]);
+                    let ksort = self.sort_of(&k.ty);
+                    let has_fn = format!("map_has_{}", sanitize(&ksort));
+                    let arr_sort = format!("(Array {ksort} Bool)");
+                    self.declare_fun(&has_fn, &["Map"], &arr_sort);
+                    Term {
+                        smt: format!("(select ({has_fn} {}) {})", m.smt, k.smt),
+                        ty: Type::Bool,
+                    }
+                } else {
+                    self.opaque(&Type::Bool, "map_contains")
+                }
+            }
+            Builtin::MapInsert => {
+                if args.len() >= 3 {
+                    let m = self.translate(&args[0]);
+                    let k = self.translate(&args[1]);
+                    let v = self.translate(&args[2]);
+                    let ksort = self.sort_of(&k.ty);
+                    let vsort = self.sort_of(&v.ty);
+                    let has_fn = format!("map_has_{}", sanitize(&ksort));
+                    let val_fn = format!("map_val_{}_{}", sanitize(&ksort), sanitize(&vsort));
+                    let ins_fn = format!("map_ins_f_{}_{}", sanitize(&ksort), sanitize(&vsort));
+                    let has_arr = format!("(Array {ksort} Bool)");
+                    let val_arr = format!("(Array {ksort} {vsort})");
+                    self.declare_fun(&has_fn, &["Map"], &has_arr);
+                    self.declare_fun(&val_fn, &["Map"], &val_arr);
+                    self.declare_fun(&ins_fn, &["Map", &ksort, &vsort], "Map");
+                    self.declare_fun("map_len", &["Map"], "Int");
+                    let out = Term {
+                        smt: format!("({ins_fn} {} {} {})", m.smt, k.smt, v.smt),
+                        ty,
+                    };
+                    self.assume_bounds(&out);
+                    self.decls.push(format!(
+                        "(assert (= ({has_fn} {}) (store ({has_fn} {}) {} true)))",
+                        out.smt, m.smt, k.smt
+                    ));
+                    self.decls.push(format!(
+                        "(assert (= ({val_fn} {}) (store ({val_fn} {}) {} {})))",
+                        out.smt, m.smt, k.smt, v.smt
+                    ));
+                    self.decls.push(format!(
+                        "(assert (= (map_len {}) (ite (select ({has_fn} {}) {}) (map_len {}) (+ (map_len {}) 1))))",
+                        out.smt, m.smt, k.smt, m.smt, m.smt
+                    ));
+                    out
+                } else {
+                    self.opaque(&ty, "map_ins")
+                }
+            }
+            Builtin::MapRemove => {
+                if args.len() >= 2 {
+                    let m = self.translate(&args[0]);
+                    let k = self.translate(&args[1]);
+                    let ksort = self.sort_of(&k.ty);
+                    let has_fn = format!("map_has_{}", sanitize(&ksort));
+                    let rem_fn = format!("map_rem_f_{}", sanitize(&ksort));
+                    let has_arr = format!("(Array {ksort} Bool)");
+                    self.declare_fun(&has_fn, &["Map"], &has_arr);
+                    self.declare_fun(&rem_fn, &["Map", &ksort], "Map");
+                    self.declare_fun("map_len", &["Map"], "Int");
+                    let out = Term {
+                        smt: format!("({rem_fn} {} {})", m.smt, k.smt),
+                        ty,
+                    };
+                    self.assume_bounds(&out);
+                    self.decls.push(format!(
+                        "(assert (= ({has_fn} {}) (store ({has_fn} {}) {} false)))",
+                        out.smt, m.smt, k.smt
+                    ));
+                    self.decls.push(format!(
+                        "(assert (= (map_len {}) (ite (select ({has_fn} {}) {}) (- (map_len {}) 1) (map_len {}))))",
+                        out.smt, m.smt, k.smt, m.smt, m.smt
+                    ));
+                    out
+                } else {
+                    self.opaque(&ty, "map_rem")
+                }
+            }
+            Builtin::MapGet => {
+                if args.len() >= 2 {
+                    let m = self.translate(&args[0]);
+                    let k = self.translate(&args[1]);
+                    let ksort = self.sort_of(&k.ty);
+                    let has_fn = format!("map_has_{}", sanitize(&ksort));
+                    let has_arr = format!("(Array {ksort} Bool)");
+                    self.declare_fun(&has_fn, &["Map"], &has_arr);
+                    self.declare_fun("tag_of", &["Int"], "Int");
+                    let out = self.opaque(&ty, "map_get");
+                    self.assume_bounds(&out);
+                    self.decls.push(format!(
+                        "(assert (= (tag_of {}) (ite (select ({has_fn} {}) {}) 1 0)))",
+                        out.smt, m.smt, k.smt
+                    ));
+                    if let Type::Option(inner) = self.checked.resolve_named(&ty) {
+                        let vsort = self.sort_of(&inner);
+                        let val_fn = format!("map_val_{}_{}", sanitize(&ksort), sanitize(&vsort));
+                        let val_arr = format!("(Array {ksort} {vsort})");
+                        let proj = format!("some_val_{}", sanitize(&vsort));
+                        self.declare_fun(&val_fn, &["Map"], &val_arr);
+                        self.declare_fun(&proj, &["Int"], &vsort);
+                        self.decls.push(format!(
+                            "(assert (=> (select ({has_fn} {}) {}) (= ({proj} {}) (select ({val_fn} {}) {}))))",
+                            m.smt, k.smt, out.smt, m.smt, k.smt
+                        ));
+                    }
+                    out
+                } else {
+                    self.opaque(&ty, "map_get")
+                }
+            }
+            Builtin::ParseU64Bytes
+            | Builtin::BytesGet
+            | Builtin::BytesSlice
+            | Builtin::BytesToStr
+            | Builtin::ListNew
+            | Builtin::ListPush
+            | Builtin::ListGet
+            | Builtin::StrContains
+            | Builtin::StrSplit
+            | Builtin::FsRead
+            | Builtin::FsWrite
+            | Builtin::RandomU64 => {
+                for arg in args {
+                    self.translate(arg);
+                }
+                let term = self.opaque(&ty, "builtin");
+                self.assume_bounds(&term);
+                term
+            }
+        }
+    }
+}

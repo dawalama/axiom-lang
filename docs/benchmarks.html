@@ -24,10 +24,30 @@
   </header>
 
   <main>
+    <section>
+      <span class="eyebrow">Current compiler &bull; verified-release</span>
+      <h1>Verification cost across six programs</h1>
+      <p class="lead">The current compiler proves 2,147 obligations across checkout, workflow, payments, Day.js, Governor and SemVer. Both builds catch all 24 curated checkout and workflow regressions. The checkout control with proofs disabled catches 0 of 6.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Metric</th><th>8da286c</th><th>Current compiler</th></tr></thead>
+          <tbody>
+            <tr><td>Sum of median check times</td><td>14.72 s</td><td>4.65 s</td></tr>
+            <tr><td>SMT-LIB sent to Z3</td><td>165.43 MB</td><td>20.96 MB</td></tr>
+            <tr><td>Obligations proved</td><td>1,567</td><td>2,147</td></tr>
+            <tr><td>Failed or unknown obligations</td><td>0</td><td>0</td></tr>
+            <tr><td>Solver queries</td><td>1,788</td><td>2,368</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Three runs per program and compiler use the same inputs, debug builds and Z3 5.5.0. Checks include the measurement proxy. SemVer accounts for most of the improvement, with its median falling from 11.57 s to 2.73 s. The historical studies below retain their original compiler versions and proof counts.</p>
+      <p><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/README.md">Method and reproduction commands</a> &middot; <a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/verification-sample.jsonl">Raw samples</a></p>
+    </section>
+
     <!-- 24-TICKET SYMMETRICAL CHECKOUT STUDY -->
     <section style="margin-top: 12px;">
       <span class="eyebrow">Frozen-Compiler Study (v0.6.1 / 322a931) &bull; benchmarks/checkout-evolution/</span>
-      <h1>24-Ticket E-Commerce Checkout Study (Axiom vs. Ablation vs. Rust+Serde vs. TypeScript)</h1>
+      <h2>24-Ticket E-Commerce Checkout Study (Axiom vs. Ablation vs. Rust+Serde vs. TypeScript)</h2>
       <p class="lead">
         Four isolated experimental arms implemented the same 24-ticket <strong>E-Commerce Checkout &amp; Loyalty Cart Engine</strong> — with Tickets 19–24 executed <strong>symmetrically one ticket at a time</strong> against the strictly frozen <code>v0.6.1</code> compiler (<a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/checkout-evolution/BENCHMARK_PROTOCOL.md" target="_blank" rel="noopener">protocol</a>), graded against <strong>72 independent hidden adversarial cases</strong> and <strong>18 injected business-logic mutants</strong> (including Map frame corruption).
       </p>
@@ -169,24 +189,24 @@
       <span class="eyebrow">benchmarks/{dayjs,semver,governor}-audit/ &bull; Verified Core Extraction</span>
       <h2>Real-World Open-Source Audits: <code>day.js</code>, <code>node-semver</code> &amp; <code>governor</code></h2>
       <p class="lead">
-        To test Axiom as a formal bug-finding auditor on pre-existing production libraries across JavaScript and Rust, we ported bounded cores of <strong><code>iamkun/dayjs</code></strong> (~47k &#9733;, <code>7e639f3</code>), <strong><code>npm/node-semver</code></strong> (<code>b37b033</code>), and <strong><code>boinkor-net/governor</code></strong> (<code>v0.10.4</code>, <code>c14b7ff</code>) into verified Axiom modules under <code>--profile=verified-release</code>, compiled them to <code>rust-lib</code> crates, and committed pinned-commit reproduction &amp; differential harnesses (<code>run_audit.sh</code>, logging exact upstream commit + <code>axiomc</code> SHA-256) in each directory (<strong>883 Z3 proofs</strong>, <strong>1,677/1,677</strong> differential assertions matched, <strong>8 locally reproduced upstream findings</strong>).
+        The audit scripts test pinned upstream code directly and separately verify bounded Axiom ports compiled to Rust. All <strong>1,677 ordinary comparisons</strong> agree. The eight edge-case observations below have separate assertions and are excluded from that count.
       </p>
 
       <div class="cards">
         <div class="card">
-          <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">IAMKUN/DAYJS (~47K &#9733;) &bull; 490 PROOFS</span>
+          <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">IAMKUN/DAYJS (~47K &#9733;)</span>
           <h3>2 Locally Reproduced Findings in <code>day.js</code> (pre-existing <a href="https://github.com/iamkun/dayjs/issues/2591" target="_blank" rel="noopener">#2591</a>)</h3>
-          <p><strong>520/520</strong> post-1900 differential assertions across 10 representative dates matched (<a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/dayjs-audit/run_audit.sh" target="_blank" rel="noopener"><code>run_audit.sh</code></a>, core Gregorian subset). Findings reproduced locally: <strong>1)</strong> <code>startOf("year")</code>/<code>startOf("month")</code> teleport years <code>0..99</code> by <strong>+1,900 years</strong> (<code>y50.isSame(y50, "year") === false</code>, <code>y50.isAfter(y50, "year") === true</code>); <strong>2)</strong> leap-year <code>0000</code> <code>daysInMonth()</code> returns <code>28</code> instead of <code>29</code>. <em>(Semantic difference by design: Day.js default parsing normalizes invalid dates like <code>2023-02-29</code> unless strict mode is enabled, whereas Axiom's <code>CalendarDate</code> invariant enforces strict validity by default.)</em></p>
+          <p><strong>520/520</strong> ordinary comparisons across 10 dates from 1900 onward matched (<a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/dayjs-audit/run_audit.sh" target="_blank" rel="noopener"><code>run_audit.sh</code></a>, core Gregorian subset). Findings reproduced locally: <strong>1)</strong> <code>startOf("year")</code>/<code>startOf("month")</code> teleport years <code>0..99</code> by <strong>+1,900 years</strong> (<code>y50.isSame(y50, "year") === false</code>, <code>y50.isAfter(y50, "year") === true</code>); <strong>2)</strong> leap-year <code>0000</code> <code>daysInMonth()</code> returns <code>28</code> instead of <code>29</code>. <em>(Semantic difference by design: Day.js default parsing normalizes invalid dates like <code>2023-02-29</code> unless strict mode is enabled, whereas Axiom's <code>CalendarDate</code> invariant enforces strict validity by default.)</em></p>
         </div>
         <div class="card">
-          <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">NPM/NODE-SEMVER &bull; 295 PROOFS</span>
+          <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">NPM/NODE-SEMVER</span>
           <h3>3 Locally Reproduced Findings in <code>node-semver</code> (<a href="https://github.com/npm/node-semver/issues/977" target="_blank" rel="noopener">#977</a>)</h3>
-          <p><strong>1,045/1,045</strong> standard vectors matched (<a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/semver-audit/run_audit.sh" target="_blank" rel="noopener"><code>run_audit.sh</code></a>; numeric core subset with single numeric prerelease, excluding alphanumeric prereleases &amp; build metadata). Findings reproduced locally: <strong>1)</strong> <code>inc("9007199254740991.0.0", "major")</code> overflows <code>MAX_SAFE_INTEGER</code>, returning invalid <code>"9007199254740992.0.0"</code> and sticking; <strong>2)</strong> <code>compare("1.0.0-9007199254740992", "1.0.0-9007199254740993") === 0</code>; <strong>3)</strong> <code>satisfies("9007199254740991.0.0", "^9007199254740991.0.0") === false</code>.</p>
+          <p><strong>1,045/1,045</strong> ordinary vectors match. Increment at the safe integer limit returns an invalid version. Repeated increments stall on a mutable instance. Two distinct numeric prereleases compare equal, contrary to <a href="https://semver.org/#spec-item-11">SemVer §11</a>. The range cases affect caret at maximum major and tilde at maximum minor. <a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/semver-audit/README.md">Scope and controls</a></p>
         </div>
         <div class="card">
-          <span class="card-icon" style="color: #fbbf24; background: rgba(251,191,36,0.14);">RUST GOVERNOR &bull; 98 PROOFS</span>
+          <span class="card-icon" style="color: #fbbf24; background: rgba(251,191,36,0.14);">RUST GOVERNOR</span>
           <h3>3 Locally Reproduced Findings in <code>governor v0.10.4</code> (<a href="https://github.com/boinkor-net/governor/issues/306" target="_blank" rel="noopener">#306</a>)</h3>
-          <p><strong>112/112</strong> GCRA vectors matched (<a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/governor-audit/run_audit.sh" target="_blank" rel="noopener"><code>run_audit.sh</code></a>, 0 <code>unsafe</code>; domain bounded to <code>1ns..=1000s</code> replenishment &amp; <code>1..=100k</code> burst, plus pre-multiply <code>n &gt; max_burst</code> guard). Findings reproduced locally in <code>--release</code> Rust: <strong>1)</strong> <code>check_n(213_505)</code> on a 1/day, burst=10 limiter returns <code>Ok(Ok(()))</code> via <code>u64</code> mul wrap-around; <strong>2)</strong> <code>Quota::per_second(2_000_000_000)</code> yields <code>0ns</code>; <strong>3)</strong> <code>burst_size_replenished_in()</code> truncates <code>u128 as u64</code>.</p>
+          <p><strong>112/112</strong> ordinary admission decisions match. Direct release-mode tests reproduce the capacity error, a subnanosecond interval rounded down to zero, and a truncated burst duration. The Axiom port restricts intervals to 1 ns through 1,000 s and bursts to 100,000 cells. Its boundary rejects the one-day example. <a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/governor-audit/README.md">Scope and controls</a></p>
         </div>
       </div>
     </section>
@@ -218,12 +238,12 @@
       </div>
     </section>
 
-    <!-- 109-TEST SUITE -->
+    <!-- TEST SUITE -->
     <section>
       <span class="eyebrow">Verified in CI &bull; cargo test --workspace &bull; MSRV Rust 1.85 Job</span>
-      <h2>109-Test Compiler, Soundness Probe &amp; Differential Suite</h2>
+      <h2>Compiler, Soundness Probe &amp; Differential Suite</h2>
       <p class="lead">
-        All 109 tests, MSRV Rust 1.85 <code>cargo check</code> compatibility, and all <code>examples/*.ax</code> under <code>--profile=verified-release</code> run on every commit alongside <code>cargo fmt --check</code> and <code>cargo clippy -- -D warnings</code>.
+        Workspace tests, MSRV Rust 1.85 <code>cargo check</code> compatibility, and all <code>examples/*.ax</code> under <code>--profile=verified-release</code> run on every commit alongside <code>cargo fmt --check</code> and <code>cargo clippy -- -D warnings</code>.
       </p>
 
       <div class="table-wrap">
@@ -231,44 +251,36 @@
           <thead>
             <tr>
               <th>Crate / Suite</th>
-              <th>Tests</th>
               <th>What It Verifies</th>
             </tr>
           </thead>
           <tbody>
             <tr>
               <td><code>axiom-smt</code></td>
-              <td><span class="pill ok">45 passed</span></td>
               <td>Refinements, <code>struct</code> invariants (<code>AX-PROOF-009</code>), <code>Result</code>/<code>Option</code> payload specs, path-scoped pure-function SMT congruence, <code>match</code> <code>(ite)</code> joins in loops, interned strings, <code>Map[K, V]</code> Array theory &amp; frame conditions, short-circuit path guards, vacuity/triviality/unsat-ensures (<code>AX-SPEC-001/002/003</code>), <code>check-compat</code>, <code>--prove-overflow</code> (incl. <code>I64::MIN / -1</code>, <code>% -1</code>, unary <code>-</code>), <code>while</code>/<code>break</code>/<code>continue</code> soundness probes, recursion rejection (<code>AX-PROOF-010</code>), <code>F64</code> spec rejection (<code>AX-SMT-004</code>), TCB mutation suite</td>
             </tr>
             <tr>
               <td><code>axiom-effects</code></td>
-              <td><span class="pill ok">13 passed</span></td>
               <td>Capability purity (<code>Logger</code>, <code>Clock</code>, <code>FsRead</code>, <code>FsWrite</code>, <code>Random</code>), region scoping, local-region escape checks on returns and outer assignments</td>
             </tr>
             <tr>
               <td><code>axiom-types</code></td>
-              <td><span class="pill ok">14 passed</span></td>
               <td>Explicit types, integer literal range checks (<code>AX-TYPE-016</code>), no shadowing, no dropped non-<code>Unit</code> values, exhaustive <code>match</code>, <code>?</code> propagation, <code>Map[K, V]</code>, <code>&lt;Struct&gt;_parse_json</code>, actionable <code>Option</code>/<code>Result</code> comparison hints</td>
             </tr>
             <tr>
               <td><code>axiom-parser</code></td>
-              <td><span class="pill ok">13 passed</span></td>
               <td>Canonical grammar, optional block-arm <code>match</code> commas, full <code>U64::MAX</code> integer literals, actionable quantifier diagnostics (<code>AX-PARSE-002</code>), rejection of ternary/<code>++</code>/untyped <code>let</code>, lossless JSON AST round-trip, 2,000-case malformed-input fuzzing</td>
             </tr>
             <tr>
               <td><code>axiom-codegen-rust</code></td>
-              <td><span class="pill ok">8 passed</span></td>
               <td><code>#![forbid(unsafe_code)]</code> Rust output, checked math, host boundary precondition guards &amp; <code>*_checked</code> wrappers, 64-bit <code>bigint</code> TS bindings, capability/region threading, <code>?</code>, <code>BTreeMap</code>, nested <code>@boundary(json)</code></td>
             </tr>
             <tr>
               <td><code>axiom-rt</code></td>
-              <td><span class="pill ok">5 passed</span></td>
               <td>Bumpalo arenas, Euclidean division matching SMT semantics, bounds-checked byte slicing, JSON boundary helpers</td>
             </tr>
             <tr>
               <td><code>axiom-cli</code> (integration)</td>
-              <td><span class="pill ok">11 passed</span></td>
               <td><code>--profile=verified-release</code> + SHA-256 <code>axiom.manifest.json</code>, fail-hard missing-Z3 gate (<code>AX-SMT-001</code>), parallel <code>axiomc audit --mutations</code> specification coverage, seeded differential soundness gate, <code>I64::MIN</code> literal verification &amp; compilation, all 9 evolution stages under strict <code>verified-release</code>, <code>axiomc diff</code> transformative refactor, 5-mutant spec-mutation coverage, differential runtime vs. SMT semantics, real Rust host boundary enforcement, and end-to-end <code>axiomc test</code></td>
             </tr>
           </tbody>

@@ -4,11 +4,16 @@ Full-pipeline stateful regression mutant runner (WM1-WM6) for the
 Stateful Workflow Orchestration benchmark (Axiom v0.6.1, Rust+serde, TypeScript).
 """
 
+import argparse
 import json
+import sys
 import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "benchmarks"))
+from axiom_mutants import check_mutant, require_clean
+
 AXIOM_FILE = ROOT / "benchmarks/workflow-eval/axiom/workflow_v8.ax"
 RUST_DIR = ROOT / "benchmarks/workflow-eval/rust"
 RUST_FILE = RUST_DIR / "src/lib.rs"
@@ -134,18 +139,6 @@ def run(cmd, cwd=ROOT):
     return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
 
 
-def test_axiom(orig_text, old, new):
-    assert old in orig_text, f"Axiom target not found: {old!r}"
-    mutated = orig_text.replace(old, new, 1)
-    try:
-        AXIOM_FILE.write_text(mutated)
-        res = run([str(AXIOMC), "check", str(AXIOM_FILE), "--profile=verified-release", "--format=json"])
-        static_caught = res.returncode != 0
-        return {"static": static_caught, "unit": False, "escaped": not static_caught}
-    finally:
-        AXIOM_FILE.write_text(orig_text)
-
-
 def test_rust(orig_text, old, new):
     assert old in orig_text, f"Rust target not found: {old!r}"
     mutated = orig_text.replace(old, new, 1)
@@ -214,7 +207,14 @@ def test_ts(orig_text, old, new):
 
 
 def main():
-    ax_orig = AXIOM_FILE.read_text()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--axiom-only", action="store_true")
+    args = parser.parse_args()
+    require_clean(AXIOMC, AXIOM_FILE)
+    if args.axiom_only:
+        results = {m["id"]: check_mutant(AXIOMC, AXIOM_FILE, *m["axiom"]) for m in MUTANTS}
+        print(json.dumps(results, indent=2))
+        return
     rs_orig = RUST_FILE.read_text()
     ts_orig = TS_FILE.read_text()
 
@@ -226,7 +226,8 @@ def main():
     rows = []
 
     for m in MUTANTS:
-        ax = test_axiom(ax_orig, *m["axiom"])
+        caught = check_mutant(AXIOMC, AXIOM_FILE, *m["axiom"])
+        ax = {"static": caught, "unit": False, "escaped": not caught}
         rs = test_rust(rs_orig, *m["rust"])
         ts = test_ts(ts_orig, *m["ts"])
         for lang, r in [("axiom", ax), ("rust", rs), ("ts", ts)]:

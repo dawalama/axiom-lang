@@ -9,13 +9,29 @@ MIN_COVERAGE="${AXIOM_MIN_COVERAGE:-}"
 FAIL_ON_SURVIVORS="${AXIOM_FAIL_ON_SURVIVORS:-false}"
 SUMMARY_FILE="${GITHUB_STEP_SUMMARY:-}"
 
-if [ -z "${AXIOM_FILES:-}" ]; then
+if [[ ! "${AXIOM_FILES:-}" =~ [^[:space:]] ]]; then
   echo "axiom-verify: AXIOM_FILES is empty" >&2
   exit 2
 fi
 
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
+
+for flag in "$FAIL_ON_SPEC_CHANGE" "$FAIL_ON_SURVIVORS"; do
+  if [[ "$flag" != true && "$flag" != false ]]; then
+    echo "::error::Expected true or false, got $flag" >&2
+    exit 2
+  fi
+done
+
+if [ -n "$BASE_REF" ]; then
+  BASE_COMMIT="$(git rev-parse --verify --end-of-options "${BASE_REF}^{commit}")" || {
+    echo "::error::Cannot resolve baseline $BASE_REF" >&2
+    exit 2
+  }
+  mkdir "$TMP_DIR/base"
+  git archive "$BASE_COMMIT" | tar -x -C "$TMP_DIR/base"
+fi
 
 FAILED=0
 
@@ -31,7 +47,7 @@ append_summary "| File | Check | Semantic Diff | Mutation Audit |"
 append_summary "| --- | --- | --- | --- |"
 
 for f in $AXIOM_FILES; do
-  if [ ! -f "$f" ]; then
+  if [[ "$f" = /* || "/$f/" = */../* || "$f" = -* || ! -f "$f" ]]; then
     echo "::error::Axiom file not found: $f"
     FAILED=1
     continue
@@ -40,7 +56,12 @@ for f in $AXIOM_FILES; do
   # 1. Verify file under requested profile
   CHECK_JSON="$TMP_DIR/check.json"
   if "$AXIOMC" check "$f" --profile="$PROFILE" --format=json > "$CHECK_JSON"; then
-    PROVED="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print((d.get("verification") or {}).get("proved", 0))' "$CHECK_JSON")"
+    PROVED="$(python3 -c 'import json,sys
+d=json.load(open(sys.argv[1]))
+v=d["verification"]
+if d["status"] != "ok" or not v["solver"] or v["failed"] != 0 or v["unknown"] != 0:
+    sys.exit("invalid or incomplete verification")
+print(v["proved"])' "$CHECK_JSON")"
     CHECK_CELL="PASS ($PROVED proved)"
     echo "PASS check: $f ($PROVED proved)"
   else
@@ -53,13 +74,35 @@ for f in $AXIOM_FILES; do
   # 2. Optional semantic diff against base-ref
   DIFF_CELL="—"
   if [ -n "$BASE_REF" ]; then
-    BASE_FILE="$TMP_DIR/base_$(basename "$f")"
-    if git show "${BASE_REF}:${f}" > "$BASE_FILE" 2>/dev/null; then
+    BASE_FILE="$TMP_DIR/base/$f"
+    ENTRY="$(git --literal-pathspecs ls-tree "$BASE_COMMIT" -- "$f")"
+    if [ -n "$ENTRY" ]; then
+      if [[ ! -f "$BASE_FILE" || -L "$BASE_FILE" ]]; then
+        echo "::error::Cannot extract baseline file $f" >&2
+        exit 2
+      fi
       DIFF_JSON="$TMP_DIR/diff.json"
-      "$AXIOMC" diff "$BASE_FILE" "$f" --format=json > "$DIFF_JSON" || true
-      APPROVAL="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("true" if d.get("spec_approval_required") else "false")' "$DIFF_JSON")"
-      BROKEN="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(len(d.get("contracts_broken", [])))' "$DIFF_JSON")"
-      if [ "$APPROVAL" = "true" ]; then
+      STATUS=0
+      "$AXIOMC" diff "$BASE_FILE" "$f" --format=json > "$DIFF_JSON" || STATUS=$?
+      BROKEN="$(python3 - "$DIFF_JSON" "$STATUS" <<'PYTHON'
+import json, sys
+d = json.load(open(sys.argv[1]))
+status = int(sys.argv[2])
+broken = d["contracts_broken"]
+if (d["comparison_complete"] is not True or status not in (0, 1)
+        or d["spec_approval_required"] is not (status == 1)
+        or not isinstance(broken, list) or bool(broken) != bool(status)
+        or any(not item["id"].startswith("AX-COMPAT-") for item in broken)
+        or d["contracts_checked"] != d["contracts_preserved"] + len(broken)):
+    sys.exit("invalid or incomplete compatibility comparison")
+print(len(broken))
+PYTHON
+)" || {
+        echo "::error file=$f::Compatibility comparison failed against $BASE_REF" >&2
+        cat "$DIFF_JSON" >&2
+        exit 2
+      }
+      if [ "$STATUS" = 1 ]; then
         DIFF_CELL="APPROVAL REQUIRED ($BROKEN broken)"
         echo "::warning file=$f::Specification change detected against $BASE_REF (spec_approval_required=true)"
         if [ "$FAIL_ON_SPEC_CHANGE" = "true" ]; then
@@ -86,9 +129,13 @@ for f in $AXIOM_FILES; do
     fi
     AUDIT_JSON="$TMP_DIR/audit.json"
     if "$AXIOMC" "${AUDIT_ARGS[@]}" > "$AUDIT_JSON"; then
-      PCT="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); p=d.get("spec_coverage_pct"); print("N/A" if p is None else f"{p:.1f}%")' "$AUDIT_JSON")"
-      KILLED="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("mutants_killed", 0))' "$AUDIT_JSON")"
-      TOTAL="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("mutants_total", 0))' "$AUDIT_JSON")"
+      COUNTS="$(python3 -c 'import json,sys
+d=json.load(open(sys.argv[1]))
+if d["status"] not in ("ok", "warning") or d["mutants_inconclusive"] != 0 or d["mutants_total"] != d["mutants_killed"] + d["mutants_survived"]:
+    sys.exit("invalid or incomplete mutation audit")
+p=d["spec_coverage_pct"]
+print(d["mutants_killed"], d["mutants_total"], "N/A" if p is None else f"{p:.1f}%")' "$AUDIT_JSON")"
+      read -r KILLED TOTAL PCT <<< "$COUNTS"
       AUDIT_CELL="PASS ($KILLED/$TOTAL, $PCT)"
       echo "PASS audit: $f ($KILLED/$TOTAL killed, $PCT)"
     else

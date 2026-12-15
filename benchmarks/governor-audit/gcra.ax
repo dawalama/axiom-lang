@@ -58,7 +58,7 @@ fn max_u64(a: U64, b: U64) -> U64
 
 // Construct a GCRA limiter from a validated QuotaConfig.
 // Struct invariant proves `tau == t * (max_burst - 1)` with zero u64 overflow.
-fn gcra_new(cfg: QuotaConfig) -> Gcra
+pub fn gcra_new(cfg: QuotaConfig) -> Gcra
     ensures (result.t == cfg.replenish_1_per_ns)
     ensures (result.max_burst == cfg.max_burst)
     ensures (result.tau == cfg.replenish_1_per_ns * (cfg.max_burst - 1))
@@ -88,12 +88,15 @@ fn quota_from_gcra(g: Gcra) -> QuotaConfig
 //   - Allowed iff t0 >= saturating_sub(tat, tau) (when horizon permits)
 //   - If denied: TAT is unchanged, wait_ns == earliest_allowed - t0 > 0
 //   - If allowed: next_tat == max(tat, t0) + t, wait_ns == 0, next_tat > t0
-fn test_and_update(
+pub fn test_and_update(
     g: Gcra,
     has_tat: Bool,
     stored_tat: TimestampNanos,
     t0: TimestampNanos,
 ) -> Result[Decision, Str]
+    ensures (is_ok(result) == (t0 < saturating_sub_u64(if_tat_or_t0(has_tat, stored_tat, t0), g.tau) or max_u64(if_tat_or_t0(has_tat, stored_tat, t0), t0) + g.t <= 1000000000000000000))
+    ensures (not is_ok(result) or unwrap_ok(result).allowed == (t0 >= saturating_sub_u64(if_tat_or_t0(has_tat, stored_tat, t0), g.tau)))
+    ensures (not is_ok(result) or unwrap_ok(result).allowed or unwrap_ok(result).wait_ns == saturating_sub_u64(if_tat_or_t0(has_tat, stored_tat, t0), g.tau) - t0)
     ensures (not is_ok(result) or unwrap_ok(result).allowed or unwrap_ok(result).wait_ns > 0)
     ensures (not is_ok(result) or not unwrap_ok(result).allowed or unwrap_ok(result).wait_ns == 0)
     ensures (not is_ok(result) or not unwrap_ok(result).allowed or unwrap_ok(result).next_tat == max_u64(if_tat_or_t0(has_tat, stored_tat, t0), t0) + g.t)
@@ -136,7 +139,7 @@ fn if_tat_or_t0(has_tat: Bool, stored_tat: TimestampNanos, t0: TimestampNanos) -
 // Unlike upstream governor (where `t * (n - 1)` silently wraps around u64 in
 // release mode and bypasses the burst limit!), Axiom checks `n > g.max_burst`
 // BEFORE multiplying, making overflow & rate-limit bypass mathematically impossible!
-fn test_n_all_and_update(
+pub fn test_n_all_and_update(
     g: Gcra,
     has_tat: Bool,
     stored_tat: TimestampNanos,
@@ -145,6 +148,9 @@ fn test_n_all_and_update(
 ) -> Result[Decision, Str]
     requires (n >= 1)
     ensures (n <= g.max_burst or is_err(result))
+    ensures (n > g.max_burst or is_ok(result) == (t0 < saturating_sub_u64(if_tat_or_t0(has_tat, stored_tat, t0) + g.t * (n - 1), g.tau) or max_u64(if_tat_or_t0(has_tat, stored_tat, t0), t0) + g.t * n <= 1000000000000000000))
+    ensures (not is_ok(result) or unwrap_ok(result).allowed == (t0 >= saturating_sub_u64(if_tat_or_t0(has_tat, stored_tat, t0) + g.t * (n - 1), g.tau)))
+    ensures (not is_ok(result) or unwrap_ok(result).allowed or unwrap_ok(result).wait_ns == saturating_sub_u64(if_tat_or_t0(has_tat, stored_tat, t0) + g.t * (n - 1), g.tau) - t0)
     ensures (not is_ok(result) or unwrap_ok(result).allowed or unwrap_ok(result).wait_ns > 0)
     ensures (not is_ok(result) or not unwrap_ok(result).allowed or unwrap_ok(result).wait_ns == 0)
 {
@@ -182,6 +188,8 @@ fn test_n_all_and_update(
 // Remaining burst capacity (port of StateSnapshot::remaining_burst_capacity).
 fn remaining_burst_capacity(g: Gcra, tat: TimestampNanos, t0: TimestampNanos) -> U64
     ensures (result <= g.max_burst)
+    ensures (t0 >= saturating_sub_u64(tat, g.tau) or result == 0)
+    ensures (t0 < saturating_sub_u64(tat, g.tau) or result == (g.tau + g.t - saturating_sub_u64(tat, t0)) / g.t)
 {
     let earliest: U64 = saturating_sub_u64(tat, g.tau);
     if (t0 < earliest) {

@@ -33,20 +33,20 @@ const HELP: &str = "\
 axiomc - the Axiom compiler
 
 Usage:
-  axiomc check <file.ax|file.ax.json> [--profile=dev|verified-release] [--compat-base <old.ax>] [--format=json] [--no-proofs] [--strict-termination] [--prove-overflow] [--timeout-ms N]
+  axiomc check <file.ax> [--profile=dev|verified-release] [--compat-base <old.ax>] [--format=json] [--no-proofs] [--strict-termination] [--prove-overflow] [--timeout-ms N]
   axiomc check-compat <old.ax> <new.ax> [--format=json] [--timeout-ms N]
   axiomc diff <old.ax> <new.ax> [--format=json] [--timeout-ms N]
   axiomc query <summary|contract|callers|capabilities> <file.ax> [fn_name]
   axiomc patch <file.ax> --node <node_id> --expr <expr> [--expected-sha256 <hex>] [--in-place] [--format=json]
   axiomc fix <file.ax> [--in-place] [--format=json]
-  axiomc ast <file.ax|file.ax.json>
+  axiomc ast <file.ax>
   axiomc build <file> [--profile=dev|verified-release] [--compat-base <old.ax>] [--target=native|wasm|rust-lib|wasm-pkg] [--out-dir DIR] [--skip-proofs] [--prove-overflow]
   axiomc run <file>
   axiomc test <file> [--profile=dev|verified-release] [--format=json] [--no-proofs]
   axiomc audit --mutations <file.ax> [--profile=dev|verified-release] [--limit N] [--min-coverage=PCT] [--fail-on-survivors] [--format=json]
   axiomc --version
 
-Exit codes: 0 success, 1 diagnostics or build failure, 2 usage error.
+Exit codes: 0 success, 1 diagnostics or build failure, 2 usage error or incomplete diff.
 ";
 
 fn main() {
@@ -224,7 +224,13 @@ fn load_program_rec(
     next_offset: &mut axiom_ast::NodeId,
     sources: &mut Vec<(PathBuf, String)>,
 ) -> Result<Program, Vec<Diagnostic>> {
-    let canonical = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let canonical = fs::canonicalize(path).map_err(|err| {
+        vec![Diagnostic::error(
+            "AX-IO-001",
+            "io_error",
+            format!("cannot resolve `{}`: {err}", path.display()),
+        )]
+    })?;
     if !visited.insert(canonical) {
         return Ok(Program::default());
     }
@@ -237,28 +243,24 @@ fn load_program_rec(
     })?;
     sources.push((path.to_path_buf(), sha256_hex(text.as_bytes())));
     let file = path.display().to_string();
-    let mut program = if path.extension().and_then(|e| e.to_str()) == Some("json") {
-        serde_json::from_str::<Program>(&text).map_err(|error| {
-            vec![Diagnostic::error(
-                "AX-AST-001",
-                "ast_error",
-                format!("invalid canonical AST JSON: {error}"),
-            )
-            .with_file(file)]
-        })?
-    } else {
-        let offset = *next_offset;
-        *next_offset += 1_000_000;
-        let parsed = axiom_parser::parse_with_offset(&text, Some(&file), offset);
-        let failed = parsed
-            .diagnostics
-            .iter()
-            .any(|d| matches!(d.severity, Severity::Error));
-        if failed {
-            return Err(parsed.diagnostics);
-        }
-        parsed.program
-    };
+    if path.extension().and_then(|e| e.to_str()) != Some("ax") {
+        return Err(vec![Diagnostic::error(
+            "AX-AST-001",
+            "ast_error",
+            "Compiler input must be .ax source. JSON ASTs are output only.",
+        )
+        .with_file(file)]);
+    }
+    let parsed = axiom_parser::parse_with_offset(&text, Some(&file), *next_offset);
+    if parsed
+        .diagnostics
+        .iter()
+        .any(|d| matches!(d.severity, Severity::Error))
+    {
+        return Err(parsed.diagnostics);
+    }
+    *next_offset = parsed.next_id;
+    let mut program = parsed.program;
 
     if !program.imports.is_empty() {
         let base_dir = path.parent().unwrap_or(Path::new("."));
@@ -284,7 +286,7 @@ struct CheckOutcome {
     prove_overflow: bool,
     strict_termination: bool,
     checked: Option<CheckedProgram>,
-    expr_types: Option<std::collections::BTreeMap<axiom_ast::NodeId, axiom_types::Type>>,
+    expr_types: Option<axiom_types::Core>,
 }
 
 impl CheckOutcome {
@@ -302,7 +304,6 @@ fn check_program(
     timeout_ms: u64,
     strict_termination: bool,
     prove_overflow: bool,
-    require_solver: bool,
 ) -> CheckOutcome {
     let mut outcome = CheckOutcome {
         diagnostics: Vec::new(),
@@ -317,17 +318,9 @@ fn check_program(
         expr_types: None,
     };
 
-    let typed = axiom_types::check(program);
+    let typed = check_inputs(program);
     outcome.diagnostics.extend(typed.diagnostics);
     if outcome.has_errors() {
-        return outcome;
-    }
-
-    let effects = axiom_effects::check(program, &typed.program, &typed.expr_types);
-    outcome.diagnostics.extend(effects.diagnostics);
-    if outcome.has_errors() {
-        outcome.checked = Some(typed.program);
-        outcome.expr_types = Some(typed.expr_types);
         return outcome;
     }
 
@@ -337,7 +330,7 @@ fn check_program(
             file: Some(file.to_string()),
             strict_termination,
             prove_overflow,
-            require_solver,
+            require_solver: true,
         };
         let verification = axiom_smt::verify(program, &typed.program, &typed.expr_types, &options);
         outcome.proved = verification.proved;
@@ -405,6 +398,9 @@ fn report(outcome: &CheckOutcome, file: &str, format_json: bool) {
             checked_at_runtime.push("integer_overflow");
             not_checked.push("smt_proofs_skipped");
         }
+        if outcome.has_errors() {
+            proved_statically.clear();
+        }
         let value = serde_json::json!({
             "status": status,
             "diagnostics": items,
@@ -422,7 +418,7 @@ fn report(outcome: &CheckOutcome, file: &str, format_json: bool) {
         });
         println!(
             "{}",
-            serde_json::to_string_pretty(&value).unwrap_or_default()
+            serde_json::to_string_pretty(&value).expect("serialize verification JSON")
         );
     } else {
         for diagnostic in &outcome.diagnostics {
@@ -460,7 +456,7 @@ fn cmd_check(args: &[String]) -> i32 {
             return 2;
         }
     };
-    let path = flags.file.unwrap();
+    let path = flags.file.clone().unwrap();
     let file = path.display().to_string();
     let program = match load_program(&path) {
         Ok(program) => program,
@@ -481,15 +477,15 @@ fn cmd_check(args: &[String]) -> i32 {
             return 1;
         }
     };
-    let outcome = check_program(
+    let mut outcome = check_program(
         &program,
         &file,
         flags.no_proofs,
         flags.timeout_ms,
         flags.strict_termination,
         flags.prove_overflow,
-        flags.profile == "verified-release",
     );
+    compare_base(&flags, &program, &file, &mut outcome);
     report(&outcome, &file, flags.format_json);
     if outcome.has_errors() {
         1
@@ -522,6 +518,60 @@ fn cmd_ast(args: &[String]) -> i32 {
             1
         }
     }
+}
+
+fn compare_base(
+    flags: &Flags,
+    program: &Program,
+    file: &str,
+    outcome: &mut CheckOutcome,
+) -> Option<serde_json::Value> {
+    if outcome.has_errors() {
+        return None;
+    }
+    let base_path = flags.compat_base.as_ref()?;
+    let (Some(new_checked), Some(new_expr_types)) = (&outcome.checked, &outcome.expr_types) else {
+        outcome.diagnostics.push(Diagnostic::error(
+            "AX-SMT-005",
+            "internal_error",
+            "missing semantic information for comparison",
+        ));
+        return None;
+    };
+    let mut compat_summary = None;
+    match load_program_with_sources(base_path) {
+        Ok((old_prog, old_sources)) => {
+            let old_typed = check_inputs(&old_prog);
+            if old_typed.has_errors() {
+                outcome.diagnostics.extend(old_typed.diagnostics);
+            } else {
+                let compat = axiom_smt::check_compat(
+                    &old_prog,
+                    &old_typed.program,
+                    &old_typed.expr_types,
+                    program,
+                    new_checked,
+                    new_expr_types,
+                    &axiom_smt::VerifyOptions {
+                        timeout_ms: flags.timeout_ms,
+                        file: Some(file.to_owned()),
+                        require_solver: true,
+                        ..axiom_smt::VerifyOptions::default()
+                    },
+                );
+                compat_summary = Some(serde_json::json!({
+                    "path": base_path.display().to_string(),
+                    "sha256": old_sources.first().map(|(_, h)| h.as_str()).unwrap_or(""),
+                    "proved": compat.proved,
+                    "failed": compat.failed,
+                    "unknown": compat.unknown,
+                }));
+                outcome.diagnostics.extend(compat.diagnostics);
+            }
+        }
+        Err(diags) => outcome.diagnostics.extend(diags),
+    }
+    compat_summary
 }
 
 fn cmd_build(args: &[String], run: bool) -> i32 {
@@ -557,45 +607,8 @@ fn cmd_build(args: &[String], run: bool) -> i32 {
         flags.timeout_ms,
         flags.strict_termination,
         flags.prove_overflow,
-        flags.profile == "verified-release",
     );
-    let mut compat_summary: Option<serde_json::Value> = None;
-    if let Some(base_path) = &flags.compat_base {
-        if let (Some(new_checked), Some(new_expr_types)) = (&outcome.checked, &outcome.expr_types) {
-            match load_program_with_sources(base_path) {
-                Ok((old_prog, old_sources)) => {
-                    let old_typed = axiom_types::check(&old_prog);
-                    if old_typed.has_errors() {
-                        outcome.diagnostics.extend(old_typed.diagnostics);
-                    } else {
-                        let compat = axiom_smt::check_compat(
-                            &old_prog,
-                            &old_typed.program,
-                            &old_typed.expr_types,
-                            &program,
-                            new_checked,
-                            new_expr_types,
-                            &axiom_smt::VerifyOptions {
-                                timeout_ms: flags.timeout_ms,
-                                file: Some(file.clone()),
-                                require_solver: flags.profile == "verified-release",
-                                ..axiom_smt::VerifyOptions::default()
-                            },
-                        );
-                        compat_summary = Some(serde_json::json!({
-                            "path": base_path.display().to_string(),
-                            "sha256": old_sources.first().map(|(_, h)| h.as_str()).unwrap_or(""),
-                            "proved": compat.proved,
-                            "failed": compat.failed,
-                            "unknown": compat.unknown,
-                        }));
-                        outcome.diagnostics.extend(compat.diagnostics);
-                    }
-                }
-                Err(diags) => outcome.diagnostics.extend(diags),
-            }
-        }
-    }
+    let compat_summary = compare_base(&flags, &program, &file, &mut outcome);
     report(&outcome, &file, false);
     if outcome.has_errors() {
         return 1;
@@ -671,7 +684,10 @@ fn cmd_build(args: &[String], run: bool) -> i32 {
         };
         match status {
             Ok(s) if s.success() => {
-                let _ = fs::write(lib_dir.join("axiom.manifest.json"), &manifest_json);
+                if let Err(err) = fs::write(lib_dir.join("axiom.manifest.json"), &manifest_json) {
+                    eprintln!("axiomc build: cannot write verification manifest: {err}");
+                    return 1;
+                }
                 println!("built {} ({})", lib_dir.display(), flags.target);
                 return 0;
             }
@@ -756,7 +772,10 @@ fn cmd_build(args: &[String], run: bool) -> i32 {
         );
         return 1;
     }
-    let _ = fs::write(out_dir.join("axiom.manifest.json"), &manifest_json);
+    if let Err(err) = fs::write(out_dir.join("axiom.manifest.json"), &manifest_json) {
+        eprintln!("axiomc build: cannot write verification manifest: {err}");
+        return 1;
+    }
     println!("built {}", output_path.display());
 
     if flags.run {
@@ -797,15 +816,15 @@ fn cmd_test(args: &[String]) -> i32 {
         }
     };
     let file_str = file.display().to_string();
-    let outcome = check_program(
+    let mut outcome = check_program(
         &program,
         &file_str,
         flags.no_proofs,
         flags.timeout_ms,
         flags.strict_termination,
         flags.prove_overflow,
-        flags.profile == "verified-release",
     );
+    compare_base(&flags, &program, &file_str, &mut outcome);
     if outcome.has_errors() {
         report(&outcome, &file_str, flags.format_json);
         return 1;
@@ -1026,40 +1045,58 @@ axiom-rt = {{ path = "axiom-rt" }}
 // Contract compatibility & semantic agent queries
 // ---------------------------------------------------------------------------
 
-fn cmd_check_compat(args: &[String]) -> i32 {
-    let mut format_json = false;
-    let mut timeout_ms = 5_000u64;
-    let mut files: Vec<PathBuf> = Vec::new();
-    let mut i = 0;
-    while i < args.len() {
-        let arg = &args[i];
-        if arg == "--format=json" {
-            format_json = true;
-        } else if arg == "--format" {
-            i += 1;
-            if args.get(i).map(String::as_str) == Some("json") {
-                format_json = true;
+fn parse_compat_args(args: &[String]) -> Result<([PathBuf; 2], bool, u64), String> {
+    let mut files = Vec::new();
+    let mut json = false;
+    let mut timeout = 5000;
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        let (key, inline) = arg
+            .split_once('=')
+            .map_or((arg.as_str(), None), |(k, v)| (k, Some(v)));
+        let mut value = || {
+            inline
+                .or_else(|| iter.next().map(String::as_str))
+                .ok_or_else(|| format!("missing value for {key}"))
+        };
+        match key {
+            "--format" => {
+                json = match value()? {
+                    "json" => true,
+                    "human" => false,
+                    f => return Err(format!("invalid format {f}")),
+                }
             }
-        } else if let Some(val) = arg.strip_prefix("--timeout-ms=") {
-            timeout_ms = val.parse().unwrap_or(5_000);
-        } else if arg == "--timeout-ms" {
-            i += 1;
-            if let Some(val) = args.get(i) {
-                timeout_ms = val.parse().unwrap_or(5_000);
-            }
-        } else if arg.starts_with('-') {
-            eprintln!("axiomc check-compat: unknown flag `{arg}`");
-            return 2;
-        } else {
-            files.push(PathBuf::from(arg));
+            "--timeout-ms" => timeout = value()?.parse().map_err(|_| "invalid timeout")?,
+            k if k.starts_with('-') => return Err(format!("unknown flag {k}")),
+            _ => files.push(PathBuf::from(arg)),
         }
-        i += 1;
     }
-    if files.len() != 2 {
-        eprintln!("axiomc check-compat: expected <old.ax> <new.ax>");
-        return 2;
-    }
+    Ok((
+        files.try_into().map_err(|_| "expected <old.ax> <new.ax>")?,
+        json,
+        timeout,
+    ))
+}
 
+fn check_inputs(program: &Program) -> axiom_types::CheckResult {
+    let mut typed = axiom_types::check(program);
+    if !typed.has_errors() {
+        typed
+            .diagnostics
+            .extend(axiom_effects::check(program, &typed.program, &typed.expr_types).diagnostics);
+    }
+    typed
+}
+
+fn cmd_check_compat(args: &[String]) -> i32 {
+    let (files, format_json, timeout_ms) = match parse_compat_args(args) {
+        Ok(opts) => opts,
+        Err(err) => {
+            eprintln!("axiomc: {err}");
+            return 2;
+        }
+    };
     let old_prog = match load_program(&files[0]) {
         Ok(p) => p,
         Err(diags) => {
@@ -1078,8 +1115,8 @@ fn cmd_check_compat(args: &[String]) -> i32 {
             return 1;
         }
     };
-    let old_typed = axiom_types::check(&old_prog);
-    let new_typed = axiom_types::check(&new_prog);
+    let old_typed = check_inputs(&old_prog);
+    let new_typed = check_inputs(&new_prog);
     if old_typed.has_errors() || new_typed.has_errors() {
         for d in old_typed
             .diagnostics
@@ -1257,7 +1294,9 @@ fn cmd_query(args: &[String]) -> i32 {
             };
             let mut callers = Vec::new();
             for f in program.functions() {
-                if block_calls(&f.body, name) {
+                let mut calls = false;
+                f.visit_exprs(&mut |expr| calls |= expr.callee_name() == Some(name));
+                if calls {
                     callers.push(f.name.clone());
                 }
             }
@@ -1279,194 +1318,17 @@ fn cmd_query(args: &[String]) -> i32 {
     0
 }
 
-fn block_calls(block: &axiom_ast::Block, target: &str) -> bool {
-    block.stmts.iter().any(|s| stmt_calls(s, target))
-}
-
-fn stmt_calls(stmt: &axiom_ast::Stmt, target: &str) -> bool {
-    match &stmt.kind {
-        axiom_ast::StmtKind::Let { init, .. } => expr_calls(init, target),
-        axiom_ast::StmtKind::Assign { value, .. } => expr_calls(value, target),
-        axiom_ast::StmtKind::ExprStmt { expr } => expr_calls(expr, target),
-        axiom_ast::StmtKind::If {
-            cond,
-            then_block,
-            else_block,
-        } => {
-            expr_calls(cond, target)
-                || block_calls(then_block, target)
-                || else_block
-                    .as_ref()
-                    .map(|b| block_calls(b, target))
-                    .unwrap_or(false)
-        }
-        axiom_ast::StmtKind::While {
-            cond,
-            invariants,
-            decreases,
-            body,
-        } => {
-            expr_calls(cond, target)
-                || invariants.iter().any(|e| expr_calls(e, target))
-                || decreases
-                    .as_ref()
-                    .map(|e| expr_calls(e, target))
-                    .unwrap_or(false)
-                || block_calls(body, target)
-        }
-        axiom_ast::StmtKind::For { iter, body, .. } => {
-            expr_calls(iter, target) || block_calls(body, target)
-        }
-        axiom_ast::StmtKind::Match { subject, arms } => {
-            expr_calls(subject, target) || arms.iter().any(|a| block_calls(&a.body, target))
-        }
-        axiom_ast::StmtKind::Region { body, .. } => block_calls(body, target),
-        axiom_ast::StmtKind::Return { value } => expr_calls(value, target),
-        axiom_ast::StmtKind::Break | axiom_ast::StmtKind::Continue => false,
-    }
-}
-
-fn expr_calls(expr: &axiom_ast::Expr, target: &str) -> bool {
-    match &expr.kind {
-        axiom_ast::ExprKind::Call { callee, args } => {
-            let direct =
-                matches!(&callee.kind, axiom_ast::ExprKind::Ident { name } if name == target);
-            direct || expr_calls(callee, target) || args.iter().any(|a| expr_calls(a, target))
-        }
-        axiom_ast::ExprKind::Field { base, .. } => expr_calls(base, target),
-        axiom_ast::ExprKind::StructLit { fields, .. } => {
-            fields.iter().any(|f| expr_calls(&f.value, target))
-        }
-        axiom_ast::ExprKind::EnumCtor { payload, .. } => payload
-            .as_ref()
-            .map(|p| expr_calls(p, target))
-            .unwrap_or(false),
-        axiom_ast::ExprKind::Binary { left, right, .. } => {
-            expr_calls(left, target) || expr_calls(right, target)
-        }
-        axiom_ast::ExprKind::Unary { expr, .. } | axiom_ast::ExprKind::Try { expr } => {
-            expr_calls(expr, target)
-        }
-        axiom_ast::ExprKind::Index { base, index } => {
-            expr_calls(base, target) || expr_calls(index, target)
-        }
-        axiom_ast::ExprKind::Paren { inner } => expr_calls(inner, target),
-        _ => false,
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Write-side semantic agent API: `axiomc patch` and `axiomc fix`
-// ---------------------------------------------------------------------------
-
 fn find_expr_span_in_program(
     program: &Program,
     target: axiom_ast::NodeId,
 ) -> Option<axiom_ast::Span> {
-    for item in &program.items {
-        match item {
-            axiom_ast::Item::Fn(f) => {
-                for req in &f.requires {
-                    if let Some(s) = find_expr_span(req, target) {
-                        return Some(s);
-                    }
-                }
-                for ens in &f.ensures {
-                    if let Some(s) = find_expr_span(ens, target) {
-                        return Some(s);
-                    }
-                }
-                if let Some(s) = find_expr_span_in_block(&f.body, target) {
-                    return Some(s);
-                }
-            }
-            axiom_ast::Item::TypeAlias(t) => {
-                if let Some(pred) = &t.predicate {
-                    if let Some(s) = find_expr_span(pred, target) {
-                        return Some(s);
-                    }
-                }
-            }
-            _ => {}
+    let mut found = None;
+    program.visit_exprs(&mut |expr| {
+        if expr.id == target {
+            found = Some(expr.span);
         }
-    }
-    None
-}
-
-fn find_expr_span_in_block(
-    block: &axiom_ast::Block,
-    target: axiom_ast::NodeId,
-) -> Option<axiom_ast::Span> {
-    for stmt in &block.stmts {
-        let found = match &stmt.kind {
-            axiom_ast::StmtKind::Let { init, .. } => find_expr_span(init, target),
-            axiom_ast::StmtKind::Assign { value, .. } => find_expr_span(value, target),
-            axiom_ast::StmtKind::ExprStmt { expr } => find_expr_span(expr, target),
-            axiom_ast::StmtKind::If {
-                cond,
-                then_block,
-                else_block,
-            } => find_expr_span(cond, target)
-                .or_else(|| find_expr_span_in_block(then_block, target))
-                .or_else(|| {
-                    else_block
-                        .as_ref()
-                        .and_then(|b| find_expr_span_in_block(b, target))
-                }),
-            axiom_ast::StmtKind::While {
-                cond,
-                invariants,
-                decreases,
-                body,
-            } => find_expr_span(cond, target)
-                .or_else(|| invariants.iter().find_map(|e| find_expr_span(e, target)))
-                .or_else(|| decreases.as_ref().and_then(|e| find_expr_span(e, target)))
-                .or_else(|| find_expr_span_in_block(body, target)),
-            axiom_ast::StmtKind::For { iter, body, .. } => {
-                find_expr_span(iter, target).or_else(|| find_expr_span_in_block(body, target))
-            }
-            axiom_ast::StmtKind::Match { subject, arms } => find_expr_span(subject, target)
-                .or_else(|| {
-                    arms.iter()
-                        .find_map(|a| find_expr_span_in_block(&a.body, target))
-                }),
-            axiom_ast::StmtKind::Region { body, .. } => find_expr_span_in_block(body, target),
-            axiom_ast::StmtKind::Return { value } => find_expr_span(value, target),
-            axiom_ast::StmtKind::Break | axiom_ast::StmtKind::Continue => None,
-        };
-        if found.is_some() {
-            return found;
-        }
-    }
-    None
-}
-
-fn find_expr_span(expr: &axiom_ast::Expr, target: axiom_ast::NodeId) -> Option<axiom_ast::Span> {
-    if expr.id == target {
-        return Some(expr.span);
-    }
-    match &expr.kind {
-        axiom_ast::ExprKind::Field { base, .. } => find_expr_span(base, target),
-        axiom_ast::ExprKind::Call { callee, args } => find_expr_span(callee, target)
-            .or_else(|| args.iter().find_map(|a| find_expr_span(a, target))),
-        axiom_ast::ExprKind::StructLit { fields, .. } => {
-            fields.iter().find_map(|f| find_expr_span(&f.value, target))
-        }
-        axiom_ast::ExprKind::EnumCtor { payload, .. } => {
-            payload.as_ref().and_then(|p| find_expr_span(p, target))
-        }
-        axiom_ast::ExprKind::Binary { left, right, .. } => {
-            find_expr_span(left, target).or_else(|| find_expr_span(right, target))
-        }
-        axiom_ast::ExprKind::Unary { expr, .. } | axiom_ast::ExprKind::Try { expr } => {
-            find_expr_span(expr, target)
-        }
-        axiom_ast::ExprKind::Index { base, index } => {
-            find_expr_span(base, target).or_else(|| find_expr_span(index, target))
-        }
-        axiom_ast::ExprKind::Paren { inner } => find_expr_span(inner, target),
-        _ => None,
-    }
+    });
+    found
 }
 
 fn cmd_patch(args: &[String]) -> i32 {
@@ -1567,7 +1429,6 @@ fn cmd_patch(args: &[String]) -> i32 {
         &path.display().to_string(),
         false,
         5_000,
-        false,
         false,
         false,
     );
@@ -1727,43 +1588,17 @@ fn build_artifact_manifest(
             "not_checked": not_checked,
         }
     });
-    serde_json::to_string_pretty(&manifest).unwrap_or_default()
+    serde_json::to_string_pretty(&manifest).expect("serialize JSON manifest")
 }
 
 fn cmd_diff(args: &[String]) -> i32 {
-    let mut format_json = false;
-    let mut timeout_ms = 5_000u64;
-    let mut files: Vec<PathBuf> = Vec::new();
-    let mut i = 0;
-    while i < args.len() {
-        let arg = &args[i];
-        if arg == "--format=json" {
-            format_json = true;
-        } else if arg == "--format" {
-            i += 1;
-            if args.get(i).map(String::as_str) == Some("json") {
-                format_json = true;
-            }
-        } else if let Some(val) = arg.strip_prefix("--timeout-ms=") {
-            timeout_ms = val.parse().unwrap_or(5_000);
-        } else if arg == "--timeout-ms" {
-            i += 1;
-            if let Some(val) = args.get(i) {
-                timeout_ms = val.parse().unwrap_or(5_000);
-            }
-        } else if arg.starts_with('-') {
-            eprintln!("axiomc diff: unknown flag `{arg}`");
+    let (files, format_json, timeout_ms) = match parse_compat_args(args) {
+        Ok(opts) => opts,
+        Err(err) => {
+            eprintln!("axiomc: {err}");
             return 2;
-        } else {
-            files.push(PathBuf::from(arg));
         }
-        i += 1;
-    }
-    if files.len() != 2 {
-        eprintln!("axiomc diff: expected <old.ax> <new.ax>");
-        return 2;
-    }
-
+    };
     let (old_prog, old_sources) = match load_program_with_sources(&files[0]) {
         Ok(v) => v,
         Err(diags) => {
@@ -1782,8 +1617,8 @@ fn cmd_diff(args: &[String]) -> i32 {
             return 1;
         }
     };
-    let old_typed = axiom_types::check(&old_prog);
-    let new_typed = axiom_types::check(&new_prog);
+    let old_typed = check_inputs(&old_prog);
+    let new_typed = check_inputs(&new_prog);
     if old_typed.has_errors() || new_typed.has_errors() {
         for d in old_typed
             .diagnostics
@@ -1816,8 +1651,8 @@ fn cmd_diff(args: &[String]) -> i32 {
             None => removed.push((*name).to_string()),
             Some(new_f) => {
                 // Compare canonical AST JSON ignoring spans and node_ids.
-                let mut old_v = serde_json::to_value(&old_f.body).unwrap_or_default();
-                let mut new_v = serde_json::to_value(&new_f.body).unwrap_or_default();
+                let mut old_v = serde_json::to_value(&old_f.body).expect("serialize old body");
+                let mut new_v = serde_json::to_value(&new_f.body).expect("serialize new body");
                 strip_loc(&mut old_v);
                 strip_loc(&mut new_v);
                 let same_body = old_v == new_v
@@ -1880,7 +1715,11 @@ fn cmd_diff(args: &[String]) -> i32 {
             ..axiom_smt::VerifyOptions::default()
         },
     );
-    let spec_approval_required = compat.has_errors() || !removed.is_empty();
+    let incomplete = compat
+        .diagnostics
+        .iter()
+        .any(|d| d.failure_kind() != axiom_ast::FailureKind::Compatibility);
+    let spec_approval_required = !incomplete && (compat.has_errors() || !removed.is_empty());
 
     let broken: Vec<serde_json::Value> = compat
         .diagnostics
@@ -1906,14 +1745,15 @@ fn cmd_diff(args: &[String]) -> i32 {
             "functions_removed": removed,
             "functions_unchanged": unchanged.len(),
             "capability_changes": capability_changes,
+            "comparison_complete": !incomplete,
             "contracts_checked": compat.checks,
             "contracts_preserved": compat.proved,
             "contracts_broken": broken,
-            "spec_approval_required": spec_approval_required,
+            "spec_approval_required": (!incomplete).then_some(spec_approval_required),
         });
         println!(
             "{}",
-            serde_json::to_string_pretty(&report).unwrap_or_default()
+            serde_json::to_string_pretty(&report).expect("serialize diff JSON")
         );
     } else {
         println!(
@@ -1935,13 +1775,21 @@ fn cmd_diff(args: &[String]) -> i32 {
         println!("  capability changes: {}", capability_changes.len());
         println!(
             "  spec approval required: {}",
-            if spec_approval_required { "YES" } else { "no" }
+            if incomplete {
+                "comparison incomplete"
+            } else if spec_approval_required {
+                "YES"
+            } else {
+                "no"
+            }
         );
         for d in &compat.diagnostics {
             println!("  {d}");
         }
     }
-    if spec_approval_required {
+    if incomplete {
+        2
+    } else if spec_approval_required {
         1
     } else {
         0
@@ -2286,6 +2134,29 @@ fn apply_mutant_expr(expr: &mut axiom_ast::Expr, site: &AstMutantSite) -> bool {
     }
 }
 
+fn join_audit_workers<T>(
+    handles: Vec<std::thread::ScopedJoinHandle<'_, Vec<T>>>,
+) -> Option<Vec<T>> {
+    let mut all = Vec::new();
+    let mut crashed = false;
+    for handle in handles {
+        match handle.join() {
+            Ok(batch) => all.extend(batch),
+            Err(_) => crashed = true,
+        }
+    }
+    (!crashed).then_some(all)
+}
+
+#[test]
+fn worker_failure_invalidates_the_whole_audit() {
+    std::thread::scope(|s| {
+        let good = s.spawn(|| vec![1]);
+        let bad = s.spawn(|| panic!("worker failed"));
+        assert!(join_audit_workers(vec![good, bad]).is_none());
+    });
+}
+
 fn cmd_audit(args: &[String]) -> i32 {
     let mut mutations = false;
     let mut format_json = false;
@@ -2305,14 +2176,31 @@ fn cmd_audit(args: &[String]) -> i32 {
         } else if a == "--fail-on-survivors" {
             fail_on_survivors = true;
         } else if let Some(val) = a.strip_prefix("--min-coverage=") {
-            min_coverage = val.parse::<f64>().ok();
+            let Ok(pct) = val.parse::<f64>() else {
+                eprintln!("invalid minimum coverage");
+                return 2;
+            };
+            if !(0.0..=100.0).contains(&pct) {
+                eprintln!("coverage must be in 0..=100");
+                return 2;
+            }
+            min_coverage = Some(pct);
         } else if let Some(val) = a.strip_prefix("--profile=") {
+            if !matches!(val, "dev" | "verified-release") {
+                eprintln!("invalid audit profile");
+                return 2;
+            }
             profile = val.to_string();
-        } else if a == "--limit" && i + 1 < args.len() {
-            i += 1;
-            limit = args[i].parse().unwrap_or(50);
-        } else if let Some(val) = a.strip_prefix("--limit=") {
-            limit = val.parse().unwrap_or(50);
+        } else if a == "--limit" || a.starts_with("--limit=") {
+            let val = a.strip_prefix("--limit=").or_else(|| {
+                i += 1;
+                args.get(i).map(String::as_str)
+            });
+            let Some(n) = val.and_then(|v| v.parse::<std::num::NonZeroUsize>().ok()) else {
+                eprintln!("invalid mutation limit");
+                return 2;
+            };
+            limit = n.get();
         } else if !a.starts_with("--") && file.is_none() {
             file = Some(a.clone());
         } else {
@@ -2342,7 +2230,7 @@ fn cmd_audit(args: &[String]) -> i32 {
     };
 
     let strict = profile == "verified-release";
-    let baseline = check_program(&program, &file, false, 5_000, strict, strict, strict);
+    let baseline = check_program(&program, &file, false, 5_000, strict, strict);
     if baseline.has_errors() {
         report(&baseline, &file, format_json);
         return 1;
@@ -2378,7 +2266,7 @@ fn cmd_audit(args: &[String]) -> i32 {
         .unwrap_or(4)
         .min(sites.len().max(1));
 
-    let mut indexed_results: Vec<(usize, MutantOutcome)> = std::thread::scope(|s| {
+    let results = std::thread::scope(|s| {
         let mut handles = Vec::with_capacity(workers);
         for _ in 0..workers {
             handles.push(s.spawn(|| {
@@ -2390,44 +2278,38 @@ fn cmd_audit(args: &[String]) -> i32 {
                     }
                     let site = &sites[idx];
                     let mut mutated = program.clone();
+                    let mut applied = false;
                     for item in &mut mutated.items {
                         if let axiom_ast::Item::Fn(f) = item {
                             if f.name == site.fn_name && apply_mutant_block(&mut f.body, site) {
+                                applied = true;
                                 break;
                             }
                         }
                     }
-                    let outcome =
-                        check_program(&mutated, &file, false, 5_000, strict, strict, strict);
+                    if !applied {
+                        local.push((idx, MutantOutcome::Inconclusive));
+                        continue;
+                    }
+                    let outcome = check_program(&mutated, &file, false, 5_000, strict, strict);
                     let status = if outcome.has_errors() {
-                        let err_ids: Vec<&str> = outcome
+                        use axiom_ast::FailureKind;
+                        let mut status = MutantOutcome::SafetyKill;
+                        for d in outcome
                             .diagnostics
                             .iter()
-                            .filter(|d| matches!(d.severity, Severity::Error))
-                            .map(|d| d.id.as_str())
-                            .collect();
-                        let all_solver_unknown = !err_ids.is_empty()
-                            && err_ids
-                                .iter()
-                                .all(|id| matches!(*id, "AX-SMT-002" | "AX-SMT-003"));
-                        let has_contract_kill = err_ids.iter().any(|id| {
-                            matches!(
-                                *id,
-                                "AX-PROOF-001"
-                                    | "AX-PROOF-002"
-                                    | "AX-PROOF-004"
-                                    | "AX-PROOF-007"
-                                    | "AX-PROOF-008"
-                                    | "AX-PROOF-009"
-                            )
-                        });
-                        if all_solver_unknown {
-                            MutantOutcome::Inconclusive
-                        } else if has_contract_kill {
-                            MutantOutcome::ContractKill
-                        } else {
-                            MutantOutcome::SafetyKill
+                            .filter(|d| d.severity == Severity::Error)
+                        {
+                            match d.failure_kind() {
+                                FailureKind::Contract => status = MutantOutcome::ContractKill,
+                                FailureKind::Safety => {}
+                                FailureKind::Compatibility | FailureKind::Inconclusive => {
+                                    status = MutantOutcome::Inconclusive;
+                                    break;
+                                }
+                            }
                         }
+                        status
                     } else {
                         MutantOutcome::Survived
                     };
@@ -2436,12 +2318,16 @@ fn cmd_audit(args: &[String]) -> i32 {
                 local
             }));
         }
-        let mut all = Vec::with_capacity(sites.len());
-        for h in handles {
-            all.extend(h.join().unwrap_or_default());
-        }
-        all
+        join_audit_workers(handles)
     });
+    let Some(mut indexed_results) = results else {
+        eprintln!("axiomc audit: mutation worker panicked");
+        return 1;
+    };
+    if indexed_results.len() != sites.len() {
+        eprintln!("axiomc audit: incomplete worker results");
+        return 1;
+    }
     indexed_results.sort_by_key(|(idx, _)| *idx);
 
     let mut killed_by_contract = 0usize;
@@ -2467,21 +2353,14 @@ fn cmd_audit(args: &[String]) -> i32 {
     let total = sites.len();
     let killed = killed_by_contract + killed_by_safety;
     let survived = surviving.len();
-    let decided = killed + survived;
-    let pct_opt: Option<f64> = if decided == 0 {
-        None
-    } else {
-        Some((((killed as f64) / (decided as f64)) * 1000.0).round() / 10.0)
-    };
-
+    let pct_opt = (total > 0).then(|| (killed as f64 / total as f64) * 100.0);
     let gate_failed = (fail_on_survivors && survived > 0)
-        || min_coverage
-            .map(|min| pct_opt.unwrap_or(0.0) < min)
-            .unwrap_or(false);
+        || (inconclusive > 0 && (strict || fail_on_survivors || min_coverage.is_some()))
+        || min_coverage.is_some_and(|min| pct_opt.is_none_or(|p| p < min));
 
     if format_json {
         let out = serde_json::json!({
-            "status": if gate_failed { "error" } else if survived == 0 && decided > 0 { "ok" } else { "warning" },
+            "status": if gate_failed { "error" } else if killed == total && total > 0 { "ok" } else { "warning" },
             "file": file,
             "profile": profile,
             "functions_total": functions_total,
@@ -2501,7 +2380,7 @@ fn cmd_audit(args: &[String]) -> i32 {
             .map(|p| format!("{p:.1}%"))
             .unwrap_or_else(|| "N/A".to_string());
         println!(
-            "axiomc audit --mutations ({file}): {killed}/{decided} killed ({killed_by_contract} contract, {killed_by_safety} safety/type, {inconclusive} inconclusive; {pct_str} spec coverage; {functions_with_specs}/{functions_total} functions specified)"
+            "axiomc audit --mutations ({file}): {killed}/{total} killed ({killed_by_contract} contract, {killed_by_safety} safety/type, {inconclusive} inconclusive; {pct_str} spec coverage; {functions_with_specs}/{functions_total} functions specified)"
         );
         for s in &surviving {
             println!(

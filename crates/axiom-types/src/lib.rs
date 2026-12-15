@@ -6,6 +6,9 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
+mod core;
+use core::Resolution;
+pub use core::{Core, CoreExpr, IndexKind, Integer, Op};
 
 use axiom_ast::{
     BinOp, Block, Diagnostic, EnumDecl, Expr, ExprKind, FnDecl, Item, MatchArm, NodeId, Param,
@@ -48,7 +51,7 @@ impl Type {
     }
 
     pub fn is_integer(&self) -> bool {
-        matches!(self, Type::U8 | Type::U32 | Type::U64 | Type::I64)
+        self.integer().is_some()
     }
 
     pub fn is_error(&self) -> bool {
@@ -134,6 +137,7 @@ impl ParamInfo {
 
 #[derive(Clone, Debug)]
 pub struct FnSig {
+    pub is_test: bool,
     pub name: String,
     pub decl_id: NodeId,
     pub params: Vec<ParamInfo>,
@@ -222,83 +226,85 @@ pub fn is_known_capability(name: &str) -> bool {
     CAPABILITIES.contains(&name)
 }
 
-/// Capability required to call a builtin (if any).
-pub fn builtin_capability(name: &str) -> Option<&'static str> {
-    match name {
-        "log" | "log_warn" => Some("Logger"),
-        "clock_now" => Some("Clock"),
-        "fs_read" => Some("FsRead"),
-        "fs_write" => Some("FsWrite"),
-        "random_u64" => Some("Random"),
-        _ => None,
-    }
+// One inventory for parsing builtin names, arity checking, and effect requirements.
+// All three semantic passes match the enum exhaustively.
+macro_rules! builtins {
+    ($($variant:ident => ($name:literal, $arity:literal, $cap:expr),)*) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Builtin { $($variant,)* }
+
+        pub const BUILTIN_FUNCTIONS: &[&str] = &[$($name,)*];
+
+        impl Builtin {
+            pub fn lookup(name: &str) -> Option<Self> {
+                match name { $($name => Some(Self::$variant),)* _ => None }
+            }
+            pub fn name(self) -> &'static str {
+                match self { $(Self::$variant => $name,)* }
+            }
+            pub fn arity(self) -> usize {
+                match self { $(Self::$variant => $arity,)* }
+            }
+            pub fn capability(self) -> Option<&'static str> {
+                match self { $(Self::$variant => $cap,)* }
+            }
+        }
+    };
 }
 
-pub const BUILTIN_FUNCTIONS: &[&str] = &[
-    "utf8_len",
-    "str_len",
-    "bytes_len",
-    "list_len",
-    "map_len",
-    "log",
-    "log_warn",
-    "clock_now",
-    "fs_read",
-    "fs_write",
-    "random_u64",
-    "str_append",
-    "str_contains",
-    "str_split",
-    "str_to_bytes",
-    "bytes_get",
-    "bytes_slice",
-    "bytes_to_str",
-    "int_to_str",
-    "u64_to_str",
-    "u8_to_u32",
-    "u8_to_u64",
-    "u8_to_i64",
-    "u32_to_u64",
-    "u32_to_i64",
-    "u64_to_i64",
-    "i64_to_u64",
-    "u64_to_u32",
-    "u64_to_u8",
-    "u32_to_u8",
-    "i64_to_u32",
-    "i64_to_u8",
-    "parse_u64_bytes",
-    "list_new",
-    "list_push",
-    "list_get",
-    "map_new",
-    "map_insert",
-    "map_get",
-    "map_contains",
-    "map_remove",
-    "assert",
-    "is_ok",
-    "is_err",
-    "unwrap_ok",
-    "is_some",
-    "is_none",
-    "unwrap_some",
-];
+builtins! {
+    Utf8Len => ("utf8_len", 1, None),
+    StrLen => ("str_len", 1, None),
+    BytesLen => ("bytes_len", 1, None),
+    ListLen => ("list_len", 1, None),
+    MapLen => ("map_len", 1, None),
+    Log => ("log", 1, Some("Logger")),
+    LogWarn => ("log_warn", 1, Some("Logger")),
+    ClockNow => ("clock_now", 0, Some("Clock")),
+    FsRead => ("fs_read", 1, Some("FsRead")),
+    FsWrite => ("fs_write", 2, Some("FsWrite")),
+    RandomU64 => ("random_u64", 0, Some("Random")),
+    StrAppend => ("str_append", 2, None),
+    StrContains => ("str_contains", 2, None),
+    StrSplit => ("str_split", 2, None),
+    StrToBytes => ("str_to_bytes", 1, None),
+    BytesGet => ("bytes_get", 2, None),
+    BytesSlice => ("bytes_slice", 3, None),
+    BytesToStr => ("bytes_to_str", 1, None),
+    IntToStr => ("int_to_str", 1, None),
+    U64ToStr => ("u64_to_str", 1, None),
+    U8ToU32 => ("u8_to_u32", 1, None),
+    U8ToU64 => ("u8_to_u64", 1, None),
+    U8ToI64 => ("u8_to_i64", 1, None),
+    U32ToU64 => ("u32_to_u64", 1, None),
+    U32ToI64 => ("u32_to_i64", 1, None),
+    U64ToI64 => ("u64_to_i64", 1, None),
+    I64ToU64 => ("i64_to_u64", 1, None),
+    U64ToU32 => ("u64_to_u32", 1, None),
+    U64ToU8 => ("u64_to_u8", 1, None),
+    U32ToU8 => ("u32_to_u8", 1, None),
+    I64ToU32 => ("i64_to_u32", 1, None),
+    I64ToU8 => ("i64_to_u8", 1, None),
+    ParseU64Bytes => ("parse_u64_bytes", 1, None),
+    ListNew => ("list_new", 0, None),
+    ListPush => ("list_push", 2, None),
+    ListGet => ("list_get", 2, None),
+    MapNew => ("map_new", 0, None),
+    MapInsert => ("map_insert", 3, None),
+    MapGet => ("map_get", 2, None),
+    MapContains => ("map_contains", 2, None),
+    MapRemove => ("map_remove", 2, None),
+    Assert => ("assert", 1, None),
+    IsOk => ("is_ok", 1, None),
+    IsErr => ("is_err", 1, None),
+    UnwrapOk => ("unwrap_ok", 1, None),
+    IsSome => ("is_some", 1, None),
+    IsNone => ("is_none", 1, None),
+    UnwrapSome => ("unwrap_some", 1, None),
+}
 
-fn builtin_arity(name: &str) -> Option<usize> {
-    Some(match name {
-        "utf8_len" | "str_len" | "bytes_len" | "list_len" | "map_len" => 1,
-        "log" | "log_warn" | "fs_read" | "str_to_bytes" | "int_to_str" | "u64_to_str"
-        | "u8_to_u32" | "u8_to_u64" | "u8_to_i64" | "u32_to_u64" | "u32_to_i64" | "u64_to_i64"
-        | "i64_to_u64" | "u64_to_u32" | "u64_to_u8" | "u32_to_u8" | "i64_to_u32" | "i64_to_u8"
-        | "parse_u64_bytes" | "bytes_to_str" | "assert" | "is_ok" | "is_err" | "unwrap_ok"
-        | "is_some" | "is_none" | "unwrap_some" => 1,
-        "str_append" | "str_contains" | "str_split" | "bytes_get" | "list_push" | "list_get"
-        | "map_get" | "map_contains" | "map_remove" | "fs_write" => 2,
-        "bytes_slice" | "map_insert" => 3,
-        "list_new" | "map_new" | "clock_now" | "random_u64" => 0,
-        _ => return None,
-    })
+pub fn builtin_capability(name: &str) -> Option<&'static str> {
+    Builtin::lookup(name)?.capability()
 }
 
 // ---------------------------------------------------------------------------
@@ -307,8 +313,8 @@ fn builtin_arity(name: &str) -> Option<usize> {
 
 pub struct CheckResult {
     pub program: CheckedProgram,
-    /// Inferred type of every checked expression, keyed by AST node id.
-    pub expr_types: BTreeMap<NodeId, Type>,
+    /// Typed operations for checked expressions, keyed by AST node id.
+    pub expr_types: Core,
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -566,6 +572,7 @@ impl DeclChecker {
         self.checked.fns.insert(
             f.name.clone(),
             FnSig {
+                is_test: f.is_test,
                 name: f.name.clone(),
                 decl_id: f.id,
                 params,
@@ -665,7 +672,7 @@ struct BodyChecker<'a> {
     regions: Vec<String>,
     loop_depth: usize,
     diagnostics: &'a mut Vec<Diagnostic>,
-    expr_types: &'a mut BTreeMap<NodeId, Type>,
+    expr_types: &'a mut Core,
 }
 
 impl<'a> BodyChecker<'a> {
@@ -673,7 +680,7 @@ impl<'a> BodyChecker<'a> {
         env: &'a CheckedProgram,
         f: &FnDecl,
         diagnostics: &'a mut Vec<Diagnostic>,
-        expr_types: &'a mut BTreeMap<NodeId, Type>,
+        expr_types: &'a mut Core,
     ) -> Self {
         let sig = env.fns.get(&f.name);
         let (ret, regions) = match sig {
@@ -704,7 +711,7 @@ impl<'a> BodyChecker<'a> {
         env: &'a CheckedProgram,
         alias: &AliasInfo,
         diagnostics: &'a mut Vec<Diagnostic>,
-        expr_types: &'a mut BTreeMap<NodeId, Type>,
+        expr_types: &'a mut Core,
     ) -> Self {
         let mut scope = HashMap::new();
         scope.insert("self".to_string(), alias.base.clone());
@@ -724,7 +731,7 @@ impl<'a> BodyChecker<'a> {
         env: &'a CheckedProgram,
         info: &StructInfo,
         diagnostics: &'a mut Vec<Diagnostic>,
-        expr_types: &'a mut BTreeMap<NodeId, Type>,
+        expr_types: &'a mut Core,
     ) -> Self {
         let mut scope = HashMap::new();
         scope.insert("self".to_string(), Type::Named(info.name.clone()));
@@ -742,6 +749,14 @@ impl<'a> BodyChecker<'a> {
 
     fn check(&mut self, f: &FnDecl) {
         if f.is_test {
+            if f.is_pub || f.name == "main" || !f.ensures.is_empty() {
+                self.error(
+                    "AX-TYPE-016",
+                    "runtime tests cannot be public, main, or have postconditions",
+                    f.id,
+                    f.span,
+                );
+            }
             let has_value_params = f.params.iter().any(|p| matches!(p, Param::Value { .. }));
             if has_value_params {
                 self.error(
@@ -1200,12 +1215,9 @@ impl<'a> BodyChecker<'a> {
                         span,
                     );
                 } else {
-                    let out_of_range = match resolved {
-                        Type::U8 => *value > u8::MAX as u64,
-                        Type::U32 => *value > u32::MAX as u64,
-                        Type::I64 => *value > i64::MAX as u64,
-                        _ => false,
-                    };
+                    let out_of_range = resolved
+                        .integer()
+                        .is_some_and(|width| i128::from(*value) > width.bounds().1);
                     if out_of_range {
                         self.error(
                             "AX-TYPE-016",
@@ -1299,24 +1311,29 @@ impl<'a> BodyChecker<'a> {
     }
 
     fn check_expr(&mut self, expr: &Expr, expected: Option<&Type>) -> Type {
-        let ty = self.check_expr_inner(expr, expected);
-        self.expr_types.insert(expr.id, ty.clone());
+        let mut resolution = Resolution::Plain;
+        let ty = self.check_expr_inner(expr, expected, &mut resolution);
+        self.expr_types.insert(
+            expr.id,
+            CoreExpr::lower(self.env, expr, ty.clone(), resolution),
+        );
         ty
     }
 
-    fn check_expr_inner(&mut self, expr: &Expr, expected: Option<&Type>) -> Type {
+    fn check_expr_inner(
+        &mut self,
+        expr: &Expr,
+        expected: Option<&Type>,
+        resolution: &mut Resolution,
+    ) -> Type {
         match &expr.kind {
             ExprKind::IntLit { value } => {
                 let expected = expected.map(|t| self.env.resolve_named(t));
                 match expected {
                     Some(t) if t.is_integer() => {
-                        let out_of_range = match &t {
-                            Type::U8 => *value > u8::MAX as u64,
-                            Type::U32 => *value > u32::MAX as u64,
-                            Type::U64 => false,
-                            Type::I64 => *value > i64::MAX as u64,
-                            _ => false,
-                        };
+                        let out_of_range = t
+                            .integer()
+                            .is_some_and(|width| i128::from(*value) > width.bounds().1);
                         if out_of_range {
                             self.error(
                                 "AX-TYPE-016",
@@ -1404,7 +1421,7 @@ impl<'a> BodyChecker<'a> {
                     }
                 }
             }
-            ExprKind::Call { callee, args } => self.check_call(callee, args, expected),
+            ExprKind::Call { callee, args } => self.check_call(callee, args, expected, resolution),
             ExprKind::StructLit { name, fields } => self.check_struct_lit(name, fields, expr),
             ExprKind::EnumCtor {
                 enum_name,
@@ -1427,14 +1444,9 @@ impl<'a> BodyChecker<'a> {
                         .filter(|t| t.is_numeric());
                     // Allow `-9223372036854775808` (`I64::MIN`) without flagging
                     // `9223372036854775808` as out of range for `I64`.
-                    if matches!(expected_num, Some(Type::I64) | None) {
-                        if let ExprKind::IntLit {
-                            value: 9_223_372_036_854_775_808,
-                        } = &inner.kind
-                        {
-                            self.expr_types.insert(inner.id, Type::I64);
-                            return Type::I64;
-                        }
+                    if matches!(expected_num, Some(Type::I64) | None) && core::min_magnitude(inner)
+                    {
+                        return Type::I64;
                     }
                     let ty = self.check_expr(inner, expected_num.as_ref());
                     let resolved = self.env.resolve_named(&ty);
@@ -1480,9 +1492,18 @@ impl<'a> BodyChecker<'a> {
                     );
                 }
                 match self.env.resolve_named(&base_ty) {
-                    Type::List(inner) => *inner,
-                    Type::Bytes => Type::U8,
-                    Type::Str => Type::U8,
+                    Type::List(inner) => {
+                        *resolution = Resolution::Index(IndexKind::List);
+                        *inner
+                    }
+                    Type::Bytes => {
+                        *resolution = Resolution::Index(IndexKind::Bytes);
+                        Type::U8
+                    }
+                    Type::Str => {
+                        *resolution = Resolution::Index(IndexKind::Utf8);
+                        Type::U8
+                    }
                     Type::Error => Type::Error,
                     other => {
                         self.error(
@@ -1711,31 +1732,31 @@ impl<'a> BodyChecker<'a> {
 
     fn check_builtin(
         &mut self,
-        name: &str,
+        builtin: Builtin,
         args: &[Expr],
         call: &Expr,
         expected: Option<&Type>,
     ) -> Type {
-        if let Some(arity) = builtin_arity(name) {
-            if args.len() != arity {
-                self.error(
-                    "AX-TYPE-007",
-                    format!("`{name}` expects {arity} argument(s), found {}", args.len()),
-                    call.id,
-                    call.span,
-                );
-            }
+        let name = builtin.name();
+        let arity = builtin.arity();
+        if args.len() != arity {
+            self.error(
+                "AX-TYPE-007",
+                format!("`{name}` expects {arity} argument(s), found {}", args.len()),
+                call.id,
+                call.span,
+            );
         }
-        match name {
-            "utf8_len" | "str_len" => {
+        match builtin {
+            Builtin::Utf8Len | Builtin::StrLen => {
                 self.check_arg(name, args, 0, &Type::Str, call.id, call.span);
                 Type::U64
             }
-            "bytes_len" => {
+            Builtin::BytesLen => {
                 self.check_arg(name, args, 0, &Type::Bytes, call.id, call.span);
                 Type::U64
             }
-            "list_len" => {
+            Builtin::ListLen => {
                 match args.first() {
                     Some(arg) => match self.env.resolve_named(&self.check_expr(arg, None)) {
                         Type::List(_) | Type::Error => {}
@@ -1757,32 +1778,32 @@ impl<'a> BodyChecker<'a> {
                 }
                 Type::U64
             }
-            "log" | "log_warn" => {
+            Builtin::Log | Builtin::LogWarn => {
                 self.check_arg(name, args, 0, &Type::Str, call.id, call.span);
                 Type::Unit
             }
-            "clock_now" => Type::I64,
-            "random_u64" => Type::U64,
-            "fs_read" => {
+            Builtin::ClockNow => Type::I64,
+            Builtin::RandomU64 => Type::U64,
+            Builtin::FsRead => {
                 self.check_arg(name, args, 0, &Type::Str, call.id, call.span);
                 Type::Result(Box::new(Type::Str), Box::new(Type::Str))
             }
-            "fs_write" => {
+            Builtin::FsWrite => {
                 self.check_arg(name, args, 0, &Type::Str, call.id, call.span);
                 self.check_arg(name, args, 1, &Type::Str, call.id, call.span);
                 Type::Result(Box::new(Type::Unit), Box::new(Type::Str))
             }
-            "str_contains" => {
+            Builtin::StrContains => {
                 self.check_arg(name, args, 0, &Type::Str, call.id, call.span);
                 self.check_arg(name, args, 1, &Type::Str, call.id, call.span);
                 Type::Bool
             }
-            "str_split" => {
+            Builtin::StrSplit => {
                 self.check_arg(name, args, 0, &Type::Str, call.id, call.span);
                 self.check_arg(name, args, 1, &Type::Str, call.id, call.span);
                 Type::List(Box::new(Type::Str))
             }
-            "list_get" => {
+            Builtin::ListGet => {
                 let list_ty = self.check_arg(
                     name,
                     args,
@@ -1797,7 +1818,7 @@ impl<'a> BodyChecker<'a> {
                     _ => Type::Option(Box::new(Type::Error)),
                 }
             }
-            "map_new" => match expected.map(|t| self.env.resolve_named(t)) {
+            Builtin::MapNew => match expected.map(|t| self.env.resolve_named(t)) {
                 Some(Type::Map(k, v)) => Type::Map(k, v),
                 _ => {
                     self.error(
@@ -1809,7 +1830,7 @@ impl<'a> BodyChecker<'a> {
                     Type::Map(Box::new(Type::Error), Box::new(Type::Error))
                 }
             },
-            "map_len" => {
+            Builtin::MapLen => {
                 match args.first() {
                     Some(arg) => match self.env.resolve_named(&self.check_expr(arg, None)) {
                         Type::Map(_, _) | Type::Error => {}
@@ -1831,7 +1852,7 @@ impl<'a> BodyChecker<'a> {
                 }
                 Type::U64
             }
-            "map_insert" => {
+            Builtin::MapInsert => {
                 let map_ty = self.check_arg(
                     name,
                     args,
@@ -1856,7 +1877,7 @@ impl<'a> BodyChecker<'a> {
                     }
                 }
             }
-            "map_get" => {
+            Builtin::MapGet => {
                 let map_ty = self.check_arg(
                     name,
                     args,
@@ -1878,7 +1899,7 @@ impl<'a> BodyChecker<'a> {
                     }
                 }
             }
-            "map_contains" => {
+            Builtin::MapContains => {
                 let map_ty = self.check_arg(
                     name,
                     args,
@@ -1899,7 +1920,7 @@ impl<'a> BodyChecker<'a> {
                 }
                 Type::Bool
             }
-            "map_remove" => {
+            Builtin::MapRemove => {
                 let map_ty = self.check_arg(
                     name,
                     args,
@@ -1921,35 +1942,35 @@ impl<'a> BodyChecker<'a> {
                     }
                 }
             }
-            "str_append" => {
+            Builtin::StrAppend => {
                 self.check_arg(name, args, 0, &Type::Str, call.id, call.span);
                 self.check_arg(name, args, 1, &Type::Str, call.id, call.span);
                 Type::Str
             }
-            "str_to_bytes" => {
+            Builtin::StrToBytes => {
                 self.check_arg(name, args, 0, &Type::Str, call.id, call.span);
                 Type::Bytes
             }
-            "bytes_get" => {
+            Builtin::BytesGet => {
                 self.check_arg(name, args, 0, &Type::Bytes, call.id, call.span);
                 self.check_arg(name, args, 1, &Type::U64, call.id, call.span);
                 Type::Option(Box::new(Type::U8))
             }
-            "bytes_slice" => {
+            Builtin::BytesSlice => {
                 self.check_arg(name, args, 0, &Type::Bytes, call.id, call.span);
                 self.check_arg(name, args, 1, &Type::U64, call.id, call.span);
                 self.check_arg(name, args, 2, &Type::U64, call.id, call.span);
                 Type::Option(Box::new(Type::Bytes))
             }
-            "bytes_to_str" => {
+            Builtin::BytesToStr => {
                 self.check_arg(name, args, 0, &Type::Bytes, call.id, call.span);
                 Type::Result(Box::new(Type::Str), Box::new(Type::Str))
             }
-            "assert" => {
+            Builtin::Assert => {
                 self.check_arg(name, args, 0, &Type::Bool, call.id, call.span);
                 Type::Unit
             }
-            "is_ok" | "is_err" => {
+            Builtin::IsOk | Builtin::IsErr => {
                 if let Some(arg) = args.first() {
                     let ty = self.check_expr(arg, None);
                     match self.env.resolve_named(&ty) {
@@ -1964,7 +1985,7 @@ impl<'a> BodyChecker<'a> {
                 }
                 Type::Bool
             }
-            "unwrap_ok" => {
+            Builtin::UnwrapOk => {
                 if let Some(arg) = args.first() {
                     let ty = self.check_expr(arg, None);
                     match self.env.resolve_named(&ty) {
@@ -1984,7 +2005,7 @@ impl<'a> BodyChecker<'a> {
                     Type::Error
                 }
             }
-            "is_some" | "is_none" => {
+            Builtin::IsSome | Builtin::IsNone => {
                 if let Some(arg) = args.first() {
                     let ty = self.check_expr(arg, None);
                     match self.env.resolve_named(&ty) {
@@ -1999,7 +2020,7 @@ impl<'a> BodyChecker<'a> {
                 }
                 Type::Bool
             }
-            "unwrap_some" => {
+            Builtin::UnwrapSome => {
                 if let Some(arg) = args.first() {
                     let ty = self.check_expr(arg, None);
                     match self.env.resolve_named(&ty) {
@@ -2019,7 +2040,7 @@ impl<'a> BodyChecker<'a> {
                     Type::Error
                 }
             }
-            "list_new" => match expected.map(|t| self.env.resolve_named(t)) {
+            Builtin::ListNew => match expected.map(|t| self.env.resolve_named(t)) {
                 Some(Type::List(inner)) => Type::List(inner),
                 _ => {
                     self.error(
@@ -2031,7 +2052,7 @@ impl<'a> BodyChecker<'a> {
                     Type::List(Box::new(Type::Error))
                 }
             },
-            "list_push" => {
+            Builtin::ListPush => {
                 let list_ty = self.check_arg(
                     name,
                     args,
@@ -2053,71 +2074,76 @@ impl<'a> BodyChecker<'a> {
                     }
                 }
             }
-            "int_to_str" => {
+            Builtin::IntToStr => {
                 self.check_arg(name, args, 0, &Type::I64, call.id, call.span);
                 Type::Str
             }
-            "u64_to_str" => {
+            Builtin::U64ToStr => {
                 self.check_arg(name, args, 0, &Type::U64, call.id, call.span);
                 Type::Str
             }
-            "u8_to_u32" => {
+            Builtin::U8ToU32 => {
                 self.check_arg(name, args, 0, &Type::U8, call.id, call.span);
                 Type::U32
             }
-            "u8_to_u64" => {
+            Builtin::U8ToU64 => {
                 self.check_arg(name, args, 0, &Type::U8, call.id, call.span);
                 Type::U64
             }
-            "u8_to_i64" => {
+            Builtin::U8ToI64 => {
                 self.check_arg(name, args, 0, &Type::U8, call.id, call.span);
                 Type::I64
             }
-            "u32_to_u64" => {
+            Builtin::U32ToU64 => {
                 self.check_arg(name, args, 0, &Type::U32, call.id, call.span);
                 Type::U64
             }
-            "u32_to_i64" => {
+            Builtin::U32ToI64 => {
                 self.check_arg(name, args, 0, &Type::U32, call.id, call.span);
                 Type::I64
             }
-            "u64_to_i64" => {
+            Builtin::U64ToI64 => {
                 self.check_arg(name, args, 0, &Type::U64, call.id, call.span);
                 Type::Option(Box::new(Type::I64))
             }
-            "i64_to_u64" => {
+            Builtin::I64ToU64 => {
                 self.check_arg(name, args, 0, &Type::I64, call.id, call.span);
                 Type::Option(Box::new(Type::U64))
             }
-            "u64_to_u32" => {
+            Builtin::U64ToU32 => {
                 self.check_arg(name, args, 0, &Type::U64, call.id, call.span);
                 Type::Option(Box::new(Type::U32))
             }
-            "u64_to_u8" => {
+            Builtin::U64ToU8 => {
                 self.check_arg(name, args, 0, &Type::U64, call.id, call.span);
                 Type::Option(Box::new(Type::U8))
             }
-            "u32_to_u8" => {
+            Builtin::U32ToU8 => {
                 self.check_arg(name, args, 0, &Type::U32, call.id, call.span);
                 Type::Option(Box::new(Type::U8))
             }
-            "i64_to_u32" => {
+            Builtin::I64ToU32 => {
                 self.check_arg(name, args, 0, &Type::I64, call.id, call.span);
                 Type::Option(Box::new(Type::U32))
             }
-            "i64_to_u8" => {
+            Builtin::I64ToU8 => {
                 self.check_arg(name, args, 0, &Type::I64, call.id, call.span);
                 Type::Option(Box::new(Type::U8))
             }
-            "parse_u64_bytes" => {
+            Builtin::ParseU64Bytes => {
                 self.check_arg(name, args, 0, &Type::Bytes, call.id, call.span);
                 Type::Result(Box::new(Type::U64), Box::new(Type::Str))
             }
-            _ => Type::Error,
         }
     }
 
-    fn check_call(&mut self, callee: &Expr, args: &[Expr], expected: Option<&Type>) -> Type {
+    fn check_call(
+        &mut self,
+        callee: &Expr,
+        args: &[Expr],
+        expected: Option<&Type>,
+        resolution: &mut Resolution,
+    ) -> Type {
         let ExprKind::Ident { name } = &callee.kind else {
             self.error(
                 "AX-TYPE-006",
@@ -2132,6 +2158,14 @@ impl<'a> BodyChecker<'a> {
         };
 
         if let Some(sig) = self.env.fns.get(name).cloned() {
+            if sig.is_test {
+                self.error(
+                    "AX-TYPE-016",
+                    "runtime tests can only run through the test runner",
+                    callee.id,
+                    callee.span,
+                );
+            }
             let value_params: Vec<Type> = sig
                 .params
                 .iter()
@@ -2171,11 +2205,13 @@ impl<'a> BodyChecker<'a> {
             for arg in args.iter().skip(value_params.len()) {
                 self.check_expr(arg, None);
             }
+            *resolution = Resolution::Function;
             return sig.ret;
         }
 
-        if BUILTIN_FUNCTIONS.contains(&name.as_str()) {
-            return self.check_builtin(name, args, callee, expected);
+        if let Some(builtin) = Builtin::lookup(name) {
+            *resolution = Resolution::Builtin(builtin);
+            return self.check_builtin(builtin, args, callee, expected);
         }
 
         // `@boundary(json)` structs expose `<Struct>_parse_json(raw: Bytes) ->
@@ -2184,6 +2220,7 @@ impl<'a> BodyChecker<'a> {
         if let Some(struct_name) = name.strip_suffix("_to_json") {
             if let Some(info) = self.env.structs.get(struct_name).cloned() {
                 if info.boundary.is_some() {
+                    *resolution = Resolution::Boundary;
                     let expected_struct = Type::Named(struct_name.to_string());
                     if args.len() != 1 {
                         self.error(
@@ -2215,6 +2252,7 @@ impl<'a> BodyChecker<'a> {
         if let Some(struct_name) = name.strip_suffix("_parse_json") {
             if let Some(info) = self.env.structs.get(struct_name).cloned() {
                 if info.boundary.is_some() {
+                    *resolution = Resolution::Boundary;
                     if args.len() != 1 {
                         self.error(
                             "AX-TYPE-007",
@@ -2553,6 +2591,15 @@ mod tests {
             result.diagnostics.iter().any(|d| d.id == id),
             "expected {id}, got {:?}",
             result.diagnostics
+        );
+    }
+
+    #[test]
+    fn runtime_tests_are_isolated() {
+        assert_err("@test fn fail() -> Unit { assert(false); return (); } fn f() -> Unit { fail(); return (); }", "AX-TYPE-016");
+        assert_err(
+            "@test pub fn fail() -> Unit { assert(false); return (); }",
+            "AX-TYPE-016",
         );
     }
 

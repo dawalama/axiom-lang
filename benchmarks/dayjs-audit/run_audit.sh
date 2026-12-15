@@ -1,29 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-UPSTREAM="/tmp/dayjs"
-UPSTREAM_COMMIT="7e639f3"
-ESM="/tmp/dayjs_esm"
-OUT_LIB="/tmp/dayjs-axiom-lib"
+REPOSITORY="iamkun/dayjs"
+UPSTREAM_COMMIT="7e639f33c992332df1acc9aeba5b53be9d69def6"
+source "$ROOT/benchmarks/audit_setup.sh"
 
-if [ ! -d "$UPSTREAM" ]; then
-  git clone --filter=blob:none https://github.com/iamkun/dayjs.git "$UPSTREAM"
-fi
-git -C "$UPSTREAM" fetch --quiet origin "$UPSTREAM_COMMIT" || true
-git -C "$UPSTREAM" checkout --quiet "$UPSTREAM_COMMIT"
-ACTUAL_COMMIT="$(git -C "$UPSTREAM" rev-parse --short HEAD)"
-if [ "$ACTUAL_COMMIT" != "$UPSTREAM_COMMIT" ]; then
-  echo "ERROR: expected upstream commit $UPSTREAM_COMMIT, got $ACTUAL_COMMIT" >&2
-  exit 1
-fi
-echo "Pinned upstream commit: $ACTUAL_COMMIT"
-echo "axiomc SHA-256:         $(shasum -a 256 "$ROOT/target/debug/axiomc" | awk '{print $1}')"
 
-rm -rf "$ESM"
-cp -r "$UPSTREAM/src" "$ESM"
+export ESM="$UPSTREAM/src" TZ=UTC
+echo '{"type":"module"}' > "$ESM/package.json"
 python3 -c '
 from pathlib import Path
-for p in Path("/tmp/dayjs_esm").rglob("*.js"):
+import os
+for p in Path(os.environ["ESM"]).rglob("*.js"):
     s = p.read_text()
     s = s.replace("from \x27./constant\x27", "from \x27./constant.js\x27")
     s = s.replace("from \x27./locale/en\x27", "from \x27./locale/en.js\x27")
@@ -36,15 +24,28 @@ echo "=== 1. Verify calendar.ax under --profile=verified-release ==="
 
 echo "=== 2. Reproduce upstream day.js findings locally ==="
 node --input-type=module -e '
-import dayjs from "/tmp/dayjs_esm/index.js";
+const {default: dayjs} = await import(process.env.ESM + "/index.js");
 console.log("dayjs(2023-02-29).isValid() =", dayjs("2023-02-29").isValid(), "->", dayjs("2023-02-29").format("YYYY-MM-DD"));
 console.log("dayjs(2024-04-31).isValid() =", dayjs("2024-04-31").isValid(), "->", dayjs("2024-04-31").format("YYYY-MM-DD"));
-const y50 = dayjs("2000-06-15").subtract(1950, "year");
-console.log("y50.startOf(year)           =", y50.startOf("year").format("YYYY-MM-DD"));
-console.log("y50.isSame(y50, year)       =", y50.isSame(y50, "year"));
-console.log("y50.isAfter(y50, year)      =", y50.isAfter(y50, "year"));
-const y00 = dayjs("2000-02-15").subtract(2000, "year");
-console.log("year 0000 daysInMonth()     =", y00.daysInMonth());
+import assert from "node:assert/strict";
+function dateInYear(y) {
+  const d = new Date(2000, 1, 15);
+  d.setFullYear(y);
+  const result = dayjs(d);
+  assert.equal(result.year(), y);
+  return result;
+}
+for (const unit of ["year", "month"]) {
+  assert.equal(dateInYear(50).startOf(unit).year(), 1950);
+  assert.equal(dateInYear(100).startOf(unit).year(), 100);
+}
+const y50 = dateInYear(50);
+assert.equal(y50.isSame(y50, "year"), false);
+assert.equal(y50.isAfter(y50, "year"), true);
+assert.equal(dateInYear(0).daysInMonth(), 28);
+assert.equal(dateInYear(400).daysInMonth(), 29);
+console.log("Confirmed early-year and February findings");
+
 '
 
 echo "=== 3. Run 520-case differential equivalence vs upstream day.js ==="
@@ -53,6 +54,12 @@ cat > "$OUT_LIB/examples/diff_runner.rs" << 'EOF'
 use calendar::CalendarDate;
 fn fmt(d: &CalendarDate) -> String { format!("{:04}-{:02}-{:02}", d.year, d.month, d.day) }
 fn main() {
+    let early = CalendarDate { year: 50, month: 2, day: 15 };
+    assert_eq!(calendar::start_of_year(early.clone()).year, 50);
+    assert_eq!(calendar::start_of_month(early.clone()).year, 50);
+    assert!(calendar::is_same_year(early.clone(), early.clone()));
+    assert!(!calendar::is_after_year(early.clone(), early));
+    assert_eq!(calendar::days_in_month(0, 2), 29);
     let dates = vec![
         CalendarDate { year: 1900, month: 2, day: 28 }, CalendarDate { year: 1999, month: 12, day: 31 },
         CalendarDate { year: 2000, month: 2, day: 29 }, CalendarDate { year: 2023, month: 1, day: 31 },
@@ -83,11 +90,11 @@ fn main() {
     }
 }
 EOF
-cargo run --offline --manifest-path "$OUT_LIB/Cargo.toml" --example diff_runner > /tmp/axiom_dayjs_out.txt
+cargo run --offline --manifest-path "$OUT_LIB/Cargo.toml" --example diff_runner > "$VECTORS"
 node --input-type=module -e '
 import fs from "node:fs";
-import dayjs from "/tmp/dayjs_esm/index.js";
-const lines = fs.readFileSync("/tmp/axiom_dayjs_out.txt", "utf8").trim().split("\n");
+const {default: dayjs} = await import(process.env.ESM + "/index.js");
+const lines = fs.readFileSync(process.env.VECTORS, "utf8").trim().split("\n");
 let total = 0, matched = 0;
 for (const line of lines) {
   const p = line.split("|");
@@ -110,5 +117,5 @@ for (const line of lines) {
   }
 }
 console.log(`Differential equivalence: ${matched}/${total} matched`);
-if (matched !== total) process.exit(1);
+if (total !== 520 || matched !== total) process.exit(1);
 '

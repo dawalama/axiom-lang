@@ -6,13 +6,15 @@
 //! `@boundary(json)` structs get a strict `parse_json` constructor that
 //! re-checks every refinement predicate at the trust boundary.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{HashMap, HashSet};
 
 use axiom_ast::{
-    BinOp, Block, EnumDecl, Expr, ExprKind, FnDecl, Item, MatchArm, NodeId, Param, Pattern,
-    Program, Stmt, StmtKind, StructDecl, UnOp,
+    BinOp, Block, EnumDecl, Expr, FnDecl, Item, MatchArm, Param, Pattern, Program, Stmt, StmtKind,
+    StructDecl, UnOp,
 };
-use axiom_types::{type_from_expr, CheckedProgram, ParamInfo, Type};
+use axiom_types::{
+    type_from_expr, Builtin, CheckedProgram, IndexKind, Integer, Op, ParamInfo, Type,
+};
 
 pub struct GeneratedSource {
     pub main_rs: String,
@@ -26,7 +28,7 @@ pub struct GeneratedLib {
 pub fn generate(
     program: &Program,
     checked: &CheckedProgram,
-    expr_types: &BTreeMap<NodeId, Type>,
+    expr_types: &axiom_types::Core,
 ) -> GeneratedSource {
     let mut generator = Generator::new(checked, expr_types, false);
     generator.generate_program(program);
@@ -38,11 +40,11 @@ pub fn generate(
 pub fn generate_lib(
     program: &Program,
     checked: &CheckedProgram,
-    expr_types: &BTreeMap<NodeId, Type>,
+    expr_types: &axiom_types::Core,
 ) -> GeneratedLib {
     let mut generator = Generator::new(checked, expr_types, true);
     generator.generate_program(program);
-    let index_dts = generate_ts_declarations(program, checked);
+    let index_dts = generate_ts_declarations(program, checked, &generator.wrappers);
     GeneratedLib {
         lib_rs: generator.out,
         index_dts,
@@ -52,7 +54,7 @@ pub fn generate_lib(
 pub fn generate_test_runner(
     program: &Program,
     checked: &CheckedProgram,
-    expr_types: &BTreeMap<NodeId, Type>,
+    expr_types: &axiom_types::Core,
 ) -> GeneratedSource {
     let mut generator = Generator::new(checked, expr_types, false);
     generator.generate_test_program(program);
@@ -63,27 +65,25 @@ pub fn generate_test_runner(
 
 struct Generator<'a> {
     checked: &'a CheckedProgram,
-    expr_types: &'a BTreeMap<NodeId, Type>,
+    expr_types: &'a axiom_types::Core,
     out: String,
     indent: usize,
     lib_mode: bool,
+    wrappers: HashSet<String>,
     cap_names: HashMap<String, String>,
     region_kinds: HashMap<String, bool>,
     self_name: Option<String>,
 }
 
 impl<'a> Generator<'a> {
-    fn new(
-        checked: &'a CheckedProgram,
-        expr_types: &'a BTreeMap<NodeId, Type>,
-        lib_mode: bool,
-    ) -> Self {
+    fn new(checked: &'a CheckedProgram, expr_types: &'a axiom_types::Core, lib_mode: bool) -> Self {
         Self {
             checked,
             expr_types,
             out: String::new(),
             indent: 0,
             lib_mode,
+            wrappers: HashSet::new(),
             cap_names: HashMap::new(),
             region_kinds: HashMap::new(),
             self_name: None,
@@ -219,6 +219,22 @@ impl<'a> Generator<'a> {
         self.indent -= 1;
         self.line("}");
         self.blank();
+        if self.lib_mode {
+            let mut checks = Vec::new();
+            for field in &s.fields {
+                let ty = type_from_expr(self.checked, &field.ty);
+                let value = format!("self.{}", rust_ident(&field.name));
+                checks.extend(self.value_guard(&ty, &value));
+            }
+            for inv in &s.invariants {
+                checks.push(self.render_predicate(inv, "(*self).clone()"));
+            }
+            let cond = conjunction(checks);
+            self.line(&format!(
+                "impl {} {{ fn __axiom_valid(&self) -> bool {{ {cond} }} }}",
+                rust_ident(&s.name)
+            ));
+        }
         if s.boundary.is_some() {
             self.generate_boundary(s);
         }
@@ -241,6 +257,25 @@ impl<'a> Generator<'a> {
         self.indent -= 1;
         self.line("}");
         self.blank();
+        if self.lib_mode {
+            self.line(&format!(
+                "impl {} {{ fn __axiom_valid(&self) -> bool {{ match self {{",
+                rust_ident(&e.name)
+            ));
+            for variant in &e.variants {
+                let name = rust_ident(&variant.name);
+                if let Some(payload) = &variant.payload {
+                    let ty = type_from_expr(self.checked, payload);
+                    let guard = self
+                        .value_guard(&ty, "(*v)")
+                        .unwrap_or_else(|| "true".into());
+                    self.line(&format!("Self::{name}(v) => {guard},"));
+                } else {
+                    self.line(&format!("Self::{name} => true,"));
+                }
+            }
+            self.line("} } }");
+        }
     }
 
     fn generate_boundary(&mut self, s: &StructDecl) {
@@ -468,8 +503,9 @@ impl<'a> Generator<'a> {
         let ret = type_from_expr(self.checked, &f.ret);
         let ret_rust = self.rust_type(&ret);
         let params = self.rust_params(&f.params);
-        let vis = if self.lib_mode { "pub " } else { "" };
-        let guards = if self.lib_mode {
+        let exported = self.lib_mode && f.is_pub;
+        let vis = if exported { "pub " } else { "" };
+        let guards = if exported {
             self.collect_boundary_guards(f)
         } else {
             Vec::new()
@@ -487,7 +523,8 @@ impl<'a> Generator<'a> {
         self.line("}");
         self.blank();
 
-        if self.lib_mode && !guards.is_empty() {
+        if exported && !guards.is_empty() {
+            self.wrappers.insert(f.name.clone());
             self.line(&format!(
                 "pub fn {name}_checked({}) -> Result<{ret_rust}, axiom_rt::BoundaryErr> {{",
                 params.join(", ")
@@ -514,40 +551,68 @@ impl<'a> Generator<'a> {
         }
     }
 
+    fn render_predicate(&mut self, pred: &Expr, value: &str) -> String {
+        let prev = self.self_name.replace(value.to_owned());
+        let cond = self.expr(pred);
+        self.self_name = prev;
+        cond
+    }
+
+    // Emit a borrowed traversal. Named aggregate methods keep recursive
+    // collections finite at generation time. Validate children before parents.
+    fn value_guard(&mut self, ty: &Type, value: &str) -> Option<String> {
+        match ty {
+            Type::Named(name) => {
+                if let Some(alias) = self.checked.aliases.get(name) {
+                    let mut checks: Vec<_> =
+                        self.value_guard(&alias.base, value).into_iter().collect();
+                    if let Some(pred) = &alias.predicate {
+                        let val = if self.is_copy(ty) {
+                            value.to_owned()
+                        } else {
+                            format!("{value}.clone()")
+                        };
+                        checks.push(self.render_predicate(pred, &val));
+                    }
+                    (!checks.is_empty()).then(|| conjunction(checks))
+                } else {
+                    Some(format!("{value}.__axiom_valid()"))
+                }
+            }
+            Type::Own { inner, .. } | Type::Borrow { inner, .. } => self.value_guard(inner, value),
+            Type::List(inner) | Type::Option(inner) => self
+                .value_guard(inner, "(*v)")
+                .map(|cond| format!("{value}.iter().all(|v| {cond})")),
+            Type::Map(key, val) => {
+                let checks: Vec<_> = [self.value_guard(key, "(*k)"), self.value_guard(val, "(*v)")]
+                    .into_iter()
+                    .flatten()
+                    .collect();
+                (!checks.is_empty())
+                    .then(|| format!("{value}.iter().all(|(k,v)| {})", conjunction(checks)))
+            }
+            Type::Result(ok, err) => {
+                let good = self.value_guard(ok, "(*v)");
+                let bad = self.value_guard(err, "(*v)");
+                (good.is_some() || bad.is_some()).then(|| {
+                    format!(
+                        "(match &{value} {{ Ok(v) => {}, Err(v) => {} }})",
+                        good.unwrap_or_else(|| "true".into()),
+                        bad.unwrap_or_else(|| "true".into())
+                    )
+                })
+            }
+            _ => None,
+        }
+    }
+
     fn collect_boundary_guards(&mut self, f: &FnDecl) -> Vec<(String, String)> {
         let mut guards = Vec::new();
         for param in &f.params {
             if let Param::Value { name, ty, .. } = param {
-                let mut cur = type_from_expr(self.checked, ty);
-                let mut preds = Vec::new();
-                while let Type::Named(alias_name) = &cur {
-                    if let Some(alias) = self.checked.aliases.get(alias_name).cloned() {
-                        if let Some(pred) = alias.predicate {
-                            preds.push(pred);
-                        }
-                        cur = alias.base;
-                    } else {
-                        break;
-                    }
-                }
-                // Check base refinements before outer refinements.
-                preds.reverse();
-                let ident = rust_ident(name);
-                let self_expr = if self.is_copy(&cur) {
-                    ident
-                } else {
-                    format!("{ident}.clone()")
-                };
-                for pred in preds {
-                    let prev_self = self.self_name.replace(self_expr.clone());
-                    let cond = self.expr(&pred);
-                    self.self_name = prev_self;
-                    let pred_src = pred.to_source().replace('"', "'");
-                    let msg = format!(
-                        "Axiom boundary precondition violated in `{}`: parameter `{name}` violates refinement `{pred_src}`",
-                        f.name
-                    );
-                    guards.push((cond, msg));
+                let ty = type_from_expr(self.checked, ty);
+                if let Some(cond) = self.value_guard(&ty, &rust_ident(name)) {
+                    guards.push((cond, format!("Axiom boundary precondition violated in `{}`: invalid parameter `{name}`", f.name)));
                 }
             }
         }
@@ -776,26 +841,27 @@ impl<'a> Generator<'a> {
     // -- expressions --------------------------------------------------------
 
     fn expr(&mut self, expr: &Expr) -> String {
-        match &expr.kind {
-            ExprKind::IntLit { value } => {
-                let suffix = match self.expr_type(expr) {
-                    Some(Type::U8) => "u8",
-                    Some(Type::U32) => "u32",
-                    Some(Type::U64) => "u64",
-                    Some(Type::I64) => "i64",
-                    _ => "",
-                };
-                format!("{value}{suffix}")
+        let Some(op) = self
+            .expr_types
+            .get(&expr.id)
+            .and_then(|e| e.operation(expr))
+        else {
+            return "compile_error!(\"missing typed expression\")".into();
+        };
+        match op {
+            Op::Int(value, width) if value == i128::from(i64::MIN) => {
+                format!("{}::MIN", width.rust_name())
             }
-            ExprKind::FloatLit { value } => format!("{value:?}f64"),
-            ExprKind::BoolLit { value } => value.to_string(),
-            ExprKind::StrLit { value } => format!("{value:?}.to_string()"),
-            ExprKind::BytesLit { value } => {
+            Op::Int(value, width) => format!("{value}{}", width.rust_name()),
+            Op::Float(value) => format!("{value:?}f64"),
+            Op::Bool(value) => value.to_string(),
+            Op::Str(value) => format!("{value:?}.to_string()"),
+            Op::Bytes(value) => {
                 let items: Vec<String> = value.iter().map(|b| format!("{b}u8")).collect();
                 format!("vec![{}]", items.join(", "))
             }
-            ExprKind::Unit => "()".to_string(),
-            ExprKind::Ident { name } => {
+            Op::Unit => "()".to_string(),
+            Op::Ident(name) => {
                 if name == "self" {
                     if let Some(alias) = &self.self_name {
                         return alias.clone();
@@ -809,11 +875,16 @@ impl<'a> Generator<'a> {
                     _ => ident,
                 }
             }
-            ExprKind::Field { base, field } => {
+            Op::Field(base, field) => {
                 format!("{}.{}", self.expr(base), rust_ident(field))
             }
-            ExprKind::Call { callee, args } => self.call(callee, args),
-            ExprKind::StructLit { name, fields } => {
+            Op::Function(name, args) => self.call(name, args),
+            Op::Builtin(b, args) => self.builtin_call(b, args),
+            Op::Boundary(name, args) => {
+                let rendered: Vec<_> = args.iter().map(|arg| self.expr(arg)).collect();
+                format!("{}({})", rust_ident(name), rendered.join(", "))
+            }
+            Op::Struct(name, fields) => {
                 let fields: Vec<String> = fields
                     .iter()
                     .map(|field| {
@@ -822,11 +893,7 @@ impl<'a> Generator<'a> {
                     .collect();
                 format!("{} {{ {} }}", rust_ident(name), fields.join(", "))
             }
-            ExprKind::EnumCtor {
-                enum_name,
-                variant,
-                payload,
-            } => {
+            Op::Constructor(enum_name, variant, payload) => {
                 let head = match enum_name {
                     Some(name) => format!("{}::{}", rust_ident(name), rust_ident(variant)),
                     None => rust_ident(variant),
@@ -836,20 +903,12 @@ impl<'a> Generator<'a> {
                     None => head,
                 }
             }
-            ExprKind::Binary { op, left, right } => self.binary(*op, left, right, expr),
-            ExprKind::Unary { op, expr: inner } => {
+            Op::Binary(op, width, left, right) => self.binary(op, width, left, right),
+            Op::Unary(op, inner) => {
                 let is_i64 = self
                     .expr_type(expr)
                     .map(|t| matches!(self.checked.resolve_named(t), Type::I64))
                     .unwrap_or(false);
-                if matches!(op, UnOp::Neg) && is_i64 {
-                    if let ExprKind::IntLit {
-                        value: 9_223_372_036_854_775_808,
-                    } = inner.kind
-                    {
-                        return "i64::MIN".to_string();
-                    }
-                }
                 let inner = self.expr(inner);
                 match op {
                     UnOp::Neg if is_i64 => format!("axiom_rt::neg_i64({inner})"),
@@ -857,23 +916,25 @@ impl<'a> Generator<'a> {
                     UnOp::Not => format!("(!{inner})"),
                 }
             }
-            ExprKind::Index { base, index } => {
+            Op::Index(kind, base, index) => {
                 let base_code = self.expr(base);
                 let index_code = self.expr(index);
-                match self.expr_type(base) {
-                    Some(Type::Str) => {
+                match kind {
+                    IndexKind::Utf8 => {
                         format!("{base_code}.as_bytes()[({index_code}) as usize]")
                     }
-                    _ => format!("{base_code}[({index_code}) as usize]"),
+                    IndexKind::Bytes | IndexKind::List => {
+                        format!("{base_code}[({index_code}) as usize]")
+                    }
                 }
             }
-            ExprKind::Try { expr: inner } => format!("({}?)", self.expr(inner)),
-            ExprKind::Paren { inner } => format!("({})", self.expr(inner)),
+            Op::Try(inner) => format!("({}?)", self.expr(inner)),
+            Op::Paren(inner) => format!("({})", self.expr(inner)),
         }
     }
 
     fn expr_type(&self, expr: &Expr) -> Option<&Type> {
-        self.expr_types.get(&expr.id)
+        self.expr_types.get(&expr.id).map(|e| &e.ty)
     }
 
     fn is_copy(&self, ty: &Type) -> bool {
@@ -892,19 +953,10 @@ impl<'a> Generator<'a> {
         }
     }
 
-    fn binary(&mut self, op: BinOp, left: &Expr, right: &Expr, node: &Expr) -> String {
+    fn binary(&mut self, op: BinOp, width: Option<Integer>, left: &Expr, right: &Expr) -> String {
         let l = self.expr(left);
         let r = self.expr(right);
-        let operand_ty = self.expr_type(left).cloned().unwrap_or(Type::Error);
-        let resolved = self.checked.resolve_named(&operand_ty);
-        let _ = node;
-        let suffix = match resolved {
-            Type::I64 => Some("i64"),
-            Type::U64 => Some("u64"),
-            Type::U8 => Some("u8"),
-            Type::U32 => Some("u32"),
-            _ => None,
-        };
+        let suffix = width.map(Integer::rust_name);
         match op {
             BinOp::Add => match suffix {
                 Some(sfx) => format!("axiom_rt::add_{sfx}({l}, {r})"),
@@ -937,21 +989,12 @@ impl<'a> Generator<'a> {
         }
     }
 
-    fn call(&mut self, callee: &Expr, args: &[Expr]) -> String {
-        let ExprKind::Ident { name } = &callee.kind else {
-            let args: Vec<String> = args.iter().map(|arg| self.expr(arg)).collect();
-            return format!("({})", args.join(", "));
-        };
-        let name = name.clone();
-
-        if let Some(sig) = self.checked.fns.get(&name).cloned() {
-            if name == "main" {
-                // Calling the entry point is not meaningful; emit the wrapper name anyway.
-            }
+    fn call(&mut self, name: &str, args: &[Expr]) -> String {
+        if let Some(sig) = self.checked.fns.get(name).cloned() {
             let fn_name = if name == "main" {
                 "axiom_main".to_string()
             } else {
-                rust_ident(&name)
+                rust_ident(name)
             };
             let mut rendered_args = Vec::new();
             let mut value_index = 0;
@@ -974,7 +1017,7 @@ impl<'a> Generator<'a> {
                     ParamInfo::Cap { cap, .. } => {
                         let arg = match self.cap_names.get(cap) {
                             Some(name) => rust_ident(name),
-                            None => format!("&axiom_rt::{}::default()", rust_ident(cap)),
+                            None => missing_capability(cap),
                         };
                         rendered_args.push(arg);
                     }
@@ -983,85 +1026,82 @@ impl<'a> Generator<'a> {
             return format!("{fn_name}({})", rendered_args.join(", "));
         }
 
-        self.builtin_call(&name, args)
+        "compile_error!(\"missing function signature\")".into()
     }
 
-    fn builtin_call(&mut self, name: &str, args: &[Expr]) -> String {
+    fn builtin_call(&mut self, builtin: Builtin, args: &[Expr]) -> String {
         let rendered: Vec<String> = args.iter().map(|arg| self.expr(arg)).collect();
-        let a = rendered.first().cloned().unwrap_or_default();
-        match name {
-            "utf8_len" | "str_len" => format!("axiom_rt::utf8_len(&{a})"),
-            "bytes_len" => format!("axiom_rt::bytes_len(&{a})"),
-            "list_len" => format!("({a}.len() as u64)"),
-            "map_len" => format!("({a}.len() as u64)"),
-            "log" => match self.cap_names.get("Logger") {
-                Some(cap) => format!("{}.log(&{a})", rust_ident(cap)),
-                None => format!("println!(\"{{}}\", {a})"),
-            },
-            "log_warn" => match self.cap_names.get("Logger") {
-                Some(cap) => format!("{}.warn(&{a})", rust_ident(cap)),
-                None => format!("eprintln!(\"warning: {{}}\", {a})"),
-            },
-            "clock_now" => match self.cap_names.get("Clock") {
-                Some(cap) => format!("{}.now_unix_secs()", rust_ident(cap)),
-                None => "axiom_rt::Clock::default().now_unix_secs()".to_string(),
-            },
-            "fs_read" => match self.cap_names.get("FsRead") {
-                Some(cap) => format!("{}.read_to_string(&{a})", rust_ident(cap)),
-                None => format!("axiom_rt::FsRead::default().read_to_string(&{a})"),
-            },
-            "fs_write" => match self.cap_names.get("FsWrite") {
-                Some(cap) => format!("{}.write_str(&{a}, &{})", rust_ident(cap), rendered[1]),
-                None => format!(
-                    "axiom_rt::FsWrite::default().write_str(&{a}, &{})",
-                    rendered[1]
-                ),
-            },
-            "random_u64" => match self.cap_names.get("Random") {
-                Some(cap) => format!("{}.next_u64()", rust_ident(cap)),
-                None => "axiom_rt::Random::default().next_u64()".to_string(),
-            },
-            "str_append" => format!("format!(\"{{}}{{}}\", {}, {})", a, rendered[1]),
-            "str_contains" => format!("{a}.contains(&{})", rendered[1]),
-            "str_split" => format!(
+        let a = rendered.first().map(String::as_str).unwrap_or("");
+        match builtin {
+            Builtin::Utf8Len | Builtin::StrLen => format!("axiom_rt::utf8_len(&{a})"),
+            Builtin::BytesLen => format!("axiom_rt::bytes_len(&{a})"),
+            Builtin::ListLen => format!("({a}.len() as u64)"),
+            Builtin::MapLen => format!("({a}.len() as u64)"),
+            Builtin::Log
+            | Builtin::LogWarn
+            | Builtin::ClockNow
+            | Builtin::FsRead
+            | Builtin::FsWrite
+            | Builtin::RandomU64 => {
+                let required = builtin.capability().expect("effectful builtin");
+                let Some(cap) = self.cap_names.get(required) else {
+                    return missing_capability(required);
+                };
+                let cap = rust_ident(cap);
+                match builtin {
+                    Builtin::Log => format!("{cap}.log(&{a})"),
+                    Builtin::LogWarn => format!("{cap}.warn(&{a})"),
+                    Builtin::ClockNow => format!("{cap}.now_unix_secs()"),
+                    Builtin::FsRead => format!("{cap}.read_to_string(&{a})"),
+                    Builtin::FsWrite => format!("{cap}.write_str(&{a}, &{})", rendered[1]),
+                    Builtin::RandomU64 => format!("{cap}.next_u64()"),
+                    _ => unreachable!(),
+                }
+            }
+            Builtin::StrAppend => format!("format!(\"{{}}{{}}\", {}, {})", a, rendered[1]),
+            Builtin::StrContains => format!("{a}.contains(&{})", rendered[1]),
+            Builtin::StrSplit => format!(
                 "{a}.split(&{}).map(str::to_string).collect::<Vec<String>>()",
                 rendered[1]
             ),
-            "str_to_bytes" => format!("{a}.into_bytes()"),
-            "bytes_get" => format!("{a}.get({} as usize).copied()", rendered[1]),
-            "bytes_slice" => format!(
+            Builtin::StrToBytes => format!("{a}.into_bytes()"),
+            Builtin::BytesGet => format!("{a}.get({} as usize).copied()", rendered[1]),
+            Builtin::BytesSlice => format!(
                 "axiom_rt::bytes_slice(&{a}, {}, {})",
                 rendered[1], rendered[2]
             ),
-            "bytes_to_str" => format!("axiom_rt::bytes_to_str({a})"),
-            "list_new" => "Vec::new()".to_string(),
-            "list_push" => format!("{{ let mut __v = {a}; __v.push({}); __v }}", rendered[1]),
-            "list_get" => format!("{a}.get({} as usize).cloned()", rendered[1]),
-            "map_new" => "std::collections::BTreeMap::new()".to_string(),
-            "map_insert" => format!(
+            Builtin::BytesToStr => format!("axiom_rt::bytes_to_str({a})"),
+            Builtin::ListNew => "Vec::new()".to_string(),
+            Builtin::ListPush => format!("{{ let mut __v = {a}; __v.push({}); __v }}", rendered[1]),
+            Builtin::ListGet => format!("{a}.get({} as usize).cloned()", rendered[1]),
+            Builtin::MapNew => "std::collections::BTreeMap::new()".to_string(),
+            Builtin::MapInsert => format!(
                 "{{ let mut __m = {a}; __m.insert({}, {}); __m }}",
                 rendered[1], rendered[2]
             ),
-            "map_get" => format!("{a}.get(&{}).cloned()", rendered[1]),
-            "map_contains" => format!("{a}.contains_key(&{})", rendered[1]),
-            "map_remove" => format!("{{ let mut __m = {a}; __m.remove(&{}); __m }}", rendered[1]),
-            "int_to_str" | "u64_to_str" => format!("{a}.to_string()"),
-            "u8_to_u32" => format!("u32::from({a})"),
-            "u8_to_u64" | "u32_to_u64" => format!("u64::from({a})"),
-            "u8_to_i64" | "u32_to_i64" => format!("i64::from({a})"),
-            "u64_to_i64" => format!("i64::try_from({a}).ok()"),
-            "i64_to_u64" => format!("u64::try_from({a}).ok()"),
-            "u64_to_u32" | "i64_to_u32" => format!("u32::try_from({a}).ok()"),
-            "u64_to_u8" | "u32_to_u8" | "i64_to_u8" => format!("u8::try_from({a}).ok()"),
-            "parse_u64_bytes" => format!("axiom_rt::parse_u64_bytes(&{a})"),
-            "assert" => format!("assert!({a}, \"Axiom assertion failed\")"),
-            "is_ok" => format!("{a}.is_ok()"),
-            "is_err" => format!("{a}.is_err()"),
-            "unwrap_ok" => format!("{a}.expect(\"Axiom unwrap_ok on Err\")"),
-            "is_some" => format!("{a}.is_some()"),
-            "is_none" => format!("{a}.is_none()"),
-            "unwrap_some" => format!("{a}.expect(\"Axiom unwrap_some on None\")"),
-            _ => format!("{name}({})", rendered.join(", ")),
+            Builtin::MapGet => format!("{a}.get(&{}).cloned()", rendered[1]),
+            Builtin::MapContains => format!("{a}.contains_key(&{})", rendered[1]),
+            Builtin::MapRemove => {
+                format!("{{ let mut __m = {a}; __m.remove(&{}); __m }}", rendered[1])
+            }
+            Builtin::IntToStr | Builtin::U64ToStr => format!("{a}.to_string()"),
+            Builtin::U8ToU32 => format!("u32::from({a})"),
+            Builtin::U8ToU64 | Builtin::U32ToU64 => format!("u64::from({a})"),
+            Builtin::U8ToI64 | Builtin::U32ToI64 => format!("i64::from({a})"),
+            Builtin::U64ToI64 => format!("i64::try_from({a}).ok()"),
+            Builtin::I64ToU64 => format!("u64::try_from({a}).ok()"),
+            Builtin::U64ToU32 | Builtin::I64ToU32 => format!("u32::try_from({a}).ok()"),
+            Builtin::U64ToU8 | Builtin::U32ToU8 | Builtin::I64ToU8 => {
+                format!("u8::try_from({a}).ok()")
+            }
+            Builtin::ParseU64Bytes => format!("axiom_rt::parse_u64_bytes(&{a})"),
+            Builtin::Assert => format!("assert!({a}, \"Axiom assertion failed\")"),
+            Builtin::IsOk => format!("{a}.is_ok()"),
+            Builtin::IsErr => format!("{a}.is_err()"),
+            Builtin::UnwrapOk => format!("{a}.expect(\"Axiom unwrap_ok on Err\")"),
+            Builtin::IsSome => format!("{a}.is_some()"),
+            Builtin::IsNone => format!("{a}.is_none()"),
+            Builtin::UnwrapSome => format!("{a}.expect(\"Axiom unwrap_some on None\")"),
         }
     }
 
@@ -1069,10 +1109,9 @@ impl<'a> Generator<'a> {
 
     fn rust_type(&self, ty: &Type) -> String {
         match self.checked.resolve_named(ty) {
-            Type::U8 => "u8".to_string(),
-            Type::U32 => "u32".to_string(),
-            Type::U64 => "u64".to_string(),
-            Type::I64 => "i64".to_string(),
+            int @ (Type::U8 | Type::U32 | Type::U64 | Type::I64) => {
+                int.integer().unwrap().rust_name().into()
+            }
             Type::F64 => "f64".to_string(),
             Type::Bool => "bool".to_string(),
             Type::Str => "String".to_string(),
@@ -1104,6 +1143,21 @@ const RUST_KEYWORDS: &[&str] = &[
     "priv", "try", "typeof", "unsized", "virtual", "yield",
 ];
 
+fn missing_capability(name: &str) -> String {
+    format!(
+        "compile_error!({:?})",
+        format!("missing Axiom capability {name}")
+    )
+}
+
+fn conjunction(checks: Vec<String>) -> String {
+    match checks.len() {
+        0 => "true".into(),
+        1 => checks.into_iter().next().unwrap(),
+        _ => format!("({})", checks.join(" && ")),
+    }
+}
+
 fn rust_ident(name: &str) -> String {
     if RUST_KEYWORDS.contains(&name) {
         format!("r#{name}")
@@ -1134,7 +1188,11 @@ fn ts_type(checked: &CheckedProgram, ty: &Type) -> String {
     }
 }
 
-fn generate_ts_declarations(program: &Program, checked: &CheckedProgram) -> String {
+fn generate_ts_declarations(
+    program: &Program,
+    checked: &CheckedProgram,
+    wrappers: &HashSet<String>,
+) -> String {
     let mut out = String::from("// Auto-generated TypeScript declarations from Axiom\n\n");
     for item in &program.items {
         match item {
@@ -1187,7 +1245,7 @@ fn generate_ts_declarations(program: &Program, checked: &CheckedProgram) -> Stri
                     variants.join(" | ")
                 ));
             }
-            Item::Fn(f) if f.name != "main" => {
+            Item::Fn(f) if f.is_pub && f.name != "main" => {
                 if let Some(sig) = checked.fns.get(&f.name) {
                     let params: Vec<String> = sig
                         .value_params()
@@ -1200,11 +1258,7 @@ fn generate_ts_declarations(program: &Program, checked: &CheckedProgram) -> Stri
                         params.join(", "),
                         ret_ts
                     ));
-                    let has_guards = !f.requires.is_empty()
-                        || sig.value_params().any(|(_, ty)| {
-                            matches!(ty, Type::Named(name) if checked.aliases.get(name).and_then(|a| a.predicate.as_ref()).is_some())
-                        });
-                    if has_guards {
+                    if wrappers.contains(&f.name) {
                         out.push_str(&format!(
                             "export function {}_checked({}): {{ ok: true; value: {} }} | {{ ok: false; error: string }};\n",
                             f.name,
@@ -1274,6 +1328,13 @@ fn main() -> Unit { return (); }
         assert!(code.contains("axiom_main()"));
         assert!(code.contains("pub fn Article_parse_json"));
         assert!(code.contains("u8::try_from") || code.contains("u32::try_from"));
+    }
+
+    #[test]
+    fn codegen_cannot_synthesize_missing_capabilities() {
+        let code = generate_source("fn read(cap clock: Clock) -> I64 { return clock_now(); } fn bad() -> I64 { return read() + clock_now(); }");
+        assert_eq!(code.matches("compile_error!").count(), 2);
+        assert!(!code.contains("Clock::default()"));
     }
 
     #[test]
@@ -1363,7 +1424,7 @@ fn demo() -> Map[Str, U64] {
         let source = r#"
 type FeeBps = U64 where (self <= 10000);
 
-fn compute_fee(amount: U64, bps: FeeBps) -> U64
+pub fn compute_fee(amount: U64, bps: FeeBps) -> U64
     requires (amount <= 1000000000000)
     ensures (result <= amount)
 {

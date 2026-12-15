@@ -1,0 +1,207 @@
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::rc::Rc;
+
+/// One Z3 process with function-local declarations and explicit response delimiters.
+pub(super) struct Z3Session {
+    child: Child,
+    stdin: ChildStdin,
+    stdout: BufReader<ChildStdout>,
+}
+
+impl Z3Session {
+    pub(super) fn spawn(timeout_ms: u64) -> Result<Self, String> {
+        let timeout = format!("-t:{timeout_ms}");
+        let mut child = Command::new("z3")
+            .args(["-smt2", "-in", &timeout])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .map_err(|e| format!("failed to spawn z3: {e}"))?;
+        let mut stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| "z3 stdin unavailable".to_string())?;
+        stdin
+            .write_all(b"(set-logic ALL)\n")
+            .map_err(|e| format!("failed to write to z3: {e}"))?;
+        let stdout = BufReader::new(
+            child
+                .stdout
+                .take()
+                .ok_or_else(|| "z3 stdout unavailable".to_string())?,
+        );
+        Ok(Self {
+            child,
+            stdin,
+            stdout,
+        })
+    }
+
+    fn exchange(&mut self, script: &str) -> Result<String, String> {
+        self.stdin
+            .write_all(script.as_bytes())
+            .and_then(|()| self.stdin.write_all(b"(echo \"AXIOM_QUERY_DONE\")\n"))
+            .map_err(|e| format!("failed to write to z3: {e}"))?;
+        self.stdin
+            .flush()
+            .map_err(|e| format!("failed to flush z3 input: {e}"))?;
+
+        let mut output = String::new();
+        loop {
+            let mut line = String::new();
+            let read = self
+                .stdout
+                .read_line(&mut line)
+                .map_err(|e| format!("failed to read z3 output: {e}"))?;
+            if read == 0 {
+                return Err("z3 terminated unexpectedly".to_string());
+            }
+            if line.trim() == "AXIOM_QUERY_DONE" {
+                break;
+            }
+            output.push_str(&line);
+        }
+        Ok(output)
+    }
+
+    fn solve(&mut self, script: &str) -> Result<String, String> {
+        let mut output = self.exchange(script)?;
+        let result = match output.trim() {
+            "sat" => {
+                let model = self.exchange("(get-model)\n")?;
+                if !model.trim().starts_with('(') || model.trim().starts_with("(error") {
+                    Err(format!("invalid Z3 model: {model}"))
+                } else {
+                    output.push_str(&model);
+                    Ok(output)
+                }
+            }
+            "unsat" | "unknown" => Ok(output),
+            _ => Err(format!("unexpected Z3 response: {output}")),
+        };
+        self.stdin
+            .write_all(b"(pop 1)\n")
+            .map_err(|e| e.to_string())?;
+        result
+    }
+
+    pub(super) fn query(
+        &mut self,
+        decls: &[String],
+        assumptions: &str,
+        goal: &str,
+    ) -> Result<String, String> {
+        self.solve(&format!(
+            "(push 1)\n{}\n(assert (not (=> {assumptions} {goal})))\n(check-sat)\n",
+            decls.join("\n")
+        ))
+    }
+
+    // Scope declarations once per function. Each path assumption owns a frame,
+    // so moving to a sibling drops exactly the suffix that no longer holds.
+    // A goal always has its own temporary frame, popped by solve().
+    pub(super) fn check_path(
+        &mut self,
+        decls: Option<&[String]>,
+        previous: &[Rc<str>],
+        current: &[Rc<str>],
+        goal: &str,
+    ) -> Result<String, String> {
+        let mut script = String::new();
+        if let Some(decls) = decls {
+            script.push_str("(push 1)\n");
+            script.push_str(&decls.join("\n"));
+            script.push('\n');
+        }
+        let shared = previous
+            .iter()
+            .zip(current)
+            .take_while(|(x, y)| Rc::ptr_eq(x, y))
+            .count();
+        if previous.len() > shared {
+            script.push_str(&format!("(pop {})\n", previous.len() - shared));
+        }
+        for assumption in &current[shared..] {
+            script.push_str(&format!("(push 1)\n(assert {assumption})\n"));
+        }
+        script.push_str(&format!("(push 1)\n(assert (not {goal}))\n(check-sat)\n"));
+        self.solve(&script)
+    }
+
+    pub(super) fn end_paths(&mut self, depth: usize) -> Result<(), String> {
+        let output = self.exchange(&format!("(pop {})\n", depth + 1))?;
+        if !output.trim().is_empty() {
+            return Err(format!("failed to close Z3 scope: {output}"));
+        }
+        Ok(())
+    }
+
+    pub(super) fn check_sat(
+        &mut self,
+        decls: &[String],
+        assumptions: &str,
+    ) -> Result<bool, String> {
+        let output = self.exchange(&format!(
+            "(push 1)\n{}\n(assert {assumptions})\n(check-sat)\n(pop 1)\n",
+            decls.join("\n")
+        ))?;
+        match output.trim() {
+            "sat" => Ok(true),
+            "unsat" => Ok(false),
+            other => Err(format!("inconclusive satisfiability check: {other}")),
+        }
+    }
+}
+
+impl Drop for Z3Session {
+    fn drop(&mut self) {
+        let _ = self.stdin.write_all(b"(exit)\n");
+        let _ = self.stdin.flush();
+        let _ = self.child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_paths_match_independent_queries() {
+        if crate::z3_version().is_none() {
+            return;
+        }
+        let mut incremental = Z3Session::spawn(5000).unwrap();
+        let mut isolated = Z3Session::spawn(5000).unwrap();
+        let decls = ["(declare-const x Int)".to_string()];
+        let base = Rc::<str>::from("(>= x 0)");
+        let paths = [
+            vec![base.clone(), Rc::from("(= x 1)")],
+            vec![base.clone(), Rc::from("(= x 2)")],
+            vec![base],
+            vec![],
+        ];
+        for _ in 0..2 {
+            let mut previous: &[Rc<str>] = &[];
+            for (i, path) in paths.iter().enumerate() {
+                for goal in ["(= x 1)", "(>= x 0)", "(< x 0)"] {
+                    let independent = isolated
+                        .query(&decls, &format!("(and true {})", path.join(" ")), goal)
+                        .unwrap();
+                    let shared = incremental
+                        .check_path(
+                            (i == 0 && previous.is_empty()).then_some(&decls),
+                            previous,
+                            path,
+                            goal,
+                        )
+                        .unwrap();
+                    assert_eq!(independent.lines().next(), shared.lines().next());
+                    previous = path;
+                }
+            }
+            incremental.end_paths(previous.len()).unwrap();
+        }
+    }
+}

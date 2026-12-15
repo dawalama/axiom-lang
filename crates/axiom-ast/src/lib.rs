@@ -1,8 +1,10 @@
 //! Canonical AST for the Axiom language plus shared diagnostics.
 //!
 //! The AST is the single source of truth: text (`.ax`) is parsed into it and
-//! agents may emit it directly as JSON (`.ax.json`). Every node carries a
+//! agents may inspect it as JSON. Every node carries a
 //! stable `NodeId` so diagnostics can point at exact AST nodes.
+
+pub mod visit;
 
 use std::fmt;
 
@@ -625,7 +627,28 @@ pub struct Diagnostic {
     pub suggested_fix_kind: Option<String>,
 }
 
+/// Only explicitly recognized failures count as evidence in CI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailureKind {
+    Compatibility,
+    Contract,
+    Safety,
+    Inconclusive,
+}
+
 impl Diagnostic {
+    pub fn failure_kind(&self) -> FailureKind {
+        match self.id.as_str() {
+            "AX-COMPAT-001" | "AX-COMPAT-002" | "AX-COMPAT-003" | "AX-COMPAT-004"
+            | "AX-COMPAT-005" => FailureKind::Compatibility,
+            "AX-PROOF-001" | "AX-PROOF-002" | "AX-PROOF-004" | "AX-PROOF-007" | "AX-PROOF-008"
+            | "AX-PROOF-009" => FailureKind::Contract,
+            "AX-PROOF-003" | "AX-PROOF-005" | "AX-PROOF-006" | "AX-PROOF-011" | "AX-PROOF-012"
+            | "AX-TERM-002" | "AX-TERM-003" => FailureKind::Safety,
+            _ => FailureKind::Inconclusive,
+        }
+    }
+
     pub fn error(id: &str, category: &str, message: impl Into<String>) -> Self {
         Self {
             id: id.to_string(),
@@ -693,5 +716,20 @@ impl fmt::Display for Diagnostic {
             ),
             None => write!(f, "{sev}[{}]: {}", self.id, self.message),
         }
+    }
+}
+
+#[test]
+fn unknown_diagnostics_never_count_as_verification_evidence() {
+    for id in [
+        "AX-SMT-002",
+        "AX-PROOF-999",
+        "AX-COMPAT-999",
+        "AX-INTERNAL-001",
+    ] {
+        assert_eq!(
+            Diagnostic::error(id, "test", "test").failure_kind(),
+            FailureKind::Inconclusive
+        );
     }
 }

@@ -1,33 +1,43 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-UPSTREAM="/tmp/node-semver"
-UPSTREAM_COMMIT="b37b033"
-OUT_LIB="/tmp/semver-axiom-lib"
+REPOSITORY="npm/node-semver"
+UPSTREAM_COMMIT="b37b033b585ad5e575afeccadb426ea41bc6cea4"
+source "$ROOT/benchmarks/audit_setup.sh"
 
-if [ ! -d "$UPSTREAM" ]; then
-  git clone --filter=blob:none https://github.com/npm/node-semver.git "$UPSTREAM"
-fi
-git -C "$UPSTREAM" fetch --quiet origin "$UPSTREAM_COMMIT" || true
-git -C "$UPSTREAM" checkout --quiet "$UPSTREAM_COMMIT"
-ACTUAL_COMMIT="$(git -C "$UPSTREAM" rev-parse --short HEAD)"
-if [ "$ACTUAL_COMMIT" != "$UPSTREAM_COMMIT" ]; then
-  echo "ERROR: expected upstream commit $UPSTREAM_COMMIT, got $ACTUAL_COMMIT" >&2
-  exit 1
-fi
-echo "Pinned upstream commit: $ACTUAL_COMMIT"
-echo "axiomc SHA-256:         $(shasum -a 256 "$ROOT/target/debug/axiomc" | awk '{print $1}')"
 
 echo "=== 1. Verify semver.ax under --profile=verified-release ==="
 "$ROOT/target/debug/axiomc" build "$ROOT/benchmarks/semver-audit/semver.ax" --profile=verified-release --target=rust-lib --out-dir "$OUT_LIB"
 
 echo "=== 2. Reproduce upstream node-semver findings locally ==="
 node -e '
-const semver = require("/tmp/node-semver");
-const v1 = semver.inc("9007199254740991.0.0", "major");
-console.log("inc(MAX_SAFE, major) =", v1, "valid =", semver.valid(v1));
-console.log("compare(1.0.0-9007199254740992, 1.0.0-9007199254740993) =", semver.compare("1.0.0-9007199254740992", "1.0.0-9007199254740993"));
-console.log("satisfies(MAX_SAFE.0.0, ^MAX_SAFE.0.0) =", semver.satisfies("9007199254740991.0.0", "^9007199254740991.0.0"));
+const semver = require(process.env.UPSTREAM);
+const assert = require("node:assert/strict");
+const m = Number.MAX_SAFE_INTEGER;
+for (const [part, version] of [["major", x => x+".0.0"], ["minor", x => "1."+x+".0"], ["patch", x => "1.0."+x]]) {
+  assert.equal(semver.inc(version(m-1), part), version(m));
+  const invalid = version(m+1);
+  assert.equal(semver.inc(version(m), part), invalid);
+  assert.equal(semver.valid(invalid), null);
+  assert.equal(semver.inc(invalid, part), null);
+  const instance = new semver.SemVer(version(m));
+  assert.equal(instance.inc(part).inc(part).version, invalid);
+}
+const a = BigInt(m)+1n, b = a+1n;
+const pre = x => "1.0.0-"+x;
+assert.equal(semver.valid(pre(a)), pre(a));
+assert.equal(semver.valid(pre(b)), pre(b));
+assert.equal(semver.compare(pre(m-1), pre(m)), -1);
+assert.equal(semver.compare(pre(a), pre(b)), 0);
+assert.equal(semver.eq(pre(a), pre(b)), true);
+for (const [op, v] of [["^", m+".0.0"], ["~", "1."+m+".0"]]) {
+  assert.equal(semver.validRange(op+v), null);
+  assert.equal(semver.satisfies(v, op+v), false);
+}
+assert(semver.satisfies(m+".0.0", "~"+m+".0.0"));
+assert(semver.satisfies("1."+m+".0", "^1."+m+".0"));
+console.log("Confirmed increment, numeric precedence and range findings");
+
 '
 
 echo "=== 3. Run 1,045-case differential equivalence vs upstream node-semver ==="
@@ -45,6 +55,14 @@ fn diff_str(d: DiffKind) -> &'static str {
     }
 }
 fn main() {
+    let max = Version { major: 9_007_199_254_740_991, minor: 0, patch: 0, has_pre: false, pre_num: 0 };
+    assert!(semver::inc(max.clone(), ReleaseType::Major).is_err());
+    assert!(semver::satisfies(max.clone(), CompOp::Caret, max));
+    let minor = Version { major: 1, minor: 9_007_199_254_740_991, patch: 0, has_pre: false, pre_num: 0 };
+    assert!(semver::inc(minor.clone(), ReleaseType::Minor).is_err());
+    assert!(semver::satisfies(minor.clone(), CompOp::Tilde, minor));
+    let pre = |pre_num| Version { major: 1, minor: 0, patch: 0, has_pre: true, pre_num };
+    assert_eq!(semver::compare(pre(9_007_199_254_740_992), pre(9_007_199_254_740_993)), -1);
     let versions = vec![
         Version { major: 0, minor: 0, patch: 0, has_pre: false, pre_num: 0 },
         Version { major: 0, minor: 0, patch: 0, has_pre: true, pre_num: 1 },
@@ -71,11 +89,11 @@ fn main() {
     }}
 }
 EOF
-cargo run --offline --manifest-path "$OUT_LIB/Cargo.toml" --example diff_runner > /tmp/axiom_semver_out.txt
+cargo run --offline --manifest-path "$OUT_LIB/Cargo.toml" --example diff_runner > "$VECTORS"
 node -e '
 const fs = require("fs");
-const semver = require("/tmp/node-semver");
-const lines = fs.readFileSync("/tmp/axiom_semver_out.txt", "utf8").trim().split("\n");
+const semver = require(process.env.UPSTREAM);
+const lines = fs.readFileSync(process.env.VECTORS, "utf8").trim().split("\n");
 let total = 0, matched = 0;
 for (const line of lines) {
   const p = line.split("|");
@@ -85,5 +103,5 @@ for (const line of lines) {
   else if (p[0] === "SAT" && p[4] === String(semver.satisfies(p[1], p[2] + p[3]))) matched++;
 }
 console.log(`Differential equivalence: ${matched}/${total} matched`);
-if (matched !== total) process.exit(1);
+if (total !== 1045 || matched !== total) process.exit(1);
 '

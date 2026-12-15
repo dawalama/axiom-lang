@@ -1,0 +1,1570 @@
+use super::*;
+use axiom_parser::parse;
+
+fn verify_source(source: &str) -> VerifyResult {
+    verify_source_with(source, VerifyOptions::default())
+}
+
+fn verify_source_with(source: &str, options: VerifyOptions) -> VerifyResult {
+    let parsed = parse(source);
+    assert!(
+        parsed.diagnostics.is_empty(),
+        "unexpected parse errors: {:?}",
+        parsed.diagnostics
+    );
+    let typed = axiom_types::check(&parsed.program);
+    assert!(
+        !typed.has_errors(),
+        "unexpected type errors: {:?}",
+        typed.diagnostics
+    );
+    verify(&parsed.program, &typed.program, &typed.expr_types, &options)
+}
+
+#[test]
+fn checks_assertions_extractions_and_spec_cycles() {
+    if skip_without_z3() {
+        return;
+    }
+    for (src, id) in [
+            ("fn f(x: U64) -> U64 ensures (result == 1) { assert(false); return x; }", "AX-PROOF-011"),
+            ("type T = U64 where (valid(self)); fn valid(x: T) -> Bool { return true; }", "AX-PROOF-010"),
+            ("fn f(x: Option[U64]) -> U64 { return unwrap_some(x); }", "AX-PROOF-012"),
+            ("fn f(x: Result[U64, Str]) -> U64 { return unwrap_ok(x); }", "AX-PROOF-012"),
+            ("fn f(x: U64) -> Bool requires (g(x)) { return true; } fn g(x: U64) -> Bool ensures (f(x)) { return true; }", "AX-PROOF-010"),
+        ] {
+            let r = verify_source(src);
+            assert!(r.diagnostics.iter().any(|d| d.id == id), "{src}: {:?}", r.diagnostics);
+        }
+    let r = verify_source("fn f(x: Option[U64]) -> U64 requires (is_some(x)) { assert(is_some(x)); return unwrap_some(x); }");
+    assert!(!r.has_errors(), "{:?}", r.diagnostics);
+}
+
+#[test]
+fn for_loop_exits_do_not_restore_old_assignments() {
+    if skip_without_z3() {
+        return;
+    }
+    for jump in ["break", "continue"] {
+        let source = format!(
+            "fn f(xs: List[U64]) -> U64 ensures (result == 0) {{
+                let n: U64 = 0;
+                for x in (xs) {{ n = 1; {jump}; }}
+                return n;
+            }}"
+        );
+        let result = verify_source(&source);
+        assert!(
+            result.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+            "{jump}: {:?}",
+            result.diagnostics
+        );
+    }
+}
+
+#[test]
+fn missing_semantic_data_fails_closed() {
+    if skip_without_z3() {
+        return;
+    }
+    let p = parse("fn f(x: U64) -> U64 { return x; }").program;
+    let typed = axiom_types::check(&p);
+    for checked in [&typed.program, &CheckedProgram::default()] {
+        let r = verify(&p, checked, &BTreeMap::new(), &VerifyOptions::default());
+        assert!(r.diagnostics.iter().any(|d| d.id == "AX-SMT-005"));
+    }
+}
+
+fn skip_without_z3() -> bool {
+    if z3_version().is_none() {
+        eprintln!("z3 not installed; skipping");
+        return true;
+    }
+    false
+}
+
+#[test]
+fn proves_clamp_postconditions() {
+    if skip_without_z3() {
+        return;
+    }
+    let result = verify_source(
+        r#"
+fn clamp(x: I64) -> I64 ensures (result >= 0) ensures (result <= 10) {
+    if (x < 0) {
+        return 0;
+    } else {
+        if (x > 10) {
+            return 10;
+        } else {
+            return x;
+        }
+    }
+}
+"#,
+    );
+    assert!(!result.has_errors(), "{:?}", result.diagnostics);
+    assert!(result.proved >= 6, "proved: {}", result.proved);
+}
+
+#[test]
+fn catches_failed_postcondition_with_counterexample() {
+    if skip_without_z3() {
+        return;
+    }
+    let result = verify_source("fn bad(x: I64) -> I64 ensures (result > 0) { return x; }");
+    assert!(result.has_errors(), "{:?}", result.diagnostics);
+    let diag = result
+        .diagnostics
+        .iter()
+        .find(|d| d.id == "AX-PROOF-001")
+        .expect("expected AX-PROOF-001");
+    let model = diag.solver_counterexample.as_ref().expect("counterexample");
+    assert!(model.get("x").is_some(), "model: {model}");
+}
+
+#[test]
+fn catches_unproven_precondition() {
+    if skip_without_z3() {
+        return;
+    }
+    let result = verify_source(
+        r#"
+fn need_pos(x: I64) -> I64 requires (x > 0) { return x; }
+fn caller(y: I64) -> I64 { return need_pos(y); }
+"#,
+    );
+    assert!(
+        result.diagnostics.iter().any(|d| d.id == "AX-PROOF-002"),
+        "{:?}",
+        result.diagnostics
+    );
+}
+
+#[test]
+fn proves_precondition_with_guard() {
+    if skip_without_z3() {
+        return;
+    }
+    let result = verify_source(
+        r#"
+fn need_pos(x: I64) -> I64 requires (x > 0) { return x; }
+fn caller(y: I64) -> I64 {
+    if (y > 0) {
+        return need_pos(y);
+    } else {
+        return 0;
+    }
+}
+"#,
+    );
+    assert!(!result.has_errors(), "{:?}", result.diagnostics);
+}
+
+#[test]
+fn catches_division_by_zero() {
+    if skip_without_z3() {
+        return;
+    }
+    let result = verify_source("fn divide(a: I64, b: I64) -> I64 { return a / b; }");
+    assert!(
+        result.diagnostics.iter().any(|d| d.id == "AX-PROOF-003"),
+        "{:?}",
+        result.diagnostics
+    );
+}
+
+#[test]
+fn proves_safe_divide_from_prd() {
+    if skip_without_z3() {
+        return;
+    }
+    let result = verify_source(
+        r#"
+fn safe_divide(a: I64, b: I64) -> I64
+    requires (b != 0)
+    ensures (result * b <= a)
+{
+    return a / b;
+}
+"#,
+    );
+    assert!(!result.has_errors(), "{:?}", result.diagnostics);
+}
+
+#[test]
+fn rejects_empty_title_refinement() {
+    if skip_without_z3() {
+        return;
+    }
+    let result = verify_source(
+        r#"
+type Title = Str where (utf8_len(self) >= 1 and utf8_len(self) <= 200);
+fn make() -> Title { return ""; }
+"#,
+    );
+    assert!(
+        result.diagnostics.iter().any(|d| d.id == "AX-PROOF-004"),
+        "{:?}",
+        result.diagnostics
+    );
+}
+
+#[test]
+fn accepts_valid_title_refinement() {
+    if skip_without_z3() {
+        return;
+    }
+    let result = verify_source(
+        r#"
+type Title = Str where (utf8_len(self) >= 1 and utf8_len(self) <= 200);
+fn make() -> Title { return "hello"; }
+"#,
+    );
+    assert!(!result.has_errors(), "{:?}", result.diagnostics);
+}
+
+#[test]
+fn assumes_refinement_when_matching_payload() {
+    if skip_without_z3() {
+        return;
+    }
+    let result = verify_source(
+        r#"
+type Title = Str where (utf8_len(self) >= 1);
+fn extract(r: Result[Title, Str]) -> Str ensures (utf8_len(result) >= 0) {
+    match (r) {
+        Ok(t) => { return t; },
+        Err(e) => { return e; },
+    }
+}
+"#,
+    );
+    assert!(!result.has_errors(), "{:?}", result.diagnostics);
+}
+
+#[test]
+fn proves_terminating_loop_metric() {
+    if skip_without_z3() {
+        return;
+    }
+    let result = verify_source(
+        r#"
+fn count(n: U64) -> U64 {
+    let i: U64 = 0;
+    while (i < n) decreases (n - i) {
+        i = i + 1;
+    }
+    return i;
+}
+"#,
+    );
+    assert!(!result.has_errors(), "{:?}", result.diagnostics);
+    assert!(result.proved >= 2, "proved: {}", result.proved);
+}
+
+#[test]
+fn catches_non_decreasing_metric() {
+    if skip_without_z3() {
+        return;
+    }
+    let result = verify_source(
+        r#"
+fn spin(n: U64) -> U64 {
+    let i: U64 = 0;
+    while (i < n) decreases (i) {
+        i = i + 1;
+    }
+    return i;
+}
+"#,
+    );
+    assert!(
+        result.diagnostics.iter().any(|d| d.id == "AX-TERM-003"),
+        "{:?}",
+        result.diagnostics
+    );
+}
+
+#[test]
+fn strict_termination_requires_metric() {
+    if skip_without_z3() {
+        return;
+    }
+    let source = r#"
+fn count(n: U64) -> U64 {
+    let i: U64 = 0;
+    while (i < n) { i = i + 1; }
+    return i;
+}
+"#;
+    let lenient = verify_source(source);
+    assert!(
+        !lenient.diagnostics.iter().any(|d| d.id == "AX-TERM-001"),
+        "{:?}",
+        lenient.diagnostics
+    );
+    let strict = verify_source_with(
+        source,
+        VerifyOptions {
+            strict_termination: true,
+            ..VerifyOptions::default()
+        },
+    );
+    assert!(
+        strict.diagnostics.iter().any(|d| d.id == "AX-TERM-001"),
+        "{:?}",
+        strict.diagnostics
+    );
+}
+
+#[test]
+fn catches_refinement_violation_on_assignment() {
+    if skip_without_z3() {
+        return;
+    }
+    let result = verify_source(
+        r#"
+type Positive = I64 where (self > 0);
+fn f() -> I64 {
+    let x: Positive = 1;
+    x = -5;
+    return 0;
+}
+"#,
+    );
+    assert!(
+        result.diagnostics.iter().any(|d| d.id == "AX-PROOF-004"),
+        "{:?}",
+        result.diagnostics
+    );
+}
+
+#[test]
+fn catches_refinement_violation_at_call_site() {
+    if skip_without_z3() {
+        return;
+    }
+    let result = verify_source(
+        r#"
+type Positive = I64 where (self > 0);
+fn need(x: Positive) -> I64 { return x; }
+fn caller(y: I64) -> I64 { return need(y); }
+"#,
+    );
+    assert!(
+        result.diagnostics.iter().any(|d| d.id == "AX-PROOF-004"),
+        "{:?}",
+        result.diagnostics
+    );
+}
+
+#[test]
+fn proves_call_site_refinement_with_guard() {
+    if skip_without_z3() {
+        return;
+    }
+    let result = verify_source(
+        r#"
+type Positive = I64 where (self > 0);
+fn need(x: Positive) -> I64 { return x; }
+fn caller(y: I64) -> I64 {
+    if (y > 0) { return need(y); } else { return 0; }
+}
+"#,
+    );
+    assert!(!result.has_errors(), "{:?}", result.diagnostics);
+}
+
+#[test]
+fn does_not_assume_negated_condition_after_non_returning_if() {
+    if skip_without_z3() {
+        return;
+    }
+    let result = verify_source(
+        r#"
+fn f(x: I64) -> I64 ensures (result <= 0) {
+    if (x > 0) {
+        let y: I64 = x;
+    }
+    return x;
+}
+"#,
+    );
+    assert!(
+        result.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+        "{:?}",
+        result.diagnostics
+    );
+}
+
+#[test]
+fn checks_loop_body_for_arbitrary_iterations() {
+    if skip_without_z3() {
+        return;
+    }
+    let result = verify_source(
+        r#"
+fn f(n: U64) -> U64 {
+    let i: U64 = 0;
+    while (i < n) decreases (n - i) {
+        let d: U64 = 10 / (i - 1);
+        i = i + 1;
+    }
+    return i;
+}
+"#,
+    );
+    assert!(
+        result.diagnostics.iter().any(|d| d.id == "AX-PROOF-003"),
+        "{:?}",
+        result.diagnostics
+    );
+}
+
+#[test]
+fn catches_unproven_index_bounds() {
+    if skip_without_z3() {
+        return;
+    }
+    let result = verify_source("fn f(items: List[U64], i: U64) -> U64 { return items[i]; }");
+    assert!(
+        result.diagnostics.iter().any(|d| d.id == "AX-PROOF-005"),
+        "{:?}",
+        result.diagnostics
+    );
+}
+
+#[test]
+fn proves_guarded_index_bounds() {
+    if skip_without_z3() {
+        return;
+    }
+    let result = verify_source(
+        r#"
+fn f(items: List[U64], i: U64) -> U64 {
+    if (i < list_len(items)) {
+        return items[i];
+    } else {
+        return 0;
+    }
+}
+"#,
+    );
+    assert!(!result.has_errors(), "{:?}", result.diagnostics);
+}
+
+#[test]
+fn utf8_len_counts_bytes() {
+    if skip_without_z3() {
+        return;
+    }
+    // "éé" is 2 characters but 4 UTF-8 bytes.
+    let result = verify_source(
+        r#"
+type Short = Str where (utf8_len(self) <= 2);
+fn f() -> Short { return "éé"; }
+"#,
+    );
+    assert!(
+        result.diagnostics.iter().any(|d| d.id == "AX-PROOF-004"),
+        "{:?}",
+        result.diagnostics
+    );
+    let ok = verify_source(
+        r#"
+type Short = Str where (utf8_len(self) <= 2);
+fn f() -> Short { return "ab"; }
+"#,
+    );
+    assert!(!ok.has_errors(), "{:?}", ok.diagnostics);
+}
+
+#[test]
+fn proves_postcondition_after_if_else_reassignment() {
+    if skip_without_z3() {
+        return;
+    }
+    // Regression test from LLM eval: reassigning a local variable across
+    // if/else branches must preserve path precision via SMT `(ite ...)`.
+    let result = verify_source(
+        r#"
+fn compute_quota(max_requests: U64, current_count: U64) -> U64
+    ensures (result <= max_requests)
+{
+    let remaining: U64 = 0;
+    if (current_count < max_requests) {
+        remaining = max_requests - current_count;
+    } else {
+        remaining = 0;
+    }
+    return remaining;
+}
+"#,
+    );
+    assert!(!result.has_errors(), "{:?}", result.diagnostics);
+}
+
+#[test]
+fn catches_vacuous_contradictory_preconditions() {
+    if skip_without_z3() {
+        return;
+    }
+    let result = verify_source(
+        r#"
+fn impossible(x: I64) -> I64
+    requires (x > 10)
+    requires (x < 5)
+    ensures (result == 999)
+{
+    return x;
+}
+"#,
+    );
+    assert!(
+        result.diagnostics.iter().any(|d| d.id == "AX-SPEC-001"),
+        "{:?}",
+        result.diagnostics
+    );
+}
+
+#[test]
+fn prove_overflow_catches_and_proves_bounds() {
+    if skip_without_z3() {
+        return;
+    }
+    let run_with_overflow = |src: &str| {
+        let parsed = parse(src);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let typed = axiom_types::check(&parsed.program);
+        assert!(!typed.has_errors(), "{:?}", typed.diagnostics);
+        verify(
+            &parsed.program,
+            &typed.program,
+            &typed.expr_types,
+            &VerifyOptions {
+                prove_overflow: true,
+                ..VerifyOptions::default()
+            },
+        )
+    };
+    let bad = run_with_overflow("fn inc(x: U64) -> U64 { return x + 1; }");
+    assert!(
+        bad.diagnostics.iter().any(|d| d.id == "AX-PROOF-006"),
+        "{:?}",
+        bad.diagnostics
+    );
+    let good = run_with_overflow("fn inc(x: U64) -> U64 requires (x < 1000) { return x + 1; }");
+    assert!(!good.has_errors(), "{:?}", good.diagnostics);
+}
+
+#[test]
+fn check_compat_blocks_agent_gaming_and_allows_valid_refactors() {
+    if skip_without_z3() {
+        return;
+    }
+    let run_compat = |old_src: &str, new_src: &str| {
+        let old_p = parse(old_src);
+        let new_p = parse(new_src);
+        assert!(old_p.diagnostics.is_empty());
+        assert!(new_p.diagnostics.is_empty());
+        let old_t = axiom_types::check(&old_p.program);
+        let new_t = axiom_types::check(&new_p.program);
+        assert!(!old_t.has_errors());
+        assert!(!new_t.has_errors());
+        check_compat(
+            &old_p.program,
+            &old_t.program,
+            &old_t.expr_types,
+            &new_p.program,
+            &new_t.program,
+            &new_t.expr_types,
+            &VerifyOptions::default(),
+        )
+    };
+
+    let spec = r#"
+fn discount(price: U64, pct: U64) -> U64
+    requires (pct <= 100)
+    ensures (result <= price)
+{
+    return (price * (100 - pct)) / 100;
+}
+"#;
+    // Gaming attempt 1: agent tightens precondition to pct == 0.
+    let tightened = r#"
+fn discount(price: U64, pct: U64) -> U64
+    requires (pct == 0)
+    ensures (result <= price)
+{
+    return price;
+}
+"#;
+    let r1 = run_compat(spec, tightened);
+    assert!(
+        r1.diagnostics.iter().any(|d| d.id == "AX-COMPAT-004"),
+        "{:?}",
+        r1.diagnostics
+    );
+
+    // Gaming attempt 2: agent weakens postcondition.
+    let weakened = r#"
+fn discount(price: U64, pct: U64) -> U64
+    requires (pct <= 100)
+{
+    return price;
+}
+"#;
+    let r2 = run_compat(spec, weakened);
+    assert!(
+        r2.diagnostics.iter().any(|d| d.id == "AX-COMPAT-005"),
+        "{:?}",
+        r2.diagnostics
+    );
+
+    // Gaming attempt 3: agent adds an unauthorized Logger capability.
+    let escalated = r#"
+fn discount(price: U64, pct: U64, cap log: Logger) -> U64
+    requires (pct <= 100)
+    ensures (result <= price)
+{
+    log("sneaky");
+    return (price * (100 - pct)) / 100;
+}
+"#;
+    let r3 = run_compat(spec, escalated);
+    assert!(
+        r3.diagnostics.iter().any(|d| d.id == "AX-COMPAT-003"),
+        "{:?}",
+        r3.diagnostics
+    );
+
+    // Valid refactor: same precondition, stronger postcondition.
+    let valid = r#"
+fn discount(price: U64, pct: U64) -> U64
+    requires (pct <= 100)
+    ensures (result <= price)
+    ensures (result >= 0)
+{
+    let off: U64 = (price * pct) / 100;
+    return price - off;
+}
+"#;
+    let r4 = run_compat(spec, valid);
+    assert!(!r4.has_errors(), "{:?}", r4.diagnostics);
+}
+
+#[test]
+fn proves_loop_invariant_and_postcondition() {
+    if skip_without_z3() {
+        return;
+    }
+    let result = verify_source(
+        r#"
+fn count_to(n: U64) -> U64
+    ensures (result == n)
+{
+    let i: U64 = 0;
+    while (i < n) invariant (i <= n) decreases (n - i) {
+        i = i + 1;
+    }
+    return i;
+}
+"#,
+    );
+    assert!(!result.has_errors(), "{:?}", result.diagnostics);
+}
+
+#[test]
+fn catches_broken_loop_invariant_entry_and_preservation() {
+    if skip_without_z3() {
+        return;
+    }
+    let bad_entry = verify_source(
+        r#"
+fn f(n: U64) -> U64 {
+    let i: U64 = 5;
+    while (i < n) invariant (i <= n) decreases (n - i) {
+        i = i + 1;
+    }
+    return i;
+}
+"#,
+    );
+    assert!(
+        bad_entry.diagnostics.iter().any(|d| d.id == "AX-PROOF-007"),
+        "{:?}",
+        bad_entry.diagnostics
+    );
+
+    let bad_step = verify_source(
+        r#"
+fn f(n: U64) -> U64 {
+    let i: U64 = 0;
+    while (i < n) invariant (i <= n) decreases (n - i) {
+        i = i + 2;
+    }
+    return i;
+}
+"#,
+    );
+    assert!(
+        bad_step.diagnostics.iter().any(|d| d.id == "AX-PROOF-008"),
+        "{:?}",
+        bad_step.diagnostics
+    );
+}
+
+#[test]
+fn warns_on_trivial_tautological_postcondition() {
+    if skip_without_z3() {
+        return;
+    }
+    // `result >= 0` is always true for any U64 regardless of body.
+    let result = verify_source("fn f(x: U64) -> U64 ensures (result >= 0) { return x; }");
+    assert!(!result.has_errors(), "{:?}", result.diagnostics);
+    assert!(
+        result.diagnostics.iter().any(|d| d.id == "AX-SPEC-002"),
+        "{:?}",
+        result.diagnostics
+    );
+}
+
+#[test]
+fn tcb_mutation_suite_catches_all_injected_bugs() {
+    if skip_without_z3() {
+        return;
+    }
+    let mutants: &[(&str, &str)] = &[
+            (
+                "broken conservation of funds",
+                "fn t(a: U64, b: U64, x: U64) -> U64 requires (x <= a) ensures (result + (b + x) == a + b) { return a - x + 1; }",
+            ),
+            (
+                "missing zero-divisor guard",
+                "fn d(a: I64, b: I64) -> I64 { return a / b; }",
+            ),
+            (
+                "off-by-one index bounds",
+                "fn g(b: Bytes, i: U64) -> U8 requires (i <= bytes_len(b)) { return b[i]; }",
+            ),
+            (
+                "non-decreasing loop metric",
+                "fn l(n: U64) -> U64 { let i: U64 = 0; while (i < n) decreases (n - i) { i = i; } return i; }",
+            ),
+            (
+                "refinement violated on reassign",
+                "type Pos = I64 where (self > 0); fn p() -> Pos { let x: Pos = 1; x = 0; return x; }",
+            ),
+            (
+                "wrong clamp upper bound",
+                "fn c(x: I64) -> I64 ensures (result <= 10) { if (x > 11) { return 10; } else { return x; } }",
+            ),
+        ];
+    for (label, code) in mutants {
+        let res = verify_source(code);
+        assert!(
+            res.has_errors(),
+            "TCB mutation `{label}` escaped verifier! diagnostics: {:?}",
+            res.diagnostics
+        );
+    }
+}
+
+#[test]
+fn short_circuit_and_or_guards_div_and_overflow() {
+    if skip_without_z3() {
+        return;
+    }
+    let code = r#"
+fn safe_checks(a: U64, b: U64, x: U64, y: U64) -> Bool {
+    if (b != 0 and a / b > 2) {
+        return true;
+    }
+    if (x >= y and x - y > 0) {
+        return true;
+    }
+    if (x < y or x - y == 0) {
+        return false;
+    }
+    return true;
+}
+"#;
+    let parsed = parse(code);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    let typed = axiom_types::check(&parsed.program);
+    assert!(!typed.has_errors(), "{:?}", typed.diagnostics);
+    let res = verify(
+        &parsed.program,
+        &typed.program,
+        &typed.expr_types,
+        &VerifyOptions {
+            prove_overflow: true,
+            ..VerifyOptions::default()
+        },
+    );
+    assert!(!res.has_errors(), "{:?}", res.diagnostics);
+}
+
+#[test]
+fn callee_spec_with_disjunctive_sub_does_not_emit_spurious_overflow() {
+    if skip_without_z3() {
+        return;
+    }
+    let code = r#"
+type Money = U64 where (self <= 1000000000);
+
+fn apply_coupon(sub: Money, coupon: Money) -> Money
+    ensures (coupon < sub or result == 0)
+    ensures (coupon >= sub or result == sub - coupon)
+{
+    if (coupon >= sub) {
+        return 0;
+    } else {
+        return sub - coupon;
+    }
+}
+
+fn caller(sub: Money, coupon: Money) -> Money
+    ensures (result <= sub)
+{
+    return apply_coupon(sub, coupon);
+}
+"#;
+    let parsed = parse(code);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    let typed = axiom_types::check(&parsed.program);
+    assert!(!typed.has_errors(), "{:?}", typed.diagnostics);
+    let res = verify(
+        &parsed.program,
+        &typed.program,
+        &typed.expr_types,
+        &VerifyOptions {
+            prove_overflow: true,
+            ..VerifyOptions::default()
+        },
+    );
+    assert!(!res.has_errors(), "{:?}", res.diagnostics);
+}
+
+#[test]
+fn struct_field_assumes_unsigned_base_bounds() {
+    if skip_without_z3() {
+        return;
+    }
+    let code = r#"
+type Money = U64 where (self <= 1000000000);
+type Qty = U64 where (self >= 1 and self <= 10000);
+
+struct Order {
+    unit_cents: Money,
+    qty: Qty,
+}
+
+fn order_total(o: Order) -> U64
+    ensures (result == o.unit_cents * o.qty)
+{
+    return o.unit_cents * o.qty;
+}
+"#;
+    let parsed = parse(code);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    let typed = axiom_types::check(&parsed.program);
+    assert!(!typed.has_errors(), "{:?}", typed.diagnostics);
+    let res = verify(
+        &parsed.program,
+        &typed.program,
+        &typed.expr_types,
+        &VerifyOptions {
+            prove_overflow: true,
+            ..VerifyOptions::default()
+        },
+    );
+    assert!(!res.has_errors(), "{:?}", res.diagnostics);
+}
+
+#[test]
+fn struct_invariant_proved_and_rejected() {
+    if skip_without_z3() {
+        return;
+    }
+    let ok = verify_source(
+        r#"
+struct Range {
+    lo: U64,
+    hi: U64,
+} invariant (self.lo <= self.hi)
+
+fn make_range(a: U64, b: U64) -> Range {
+    if (a <= b) {
+        return Range { lo: a, hi: b };
+    } else {
+        return Range { lo: b, hi: a };
+    }
+}
+
+fn span_len(r: Range) -> U64
+    ensures (result + r.lo == r.hi)
+{
+    return r.hi - r.lo;
+}
+"#,
+    );
+    assert!(!ok.has_errors(), "{:?}", ok.diagnostics);
+
+    let bad = verify_source(
+        r#"
+struct Range {
+    lo: U64,
+    hi: U64,
+} invariant (self.lo <= self.hi)
+
+fn bad_range(a: U64, b: U64) -> Range {
+    return Range { lo: a, hi: b };
+}
+"#,
+    );
+    assert!(
+        bad.diagnostics.iter().any(|d| d.id == "AX-PROOF-009"),
+        "{:?}",
+        bad.diagnostics
+    );
+}
+
+#[test]
+fn result_payload_specs_proved_and_rejected() {
+    if skip_without_z3() {
+        return;
+    }
+    let ok = verify_source(
+        r#"
+fn safe_sub(a: U64, b: U64) -> Result[U64, Str]
+    ensures (b <= a or is_err(result))
+    ensures (b > a or is_ok(result))
+    ensures (not is_ok(result) or unwrap_ok(result) == a - b)
+{
+    if (b > a) {
+        return Err("underflow");
+    }
+    return Ok(a - b);
+}
+"#,
+    );
+    assert!(!ok.has_errors(), "{:?}", ok.diagnostics);
+
+    let bad = verify_source(
+        r#"
+fn buggy_sub(a: U64, b: U64) -> Result[U64, Str]
+    ensures (not is_ok(result) or unwrap_ok(result) == a - b)
+{
+    if (b > a) {
+        return Err("underflow");
+    }
+    return Ok(a);
+}
+"#,
+    );
+    assert!(
+        bad.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+        "{:?}",
+        bad.diagnostics
+    );
+}
+
+#[test]
+fn string_literal_equality_and_distinctness() {
+    if skip_without_z3() {
+        return;
+    }
+    let ok = verify_source(
+        r#"
+fn lookup_rate(code: Str) -> Result[U64, Str]
+    ensures (code != "US-CA" or (is_ok(result) and unwrap_ok(result) == 825))
+    ensures (code != "US-OR" or (is_ok(result) and unwrap_ok(result) == 0))
+    ensures ((code == "US-CA" or code == "US-OR") or is_err(result))
+{
+    if (code == "US-CA") {
+        return Ok(825);
+    } else if (code == "US-OR") {
+        return Ok(0);
+    } else {
+        return Err("unsupported");
+    }
+}
+"#,
+    );
+    assert!(!ok.has_errors(), "{:?}", ok.diagnostics);
+
+    let bad = verify_source(
+        r#"
+fn buggy_rate(code: Str) -> Result[U64, Str]
+    ensures (code != "US-CA" or (is_ok(result) and unwrap_ok(result) == 825))
+{
+    if (code == "US-CA") {
+        return Ok(0);
+    } else {
+        return Err("unsupported");
+    }
+}
+"#,
+    );
+    assert!(
+        bad.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+        "{:?}",
+        bad.diagnostics
+    );
+}
+
+#[test]
+fn map_array_theory_proves_membership_get_and_idempotency() {
+    if skip_without_z3() {
+        return;
+    }
+    let ok = verify_source(
+        r#"
+fn record_once(seen: Map[Str, U64], key: Str, amount: U64) -> Result[Map[Str, U64], Str]
+    ensures (not map_contains(seen, key) or is_err(result))
+    ensures (map_contains(seen, key) or is_ok(result))
+    ensures (not is_ok(result) or map_contains(unwrap_ok(result), key))
+    ensures (not is_ok(result) or is_some(map_get(unwrap_ok(result), key)))
+    ensures (not is_ok(result) or unwrap_some(map_get(unwrap_ok(result), key)) == amount)
+    ensures (not is_ok(result) or map_len(unwrap_ok(result)) == map_len(seen) + 1)
+{
+    if (map_contains(seen, key)) {
+        return Err("duplicate");
+    }
+    return Ok(map_insert(seen, key, amount));
+}
+"#,
+    );
+    assert!(!ok.has_errors(), "{:?}", ok.diagnostics);
+
+    let bad = verify_source(
+        r#"
+fn buggy_record(seen: Map[Str, U64], key: Str, amount: U64) -> Result[Map[Str, U64], Str]
+    ensures (not map_contains(seen, key) or is_err(result))
+    ensures (not is_ok(result) or map_contains(unwrap_ok(result), key))
+{
+    return Ok(seen);
+}
+"#,
+    );
+    assert!(
+        bad.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+        "{:?}",
+        bad.diagnostics
+    );
+}
+
+#[test]
+fn map_frame_condition_rejects_corrupting_other_entries() {
+    if skip_without_z3() {
+        return;
+    }
+    let ok = verify_source(
+        r#"
+fn record_exact(seen: Map[Str, U64], key: Str, amount: U64) -> Result[Map[Str, U64], Str]
+    ensures (not map_contains(seen, key) or is_err(result))
+    ensures (map_contains(seen, key) or is_ok(result))
+    ensures (not is_ok(result) or unwrap_ok(result) == map_insert(seen, key, amount))
+{
+    if (map_contains(seen, key)) {
+        return Err("duplicate");
+    }
+    return Ok(map_insert(seen, key, amount));
+}
+"#,
+    );
+    assert!(!ok.has_errors(), "{:?}", ok.diagnostics);
+
+    let corrupt = verify_source(
+        r#"
+fn record_corrupt(seen: Map[Str, U64], key: Str, amount: U64) -> Result[Map[Str, U64], Str]
+    ensures (not map_contains(seen, key) or is_err(result))
+    ensures (not is_ok(result) or unwrap_ok(result) == map_insert(seen, key, amount))
+{
+    if (map_contains(seen, key)) {
+        return Err("duplicate");
+    }
+    let tampered: Map[Str, U64] = map_insert(seen, "old_refund", 0);
+    return Ok(map_insert(tampered, key, amount));
+}
+"#,
+    );
+    assert!(
+        corrupt.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+        "{:?}",
+        corrupt.diagnostics
+    );
+}
+
+#[test]
+fn soundness_probe_break_cannot_bypass_postcondition() {
+    if z3_version().is_none() {
+        return;
+    }
+    // Probe p2_break: setting x = 100 and breaking must NOT verify `result <= 10`.
+    let bad_no_inv = verify_source(
+        r#"
+fn p2_break(flag: Bool) -> U64
+    ensures (result <= 10)
+{
+    let x: U64 = 0;
+    while (x < 10) decreases (10 - x) {
+        if (flag) {
+            x = 100;
+            break;
+        }
+        x = x + 1;
+    }
+    return x;
+}
+"#,
+    );
+    assert!(
+        bad_no_inv
+            .diagnostics
+            .iter()
+            .any(|d| d.id == "AX-PROOF-001"),
+        "break without invariant must not prove result <= 10: {:?}",
+        bad_no_inv.diagnostics
+    );
+
+    // Even with invariant(x <= 10), breaking after x = 100 must fail AX-PROOF-008.
+    let bad_with_inv = verify_source(
+        r#"
+fn p2_break_inv(flag: Bool) -> U64
+    ensures (result <= 10)
+{
+    let x: U64 = 0;
+    while (x < 10)
+        invariant (x <= 10)
+        decreases (10 - x)
+    {
+        if (flag) {
+            x = 100;
+            break;
+        }
+        x = x + 1;
+    }
+    return x;
+}
+"#,
+    );
+    assert!(
+        bad_with_inv
+            .diagnostics
+            .iter()
+            .any(|d| d.id == "AX-PROOF-008"),
+        "break violating invariant must fail AX-PROOF-008: {:?}",
+        bad_with_inv.diagnostics
+    );
+
+    // Valid early break that preserves invariant must pass, while NOT assuming ¬cond (x == 10).
+    let valid_break = verify_source(
+        r#"
+fn valid_early_break(flag: Bool) -> U64
+    ensures (result <= 10)
+{
+    let x: U64 = 0;
+    while (x < 10)
+        invariant (x <= 10)
+        decreases (10 - x)
+    {
+        if (flag) {
+            break;
+        }
+        x = x + 1;
+    }
+    return x;
+}
+"#,
+    );
+    assert!(!valid_break.has_errors(), "{:?}", valid_break.diagnostics);
+}
+
+#[test]
+fn soundness_probe_continue_must_preserve_invariant_and_decrease() {
+    if z3_version().is_none() {
+        return;
+    }
+    // Probe p3b_continue: continuing without decreasing must fail AX-TERM-003.
+    let hangs = verify_source(
+        r#"
+fn p3b_continue(flag: Bool) -> U64 {
+    let x: U64 = 0;
+    while (x < 10)
+        invariant (x <= 10)
+        decreases (10 - x)
+    {
+        if (flag) {
+            continue;
+        }
+        x = x + 1;
+    }
+    return x;
+}
+"#,
+    );
+    assert!(
+        hangs.diagnostics.iter().any(|d| d.id == "AX-TERM-003"),
+        "non-decreasing continue must fail AX-TERM-003: {:?}",
+        hangs.diagnostics
+    );
+
+    // Continuing after advancing x (strictly decreasing) must pass.
+    let valid = verify_source(
+        r#"
+fn valid_continue(flag: Bool) -> U64
+    ensures (result == 10)
+{
+    let x: U64 = 0;
+    while (x < 10)
+        invariant (x <= 10)
+        decreases (10 - x)
+    {
+        x = x + 1;
+        if (flag) {
+            continue;
+        }
+    }
+    return x;
+}
+"#,
+    );
+    assert!(!valid.has_errors(), "{:?}", valid.diagnostics);
+}
+
+#[test]
+fn soundness_probe_recursion_and_contradictory_ensures_rejected() {
+    if z3_version().is_none() {
+        return;
+    }
+    // Probe p4_recursion: self-recursive function claiming contradictory ensures.
+    let rec = verify_source(
+        r#"
+fn p4_rec(x: I64) -> I64
+    ensures (result == x + 1)
+    ensures (result == 7)
+{
+    return p4_rec(x);
+}
+"#,
+    );
+    assert!(
+        rec.diagnostics.iter().any(|d| d.id == "AX-PROOF-010"),
+        "recursive function must be rejected with AX-PROOF-010: {:?}",
+        rec.diagnostics
+    );
+
+    // Mutual recursion must also be rejected.
+    let mutual = verify_source(
+        r#"
+fn even(n: U64) -> Bool {
+    if (n == 0) { return true; }
+    return odd(n - 1);
+}
+fn odd(n: U64) -> Bool {
+    if (n == 0) { return false; }
+    return even(n - 1);
+}
+"#,
+    );
+    assert!(
+        mutual.diagnostics.iter().any(|d| d.id == "AX-PROOF-010"),
+        "mutual recursion must be rejected with AX-PROOF-010: {:?}",
+        mutual.diagnostics
+    );
+
+    // Contradictory ensures on a non-recursive function must fail AX-SPEC-003.
+    let contra = verify_source(
+        r#"
+fn impossible(x: I64) -> I64
+    ensures (result > 10)
+    ensures (result < 5)
+{
+    return x;
+}
+"#,
+    );
+    assert!(
+        contra.diagnostics.iter().any(|d| d.id == "AX-SPEC-003"),
+        "contradictory ensures must fail AX-SPEC-003: {:?}",
+        contra.diagnostics
+    );
+}
+
+#[test]
+fn soundness_probe_f64_rejected_in_specs_and_uninterpreted_in_body() {
+    if z3_version().is_none() {
+        return;
+    }
+    // Direct F64 in ensures must be rejected with AX-SMT-004.
+    let in_spec = verify_source(
+        r#"
+fn bad_float_spec() -> F64
+    ensures (result == 0.3)
+{
+    return 0.1 + 0.2;
+}
+"#,
+    );
+    assert!(
+        in_spec.diagnostics.iter().any(|d| d.id == "AX-SMT-004"),
+        "F64 in ensures must fail AX-SMT-004: {:?}",
+        in_spec.diagnostics
+    );
+
+    // Indirect F64 comparison in body must NOT prove `0.1 + 0.2 == 0.3`.
+    let indirect = verify_source(
+        r#"
+fn sneak_float() -> U64
+    ensures (result == 1)
+{
+    if (0.1 + 0.2 == 0.3) {
+        return 1;
+    } else {
+        return 2;
+    }
+}
+"#,
+    );
+    assert!(
+        indirect.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+        "F64 comparison must be uninterpreted and not prove 0.1 + 0.2 == 0.3: {:?}",
+        indirect.diagnostics
+    );
+}
+
+#[test]
+fn soundness_probe_i64_min_div_rem_neg_overflow() {
+    if z3_version().is_none() {
+        return;
+    }
+    let check_strict = |src: &str| {
+        let parsed = axiom_parser::parse(src);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let typed = axiom_types::check(&parsed.program);
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+        verify(
+            &parsed.program,
+            &typed.program,
+            &typed.expr_types,
+            &VerifyOptions {
+                prove_overflow: true,
+                strict_termination: true,
+                require_solver: true,
+                ..VerifyOptions::default()
+            },
+        )
+    };
+
+    let bad_div = check_strict(
+        r#"
+fn div_i64(a: I64, b: I64) -> I64
+    requires (b != 0)
+{
+    return a / b;
+}
+"#,
+    );
+    assert!(
+        bad_div.diagnostics.iter().any(|d| d.id == "AX-PROOF-006"),
+        "I64::MIN / -1 must fail AX-PROOF-006: {:?}",
+        bad_div.diagnostics
+    );
+
+    let bad_rem = check_strict(
+        r#"
+fn rem_i64(a: I64, b: I64) -> I64
+    requires (b != 0)
+{
+    return a % b;
+}
+"#,
+    );
+    assert!(
+        bad_rem.diagnostics.iter().any(|d| d.id == "AX-PROOF-006"),
+        "I64::MIN % -1 must fail AX-PROOF-006: {:?}",
+        bad_rem.diagnostics
+    );
+
+    let bad_neg = check_strict(
+        r#"
+fn neg_i64(a: I64) -> I64 {
+    return -a;
+}
+"#,
+    );
+    assert!(
+        bad_neg.diagnostics.iter().any(|d| d.id == "AX-PROOF-006"),
+        "-I64::MIN must fail AX-PROOF-006: {:?}",
+        bad_neg.diagnostics
+    );
+
+    let safe_all = check_strict(
+        r#"
+fn safe_ops(a: I64, b: I64) -> I64
+    requires (b != 0)
+    requires (a > -9223372036854775807)
+{
+    let q: I64 = a / b;
+    let r: I64 = a % b;
+    let n: I64 = -a;
+    if (q == r) { return n; }
+    return q;
+}
+"#,
+    );
+    assert!(!safe_all.has_errors(), "{:?}", safe_all.diagnostics);
+}
+
+#[test]
+fn soundness_probe_int_to_str_before_requires_no_undeclared_utf8_len() {
+    if z3_version().is_none() {
+        return;
+    }
+    let ok = verify_source(
+        r#"
+fn helper(x: I64) -> I64
+    requires (x >= 0)
+    ensures (result == x)
+{
+    return x;
+}
+
+fn caller(a: I64) -> I64
+    requires (a >= 0)
+{
+    let s: Str = int_to_str(a);
+    let n: U64 = utf8_len(s);
+    if (n >= 1) {
+        return helper(a);
+    }
+    return 0;
+}
+"#,
+    );
+    assert!(!ok.has_errors(), "{:?}", ok.diagnostics);
+}
+
+#[test]
+fn pure_function_congruence_proves_modular_helper_specs() {
+    if z3_version().is_none() {
+        return;
+    }
+    let ok = verify_source(
+        r#"
+fn cmp_u64(a: U64, b: U64) -> I64
+    ensures (result == -1 or result == 0 or result == 1)
+    ensures ((a == b) == (result == 0))
+    ensures ((a < b) == (result == -1))
+    ensures ((a > b) == (result == 1))
+{
+    if (a < b) { return -1; }
+    else if (a > b) { return 1; }
+    else { return 0; }
+}
+
+fn lemma_antisymmetric(a: U64, b: U64) -> Bool
+    ensures (result == true)
+{
+    return cmp_u64(a, b) == -cmp_u64(b, a);
+}
+"#,
+    );
+    assert!(!ok.has_errors(), "{:?}", ok.diagnostics);
+}
+
+#[test]
+fn soundness_probe_pure_call_ensures_does_not_leak_before_call() {
+    if z3_version().is_none() {
+        return;
+    }
+    // In dev mode (overflow unchecked statically), `helper(x)` assumes `x + 1 <= U64::MAX`
+    // AFTER the call, NOT on an earlier branch that never calls `helper(x)`.
+    let exploit = verify_source(
+        r#"
+fn helper(x: U64) -> U64
+    ensures (result == x + 1)
+{
+    return x + 1;
+}
+
+fn exploit(x: U64) -> U64
+    ensures (result < 18446744073709551615)
+{
+    if (x == 18446744073709551615) {
+        return x;
+    }
+    let y: U64 = helper(x);
+    return 0;
+}
+"#,
+    );
+    assert!(
+        exploit.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+        "callee ensures must not leak to earlier branches: {:?}",
+        exploit.diagnostics
+    );
+}
+
+#[test]
+fn match_inside_loop_preserves_arm_assignments_and_break() {
+    if z3_version().is_none() {
+        return;
+    }
+    let ok = verify_source(
+        r#"
+enum Step { Inc, Stop }
+
+fn run_loop(limit: U64, s: Step) -> U64
+    requires (limit <= 100)
+    ensures (result <= limit)
+{
+    let i: U64 = 0;
+    while (i < limit)
+        invariant (i <= limit)
+        decreases (limit - i)
+    {
+        match (s) {
+            Step::Inc => { i = i + 1; }
+            Step::Stop => { break; }
+        }
+    }
+    return i;
+}
+"#,
+    );
+    assert!(!ok.has_errors(), "{:?}", ok.diagnostics);
+}
+
+#[test]
+fn strict_machine_arithmetic_rejects_each_first_invalid_value() {
+    if skip_without_z3() {
+        return;
+    }
+    for (width, expression) in [
+        ("U8", "255 + 1"),
+        ("U32", "4294967295 + 1"),
+        ("U64", "18446744073709551615 + 1"),
+        ("I64", "9223372036854775807 + 1"),
+        ("U8", "0 - 1"),
+        ("I64", "-9223372036854775808 - 1"),
+    ] {
+        let source = format!("fn outside() -> {width} {{ return {expression}; }}");
+        let result = verify_source_with(
+            &source,
+            VerifyOptions {
+                prove_overflow: true,
+                ..Default::default()
+            },
+        );
+        assert_eq!(result.unknown, 0);
+        assert!(
+            result.diagnostics.iter().any(|d| d.id == "AX-PROOF-006"),
+            "{source} {:?}",
+            result.diagnostics
+        );
+    }
+}

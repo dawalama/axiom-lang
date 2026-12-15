@@ -4,6 +4,10 @@ This repository contains the **Axiom** compiler (`axiomc`), Z3 SMT verifier, Rus
 
 For the full plain-text language reference (syntax, builtins, capabilities, diagnostics), read [`docs/llms.txt`](docs/llms.txt).
 
+## Verification integrity
+
+Missing information, failed verification, unsupported constructs, and internal compiler errors must never count as successful verification. Propagate failures through diagnostics, exit codes, manifests, and CI. Add regression tests for each corrected failure path.
+
 ## Canonical Verification Loop
 
 Whenever you write or modify `.ax` files:

@@ -6,11 +6,10 @@
 //! * Region names referenced by `own[r]` / `borrow[r]` must be in scope, and a
 //!   borrow tied to a locally-created region may never escape the function.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use axiom_ast::{
-    Block, Diagnostic, Expr, ExprKind, Item, NodeId, Program, Span, Stmt, StmtKind, TypeExpr,
-    TypeKind,
+    Block, Diagnostic, Expr, Item, NodeId, Program, Span, Stmt, StmtKind, TypeExpr, TypeKind,
 };
 use axiom_types::{builtin_capability, type_from_expr, CheckedProgram, ParamInfo, Type};
 
@@ -29,12 +28,32 @@ impl EffectResult {
 pub fn check(
     program: &Program,
     checked: &CheckedProgram,
-    expr_types: &BTreeMap<NodeId, Type>,
+    expr_types: &axiom_types::Core,
 ) -> EffectResult {
     let mut diagnostics = Vec::new();
 
-    // Top-level type declarations may not mention regions: there is no region
-    // in scope outside a function.
+    // Type predicates run without any ambient capabilities or regions.
+    for item in &program.items {
+        let (name, predicates) = match item {
+            Item::Struct(s) => (&s.name, s.invariants.as_slice()),
+            Item::TypeAlias(t) => (&t.name, t.predicate.as_slice()),
+            _ => continue,
+        };
+        let mut walker = Walker {
+            checked,
+            expr_types,
+            fn_name: name.clone(),
+            held_caps: vec![],
+            regions: vec![],
+            local_regions: vec![],
+            vars: HashMap::new(),
+            diagnostics: &mut diagnostics,
+        };
+        for pred in predicates {
+            walker.walk_expr(pred);
+        }
+    }
+
     for item in &program.items {
         match item {
             Item::Struct(s) => {
@@ -79,12 +98,16 @@ pub fn check(
             checked,
             expr_types,
             fn_name: f.name.clone(),
-            held_caps,
+            held_caps: vec![],
             regions,
             local_regions: Vec::new(),
             vars,
             diagnostics: &mut diagnostics,
         };
+        for pred in f.requires.iter().chain(&f.ensures) {
+            walker.walk_expr(pred);
+        }
+        walker.held_caps = held_caps;
         walker.walk_block(&f.body);
     }
 
@@ -125,7 +148,7 @@ fn check_type_regions(t: &TypeExpr, regions: &[String], diagnostics: &mut Vec<Di
 
 struct Walker<'a> {
     checked: &'a CheckedProgram,
-    expr_types: &'a BTreeMap<NodeId, Type>,
+    expr_types: &'a axiom_types::Core,
     fn_name: String,
     held_caps: Vec<String>,
     regions: Vec<String>,
@@ -157,7 +180,7 @@ impl Walker<'_> {
                 self.walk_expr(init);
             }
             StmtKind::Assign { name, value } => {
-                if let Some(value_ty) = self.expr_types.get(&value.id).cloned() {
+                if let Some(value_ty) = self.expr_types.get(&value.id).map(|e| e.ty.clone()) {
                     let mut from_value = HashSet::new();
                     local_region_uses(&value_ty, &self.local_regions, &mut from_value);
                     if !from_value.is_empty() {
@@ -199,12 +222,14 @@ impl Walker<'_> {
                 body,
             } => {
                 self.walk_expr(cond);
+                let saved = std::mem::take(&mut self.held_caps);
                 for inv in invariants {
                     self.walk_expr(inv);
                 }
                 if let Some(metric) = decreases {
                     self.walk_expr(metric);
                 }
+                self.held_caps = saved;
                 self.walk_block(body);
             }
             StmtKind::For { iter, body, .. } => {
@@ -225,7 +250,7 @@ impl Walker<'_> {
                 self.regions.pop();
             }
             StmtKind::Return { value } => {
-                if let Some(ty) = self.expr_types.get(&value.id).cloned() {
+                if let Some(ty) = self.expr_types.get(&value.id).map(|e| e.ty.clone()) {
                     let mut uses = HashSet::new();
                     local_region_uses(&ty, &self.local_regions, &mut uses);
                     if let Some(region) = uses.iter().next() {
@@ -246,40 +271,11 @@ impl Walker<'_> {
     }
 
     fn walk_expr(&mut self, expr: &Expr) {
-        match &expr.kind {
-            ExprKind::Call { callee, args } => {
-                if let ExprKind::Ident { name } = &callee.kind {
-                    self.check_call(name, expr);
-                }
-                self.walk_expr(callee);
-                for arg in args {
-                    self.walk_expr(arg);
-                }
+        axiom_ast::visit::visit_expr(expr, &mut |e| {
+            if let Some(name) = e.callee_name() {
+                self.check_call(name, e);
             }
-            ExprKind::Field { base, .. } => self.walk_expr(base),
-            ExprKind::Binary { left, right, .. } => {
-                self.walk_expr(left);
-                self.walk_expr(right);
-            }
-            ExprKind::Unary { expr, .. } => self.walk_expr(expr),
-            ExprKind::Index { base, index } => {
-                self.walk_expr(base);
-                self.walk_expr(index);
-            }
-            ExprKind::Try { expr } => self.walk_expr(expr),
-            ExprKind::Paren { inner } => self.walk_expr(inner),
-            ExprKind::StructLit { fields, .. } => {
-                for field in fields {
-                    self.walk_expr(&field.value);
-                }
-            }
-            ExprKind::EnumCtor {
-                payload: Some(payload),
-                ..
-            } => self.walk_expr(payload),
-            ExprKind::EnumCtor { payload: None, .. } => {}
-            _ => {}
-        }
+        });
     }
 
     fn check_call(&mut self, name: &str, call: &Expr) {
@@ -370,6 +366,20 @@ mod tests {
             typed.diagnostics
         );
         check(&parsed.program, &typed.program, &typed.expr_types).diagnostics
+    }
+
+    #[test]
+    fn specs_never_inherit_capabilities() {
+        let diags = run(r#"
+type T = U64 where (self <= random_u64());
+struct S { x: U64, } invariant (self.x <= random_u64())
+fn draw(cap rng: Random) -> U64 { return random_u64(); }
+fn f(cap rng: Random) -> U64 requires (draw() > 0) ensures (result <= random_u64()) {
+    while (false) invariant (random_u64() > 0) decreases (random_u64()) { }
+    return draw();
+}"#);
+        assert_eq!(diags.len(), 6, "{diags:?}");
+        assert!(diags.iter().all(|d| d.id.starts_with("AX-CAP-")));
     }
 
     #[test]

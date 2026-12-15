@@ -5,10 +5,13 @@ benchmark (Axiom Full verified-release + T19-24 Axiom Ablation --no-proofs).
 """
 
 import json
-import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "benchmarks"))
+from axiom_mutants import check_mutant, require_clean
+
 AXIOM_FULL = ROOT / "benchmarks/checkout-evolution/axiom/checkout_v24.ax"
 AXIOM_ABL = ROOT / "benchmarks/checkout-evolution/axiom_ablation/checkout_v24.ax"
 AXIOMC = ROOT / "target/debug/axiomc"
@@ -146,30 +149,16 @@ MUTANTS = [
 ]
 
 
-def check_mutant(path: Path, extra_args: list[str], old: str, new: str) -> bool:
-    orig = path.read_text()
-    assert old in orig, f"Target not found in {path}: {old!r}"
-    try:
-        path.write_text(orig.replace(old, new, 1))
-        res = subprocess.run(
-            [str(AXIOMC), "check", str(path), *extra_args],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-        )
-        return res.returncode != 0
-    finally:
-        path.write_text(orig)
-
-
 def main():
+    require_clean(AXIOMC, AXIOM_FULL)
+    require_clean(AXIOMC, AXIOM_ABL, proofs=False)
     totals = {"axiom_full_18": 0, "axiom_ablation_t19_24": 0}
     for m in MUTANTS:
-        full_caught = check_mutant(AXIOM_FULL, ["--profile=verified-release", "--format=json"], m["old"], m["new"])
+        full_caught = check_mutant(AXIOMC, AXIOM_FULL, m["old"], m["new"])
         totals["axiom_full_18"] += int(full_caught)
         abl_str = "N/A"
         if m["ablation"]:
-            abl_caught = check_mutant(AXIOM_ABL, ["--no-proofs", "--format=json"], m["old"], m["new"])
+            abl_caught = check_mutant(AXIOMC, AXIOM_ABL, m["old"], m["new"], proofs=False)
             totals["axiom_ablation_t19_24"] += int(abl_caught)
             abl_str = "CAUGHT" if abl_caught else "ESCAPED"
         print(

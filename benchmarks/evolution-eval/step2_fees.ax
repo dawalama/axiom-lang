@@ -1,7 +1,7 @@
 import "step1_transfer.ax";
 
 // Step 2: Add basis-points transaction fees with exact fee and balance postconditions.
-fn transfer_with_fee(sender: Money, receiver: Money, amount: Money, fee_bps: FeeBps) -> FeeTransferOut
+pub fn transfer_with_fee(sender: Money, receiver: Money, amount: Money, fee_bps: FeeBps) -> FeeTransferOut
     requires (sender >= amount + (amount * fee_bps) / 10000)
     ensures (result.fee == (amount * fee_bps) / 10000)
     ensures (result.sender_after == sender - amount - result.fee)

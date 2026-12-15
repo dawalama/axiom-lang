@@ -105,7 +105,7 @@ fn compare_pre(a: Version, b: Version) -> I64
     }
 }
 
-fn compare(a: Version, b: Version) -> I64
+pub fn compare(a: Version, b: Version) -> I64
     ensures (result == -1 or result == 0 or result == 1)
     ensures ((compare_main(a, b) == 0 and compare_pre(a, b) == 0) == (result == 0))
     ensures ((compare_main(a, b) == -1 or (compare_main(a, b) == 0 and compare_pre(a, b) == -1)) == (result == -1))
@@ -143,7 +143,7 @@ fn lemma_compare_transitive(a: Version, b: Version, c: Version) -> Bool
 // Safe SemVer increment: unlike node-semver (which silently overflows
 // MAX_SAFE_INTEGER and produces invalid versions), Axiom forces explicit
 // SafeInt overflow checks and returns Err on overflow.
-fn inc(v: Version, rel: ReleaseType) -> Result[Version, Str]
+pub fn inc(v: Version, rel: ReleaseType) -> Result[Version, Str]
     ensures (not is_ok(result) or compare(unwrap_ok(result), v) == 1)
     ensures (not (rel == ReleaseType::Major and v.major < 9007199254740991) or (is_ok(result) and unwrap_ok(result).minor == 0 and unwrap_ok(result).patch == 0 and not unwrap_ok(result).has_pre and (((v.minor != 0 or v.patch != 0 or not v.has_pre) and unwrap_ok(result).major == v.major + 1) or (v.minor == 0 and v.patch == 0 and v.has_pre and unwrap_ok(result).major == v.major))))
     ensures (not (rel == ReleaseType::Minor and v.minor < 9007199254740991) or (is_ok(result) and unwrap_ok(result).major == v.major and unwrap_ok(result).patch == 0 and not unwrap_ok(result).has_pre and (((v.patch != 0 or not v.has_pre) and unwrap_ok(result).minor == v.minor + 1) or (v.patch == 0 and v.has_pre and unwrap_ok(result).minor == v.minor))))
@@ -281,7 +281,7 @@ fn inc(v: Version, rel: ReleaseType) -> Result[Version, Str]
 }
 
 // Port of node-semver/functions/diff.js
-fn diff(v1: Version, v2: Version) -> DiffKind
+pub fn diff(v1: Version, v2: Version) -> DiffKind
     ensures ((compare(v1, v2) == 0) == (result == DiffKind::NoneDiff))
 {
     let cmp: I64 = compare(v1, v2);
@@ -368,7 +368,7 @@ fn satisfies_tilde(v: Version, target: Version) -> Bool
     return v.major == target.major and v.minor == target.minor;
 }
 
-fn satisfies(v: Version, op: CompOp, target: Version) -> Bool {
+pub fn satisfies(v: Version, op: CompOp, target: Version) -> Bool {
     if (v.has_pre and (not target.has_pre or compare_main(v, target) != 0)) {
         return false;
     }
