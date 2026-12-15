@@ -7,4 +7,4 @@ edition = "2021"
 exclude = ["checkout-core"]
 
 [dependencies]
-checkout_v12 = { path = "checkout-core" }
+checkout_v18 = { path = "checkout-core" }

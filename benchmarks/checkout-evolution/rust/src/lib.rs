@@ -1,7 +1,10 @@
-//! E-Commerce Checkout & Loyalty Cart Engine (Tickets 1–12).
+//! E-Commerce Checkout & Loyalty Cart Engine (Tickets 1–18).
 //!
 //! All monetary values are integer cents (`0..=1_000_000_000`).
 //! All divisions use integer floor division.
+
+use serde::Deserialize;
+use std::collections::BTreeMap;
 
 pub const MAX_MONEY: u64 = 1_000_000_000;
 pub const MIN_QTY: u64 = 1;
@@ -43,7 +46,13 @@ pub struct RefundOut {
     pub remaining_refundable: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RefundSplit {
+    pub to_card: u64,
+    pub to_gift: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct CheckoutRequest {
     pub sku: String,
     pub unit_cents: u64,
@@ -189,398 +198,92 @@ pub fn vip_discount_pct(subtotal: u64) -> u64 {
     }
 }
 
-/// Ticket 11 — JSON Checkout Request Trust Boundary.
+/// Ticket 11 — JSON Checkout Request Trust Boundary (idiomatic serde_json).
 pub fn parse_checkout_request_json(raw: &str) -> Result<CheckoutRequest, String> {
-    let mut parser = JsonParser::new(raw);
-    parser.skip_ws();
-    parser.expect_byte(b'{')?;
-    parser.skip_ws();
-
-    let mut sku: Option<String> = None;
-    let mut unit_cents: Option<u64> = None;
-    let mut qty: Option<u64> = None;
-    let mut pct: Option<u64> = None;
-    let mut coupon_cents: Option<u64> = None;
-    let mut tax_bps: Option<u64> = None;
-    let mut is_express: Option<bool> = None;
-
-    if parser.peek() != Some(b'}') {
-        loop {
-            parser.skip_ws();
-            let key = parser.parse_string()?;
-            parser.skip_ws();
-            parser.expect_byte(b':')?;
-            parser.skip_ws();
-
-            match key.as_str() {
-                "sku" => {
-                    if sku.is_some() {
-                        return Err("duplicate field: sku".to_string());
-                    }
-                    let val = parser.parse_string()?;
-                    if !(MIN_SKU_BYTES..=MAX_SKU_BYTES).contains(&val.len()) {
-                        return Err("sku byte length must be in 1..=64".to_string());
-                    }
-                    sku = Some(val);
-                }
-                "unit_cents" => {
-                    if unit_cents.is_some() {
-                        return Err("duplicate field: unit_cents".to_string());
-                    }
-                    let val = parser.parse_u64_strict("unit_cents")?;
-                    if val > MAX_MONEY {
-                        return Err("unit_cents out of range 0..=1_000_000_000".to_string());
-                    }
-                    unit_cents = Some(val);
-                }
-                "qty" => {
-                    if qty.is_some() {
-                        return Err("duplicate field: qty".to_string());
-                    }
-                    let val = parser.parse_u64_strict("qty")?;
-                    if !(MIN_QTY..=MAX_QTY).contains(&val) {
-                        return Err("qty out of range 1..=10_000".to_string());
-                    }
-                    qty = Some(val);
-                }
-                "pct" => {
-                    if pct.is_some() {
-                        return Err("duplicate field: pct".to_string());
-                    }
-                    let val = parser.parse_u64_strict("pct")?;
-                    if val > MAX_PCT {
-                        return Err("pct out of range 0..=100".to_string());
-                    }
-                    pct = Some(val);
-                }
-                "coupon_cents" => {
-                    if coupon_cents.is_some() {
-                        return Err("duplicate field: coupon_cents".to_string());
-                    }
-                    let val = parser.parse_u64_strict("coupon_cents")?;
-                    if val > MAX_MONEY {
-                        return Err("coupon_cents out of range 0..=1_000_000_000".to_string());
-                    }
-                    coupon_cents = Some(val);
-                }
-                "tax_bps" => {
-                    if tax_bps.is_some() {
-                        return Err("duplicate field: tax_bps".to_string());
-                    }
-                    let val = parser.parse_u64_strict("tax_bps")?;
-                    if val > MAX_TAX_BPS {
-                        return Err("tax_bps out of range 0..=2_500".to_string());
-                    }
-                    tax_bps = Some(val);
-                }
-                "is_express" => {
-                    if is_express.is_some() {
-                        return Err("duplicate field: is_express".to_string());
-                    }
-                    let val = parser.parse_bool("is_express")?;
-                    is_express = Some(val);
-                }
-                _ => {
-                    parser.skip_value()?;
-                }
-            }
-
-            parser.skip_ws();
-            match parser.peek() {
-                Some(b',') => {
-                    parser.pos += 1;
-                }
-                Some(b'}') => break,
-                _ => return Err("expected ',' or '}' in JSON object".to_string()),
-            }
-        }
+    let req: CheckoutRequest =
+        serde_json::from_str(raw).map_err(|e| format!("invalid checkout request JSON: {e}"))?;
+    if !(MIN_SKU_BYTES..=MAX_SKU_BYTES).contains(&req.sku.len()) {
+        return Err("sku byte length must be in 1..=64".to_string());
     }
-
-    parser.expect_byte(b'}')?;
-    parser.skip_ws();
-    if parser.pos != parser.bytes.len() {
-        return Err("unexpected trailing characters after JSON object".to_string());
+    if req.unit_cents > MAX_MONEY {
+        return Err("unit_cents out of range 0..=1_000_000_000".to_string());
     }
-
-    Ok(CheckoutRequest {
-        sku: sku.ok_or_else(|| "missing required field: sku".to_string())?,
-        unit_cents: unit_cents.ok_or_else(|| "missing required field: unit_cents".to_string())?,
-        qty: qty.ok_or_else(|| "missing required field: qty".to_string())?,
-        pct: pct.ok_or_else(|| "missing required field: pct".to_string())?,
-        coupon_cents: coupon_cents
-            .ok_or_else(|| "missing required field: coupon_cents".to_string())?,
-        tax_bps: tax_bps.ok_or_else(|| "missing required field: tax_bps".to_string())?,
-        is_express: is_express.ok_or_else(|| "missing required field: is_express".to_string())?,
-    })
+    if !(MIN_QTY..=MAX_QTY).contains(&req.qty) {
+        return Err("qty out of range 1..=10_000".to_string());
+    }
+    if req.pct > MAX_PCT {
+        return Err("pct out of range 0..=100".to_string());
+    }
+    if req.coupon_cents > MAX_MONEY {
+        return Err("coupon_cents out of range 0..=1_000_000_000".to_string());
+    }
+    if req.tax_bps > MAX_TAX_BPS {
+        return Err("tax_bps out of range 0..=2_500".to_string());
+    }
+    Ok(req)
 }
 
-/// Minimal strict RFC 8259 JSON parser (no external dependencies).
-struct JsonParser<'a> {
-    bytes: &'a [u8],
-    pos: usize,
+/// Ticket 13 — Jurisdiction-Specific Tax Policy.
+pub fn jurisdiction_tax_bps(region_code: &str) -> Result<u64, String> {
+    match region_code {
+        "US-CA" => Ok(825),
+        "US-NY" => Ok(888),
+        "US-OR" => Ok(0),
+        "EU-DE" => Ok(1900),
+        _ => Err("unsupported tax jurisdiction".to_string()),
+    }
 }
 
-impl<'a> JsonParser<'a> {
-    fn new(input: &'a str) -> Self {
-        Self {
-            bytes: input.as_bytes(),
-            pos: 0,
-        }
+/// Ticket 14 — Configurable Discount Ordering.
+pub fn apply_discounts_ordered(
+    subtotal: u64,
+    pct: u64,
+    coupon_cents: u64,
+    coupon_first: bool,
+) -> u64 {
+    if coupon_first {
+        let after_coupon = apply_fixed_coupon(subtotal, coupon_cents);
+        apply_pct_discount(after_coupon, pct)
+    } else {
+        apply_stacked_discounts(subtotal, pct, coupon_cents)
     }
+}
 
-    fn peek(&self) -> Option<u8> {
-        self.bytes.get(self.pos).copied()
+/// Ticket 15 — Buy-One-Get-One (BOGO) Half-Off Promotion.
+pub fn bogo_half_off_total(unit_cents: u64, qty: u64) -> u64 {
+    let discounted_items = qty / 2;
+    let savings_per_item = unit_cents / 2;
+    unit_cents * qty - discounted_items * savings_per_item
+}
+
+/// Ticket 16 — Proportional Refund Allocation (Card First, Then Gift Card).
+pub fn allocate_refund(refund_amount: u64, gift_used: u64, card_charge: u64) -> RefundSplit {
+    let _ = gift_used;
+    let to_card = refund_amount.min(card_charge);
+    let to_gift = refund_amount - to_card;
+    RefundSplit { to_card, to_gift }
+}
+
+/// Ticket 17 — Idempotent Refund Ledger.
+pub fn record_refund_tx(
+    seen: &BTreeMap<String, u64>,
+    refund_id: &str,
+    amount: u64,
+) -> Result<BTreeMap<String, u64>, String> {
+    if seen.contains_key(refund_id) {
+        return Err("duplicate refund_id".to_string());
     }
+    let mut updated = seen.clone();
+    updated.insert(refund_id.to_string(), amount);
+    Ok(updated)
+}
 
-    fn skip_ws(&mut self) {
-        while let Some(b) = self.peek() {
-            if matches!(b, b' ' | b'\t' | b'\n' | b'\r') {
-                self.pos += 1;
-            } else {
-                break;
-            }
-        }
-    }
-
-    fn expect_byte(&mut self, expected: u8) -> Result<(), String> {
-        match self.peek() {
-            Some(b) if b == expected => {
-                self.pos += 1;
-                Ok(())
-            }
-            _ => Err(format!("expected '{}'", expected as char)),
-        }
-    }
-
-    fn parse_bool(&mut self, field: &str) -> Result<bool, String> {
-        if self.bytes[self.pos..].starts_with(b"true") {
-            self.pos += 4;
-            Ok(true)
-        } else if self.bytes[self.pos..].starts_with(b"false") {
-            self.pos += 5;
-            Ok(false)
-        } else {
-            Err(format!("field '{field}' must be a boolean"))
-        }
-    }
-
-    /// Parses a strictly non-negative JSON integer (no sign, no decimal point, no exponent).
-    fn parse_u64_strict(&mut self, field: &str) -> Result<u64, String> {
-        let start = self.pos;
-        let first = self
-            .peek()
-            .ok_or_else(|| format!("field '{field}' expected integer"))?;
-        if !first.is_ascii_digit() {
-            return Err(format!("field '{field}' must be a non-negative integer"));
-        }
-        if first == b'0' {
-            self.pos += 1;
-            if let Some(next) = self.peek() {
-                if next.is_ascii_digit() || matches!(next, b'.' | b'e' | b'E') {
-                    return Err(format!("field '{field}' must be a valid integer"));
-                }
-            }
-            return Ok(0);
-        }
-
-        let mut acc: u64 = 0;
-        while let Some(b) = self.peek() {
-            if b.is_ascii_digit() {
-                acc = acc
-                    .checked_mul(10)
-                    .and_then(|v| v.checked_add((b - b'0') as u64))
-                    .ok_or_else(|| format!("field '{field}' integer overflow"))?;
-                self.pos += 1;
-            } else if matches!(b, b'.' | b'e' | b'E') {
-                return Err(format!("field '{field}' must be an integer, not a float"));
-            } else {
-                break;
-            }
-        }
-        if self.pos == start {
-            return Err(format!("field '{field}' expected integer"));
-        }
-        Ok(acc)
-    }
-
-    fn parse_string(&mut self) -> Result<String, String> {
-        self.expect_byte(b'"')?;
-        let mut out = String::new();
-        while let Some(b) = self.peek() {
-            match b {
-                b'"' => {
-                    self.pos += 1;
-                    return Ok(out);
-                }
-                b'\\' => {
-                    self.pos += 1;
-                    let esc = self
-                        .peek()
-                        .ok_or_else(|| "unterminated string escape".to_string())?;
-                    self.pos += 1;
-                    match esc {
-                        b'"' => out.push('"'),
-                        b'\\' => out.push('\\'),
-                        b'/' => out.push('/'),
-                        b'b' => out.push('\u{0008}'),
-                        b'f' => out.push('\u{000C}'),
-                        b'n' => out.push('\n'),
-                        b'r' => out.push('\r'),
-                        b't' => out.push('\t'),
-                        b'u' => {
-                            let code = self.parse_hex4()?;
-                            let ch = if (0xD800..=0xDBFF).contains(&code) {
-                                if !self.bytes[self.pos..].starts_with(b"\\u") {
-                                    return Err("unpaired high surrogate in string".to_string());
-                                }
-                                self.pos += 2;
-                                let low = self.parse_hex4()?;
-                                if !(0xDC00..=0xDFFF).contains(&low) {
-                                    return Err("invalid low surrogate in string".to_string());
-                                }
-                                let combined = 0x10000
-                                    + (((code as u32 - 0xD800) << 10) | (low as u32 - 0xDC00));
-                                char::from_u32(combined)
-                                    .ok_or_else(|| "invalid unicode scalar".to_string())?
-                            } else if (0xDC00..=0xDFFF).contains(&code) {
-                                return Err("unpaired low surrogate in string".to_string());
-                            } else {
-                                char::from_u32(code as u32)
-                                    .ok_or_else(|| "invalid unicode scalar".to_string())?
-                            };
-                            out.push(ch);
-                        }
-                        _ => return Err("invalid escape sequence in string".to_string()),
-                    }
-                }
-                0x00..=0x1F => {
-                    return Err("unescaped control character in string".to_string());
-                }
-                _ => {
-                    let s = std::str::from_utf8(&self.bytes[self.pos..])
-                        .map_err(|_| "invalid UTF-8 in string".to_string())?;
-                    let ch = s.chars().next().unwrap();
-                    out.push(ch);
-                    self.pos += ch.len_utf8();
-                }
-            }
-        }
-        Err("unterminated JSON string".to_string())
-    }
-
-    fn parse_hex4(&mut self) -> Result<u16, String> {
-        if self.pos + 4 > self.bytes.len() {
-            return Err("incomplete \\uXXXX escape".to_string());
-        }
-        let hex = std::str::from_utf8(&self.bytes[self.pos..self.pos + 4])
-            .map_err(|_| "invalid \\uXXXX escape".to_string())?;
-        self.pos += 4;
-        u16::from_str_radix(hex, 16).map_err(|_| "invalid hex digits in \\uXXXX escape".to_string())
-    }
-
-    fn skip_value(&mut self) -> Result<(), String> {
-        self.skip_ws();
-        match self.peek() {
-            Some(b'"') => {
-                let _ = self.parse_string()?;
-                Ok(())
-            }
-            Some(b'{') => {
-                self.pos += 1;
-                self.skip_ws();
-                if self.peek() == Some(b'}') {
-                    self.pos += 1;
-                    return Ok(());
-                }
-                loop {
-                    self.skip_ws();
-                    let _ = self.parse_string()?;
-                    self.skip_ws();
-                    self.expect_byte(b':')?;
-                    self.skip_value()?;
-                    self.skip_ws();
-                    match self.peek() {
-                        Some(b',') => self.pos += 1,
-                        Some(b'}') => {
-                            self.pos += 1;
-                            return Ok(());
-                        }
-                        _ => return Err("invalid nested object".to_string()),
-                    }
-                }
-            }
-            Some(b'[') => {
-                self.pos += 1;
-                self.skip_ws();
-                if self.peek() == Some(b']') {
-                    self.pos += 1;
-                    return Ok(());
-                }
-                loop {
-                    self.skip_value()?;
-                    self.skip_ws();
-                    match self.peek() {
-                        Some(b',') => self.pos += 1,
-                        Some(b']') => {
-                            self.pos += 1;
-                            return Ok(());
-                        }
-                        _ => return Err("invalid nested array".to_string()),
-                    }
-                }
-            }
-            Some(b't') if self.bytes[self.pos..].starts_with(b"true") => {
-                self.pos += 4;
-                Ok(())
-            }
-            Some(b'f') if self.bytes[self.pos..].starts_with(b"false") => {
-                self.pos += 5;
-                Ok(())
-            }
-            Some(b'n') if self.bytes[self.pos..].starts_with(b"null") => {
-                self.pos += 4;
-                Ok(())
-            }
-            Some(b'-') | Some(b'0'..=b'9') => self.skip_number(),
-            _ => Err("invalid JSON value".to_string()),
-        }
-    }
-
-    fn skip_number(&mut self) -> Result<(), String> {
-        if self.peek() == Some(b'-') {
-            self.pos += 1;
-        }
-        match self.peek() {
-            Some(b'0') => self.pos += 1,
-            Some(b'1'..=b'9') => {
-                while matches!(self.peek(), Some(b'0'..=b'9')) {
-                    self.pos += 1;
-                }
-            }
-            _ => return Err("invalid JSON number".to_string()),
-        }
-        if self.peek() == Some(b'.') {
-            self.pos += 1;
-            if !matches!(self.peek(), Some(b'0'..=b'9')) {
-                return Err("invalid JSON number fraction".to_string());
-            }
-            while matches!(self.peek(), Some(b'0'..=b'9')) {
-                self.pos += 1;
-            }
-        }
-        if matches!(self.peek(), Some(b'e' | b'E')) {
-            self.pos += 1;
-            if matches!(self.peek(), Some(b'+' | b'-')) {
-                self.pos += 1;
-            }
-            if !matches!(self.peek(), Some(b'0'..=b'9')) {
-                return Err("invalid JSON number exponent".to_string());
-            }
-            while matches!(self.peek(), Some(b'0'..=b'9')) {
-                self.pos += 1;
-            }
-        }
-        Ok(())
+/// Ticket 18 — Gift Card Expiration Check.
+pub fn validate_gift_card_expiry(expires_at_unix: i64, now_unix: i64) -> Result<bool, String> {
+    if expires_at_unix <= now_unix {
+        Err("gift card expired".to_string())
+    } else {
+        Ok(true)
     }
 }
 
@@ -816,5 +519,125 @@ mod tests {
         assert_eq!(vip_discount_pct(19_999), 10);
         assert_eq!(vip_discount_pct(20_000), 20);
         assert_eq!(vip_discount_pct(1_000_000_000), 20);
+    }
+
+    #[test]
+    fn test_ticket13_jurisdiction_tax_bps() {
+        assert_eq!(jurisdiction_tax_bps("US-CA"), Ok(825));
+        assert_eq!(jurisdiction_tax_bps("US-NY"), Ok(888));
+        assert_eq!(jurisdiction_tax_bps("US-OR"), Ok(0));
+        assert_eq!(jurisdiction_tax_bps("EU-DE"), Ok(1900));
+        assert_eq!(
+            jurisdiction_tax_bps("US-TX"),
+            Err("unsupported tax jurisdiction".to_string())
+        );
+        assert_eq!(
+            jurisdiction_tax_bps(""),
+            Err("unsupported tax jurisdiction".to_string())
+        );
+    }
+
+    #[test]
+    fn test_ticket14_apply_discounts_ordered() {
+        // coupon_first == false: 10000 -> 10% off = 9000 -> minus 500 = 8500
+        assert_eq!(apply_discounts_ordered(10_000, 10, 500, false), 8_500);
+        assert_eq!(
+            apply_discounts_ordered(10_000, 10, 500, false),
+            apply_stacked_discounts(10_000, 10, 500)
+        );
+        // coupon_first == true: 10000 - 500 = 9500 -> 10% off = 8550
+        assert_eq!(apply_discounts_ordered(10_000, 10, 500, true), 8_550);
+        // Clamped at 0 when coupon >= subtotal
+        assert_eq!(apply_discounts_ordered(1_000, 25, 2_000, true), 0);
+        assert_eq!(apply_discounts_ordered(1_000, 50, 600, false), 0);
+    }
+
+    #[test]
+    fn test_ticket15_bogo_half_off_total() {
+        assert_eq!(bogo_half_off_total(1_000, 1), 1_000);
+        assert_eq!(bogo_half_off_total(1_000, 2), 1_500);
+        assert_eq!(bogo_half_off_total(1_000, 3), 2_500);
+        assert_eq!(bogo_half_off_total(1_000, 4), 3_000);
+        // Odd unit_cents uses floor division for savings_per_item: floor(999/2) = 499
+        assert_eq!(bogo_half_off_total(999, 2), 1_499);
+        assert_eq!(bogo_half_off_total(0, 5), 0);
+    }
+
+    #[test]
+    fn test_ticket16_allocate_refund() {
+        // Refund fully covered by card
+        assert_eq!(
+            allocate_refund(2_000, 1_500, 3_000),
+            RefundSplit {
+                to_card: 2_000,
+                to_gift: 0,
+            }
+        );
+        // Refund spans card and gift card
+        assert_eq!(
+            allocate_refund(4_000, 1_500, 3_000),
+            RefundSplit {
+                to_card: 3_000,
+                to_gift: 1_000,
+            }
+        );
+        // Full refund
+        assert_eq!(
+            allocate_refund(4_500, 1_500, 3_000),
+            RefundSplit {
+                to_card: 3_000,
+                to_gift: 1_500,
+            }
+        );
+        // Zero card charge -> all to gift
+        assert_eq!(
+            allocate_refund(500, 1_000, 0),
+            RefundSplit {
+                to_card: 0,
+                to_gift: 500,
+            }
+        );
+    }
+
+    #[test]
+    fn test_ticket17_record_refund_tx() {
+        let seen = BTreeMap::new();
+        let seen1 = record_refund_tx(&seen, "ref-001", 500).unwrap();
+        assert!(seen.is_empty()); // original map untouched
+        assert_eq!(seen1.get("ref-001"), Some(&500));
+
+        // Duplicate refund_id rejected
+        assert_eq!(
+            record_refund_tx(&seen1, "ref-001", 500),
+            Err("duplicate refund_id".to_string())
+        );
+        assert_eq!(
+            record_refund_tx(&seen1, "ref-001", 999),
+            Err("duplicate refund_id".to_string())
+        );
+
+        // Distinct refund_id succeeds
+        let seen2 = record_refund_tx(&seen1, "ref-002", 1_200).unwrap();
+        assert_eq!(seen2.len(), 2);
+        assert_eq!(seen2.get("ref-001"), Some(&500));
+        assert_eq!(seen2.get("ref-002"), Some(&1_200));
+    }
+
+    #[test]
+    fn test_ticket18_validate_gift_card_expiry() {
+        assert_eq!(validate_gift_card_expiry(1_700_000_001, 1_700_000_000), Ok(true));
+        assert_eq!(
+            validate_gift_card_expiry(1_700_000_000, 1_700_000_000),
+            Err("gift card expired".to_string())
+        );
+        assert_eq!(
+            validate_gift_card_expiry(1_699_999_999, 1_700_000_000),
+            Err("gift card expired".to_string())
+        );
+        assert_eq!(
+            validate_gift_card_expiry(-10, 0),
+            Err("gift card expired".to_string())
+        );
+        assert_eq!(validate_gift_card_expiry(0, -1), Ok(true));
     }
 }

@@ -1,12 +1,12 @@
 [package]
-name = "checkout_v12"
+name = "checkout_v18"
 version = "0.3.0"
 edition = "2021"
 
 [workspace]
 
 [lib]
-name = "checkout_v12"
+name = "checkout_v18"
 path = "src/lib.rs"
 
 [dependencies]

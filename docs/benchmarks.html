@@ -87,6 +87,69 @@
       </p>
     </section>
 
+    <!-- SEQUENTIAL LONGITUDINAL STUDY (TICKETS 13-18) -->
+    <section>
+      <span class="eyebrow">Frozen Compiler Study (v0.6.0) &bull; benchmarks/checkout-evolution/TICKETS_13_18.md</span>
+      <h2>Sequential Evolution Study: Tickets 13–18 (Axiom vs. Rust+Serde vs. TypeScript)</h2>
+      <p class="lead">
+        Extending the same checkout engine sequentially through 6 new tickets (jurisdiction tax, configurable discount ordering, BOGO half-off, card-first refund allocation, idempotent refund ledger, and gift-card expiration) against the frozen <code>v0.6.0</code> compiler — with Rust using idiomatic <code>serde</code> + <code>serde_json</code> (no <code>std</code>-only restriction) and all three graded against <strong>56 total hidden adversarial cases</strong>.
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Metric (Tickets 1–18 Combined)</th>
+              <th>TypeScript (<code>tsc --strict</code>)</th>
+              <th>Rust (<code>serde</code> + <code>serde_json</code>)</th>
+              <th>Axiom (<code>v0.6.0 verified-release</code>)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Implementation LOC</strong></td>
+              <td>509 LOC</td>
+              <td><span class="pill ok">289 LOC</span></td>
+              <td>373 LOC <span style="color: var(--muted); font-size: 0.82rem;">(includes inline formal contracts)</span></td>
+            </tr>
+            <tr>
+              <td><strong>Dynamic unit test LOC</strong></td>
+              <td>329 LOC <span style="color: var(--muted); font-size: 0.82rem;">(838 total)</span></td>
+              <td>354 LOC <span style="color: var(--muted); font-size: 0.82rem;">(643 total)</span></td>
+              <td><span class="pill ok">0 LOC</span> <span style="color: var(--muted); font-size: 0.82rem;">(373 total; 305 static Z3 proofs)</span></td>
+            </tr>
+            <tr>
+              <td><strong>Turns across Tickets 13–18</strong></td>
+              <td>1 turn</td>
+              <td>1 turn</td>
+              <td>9 attempts <span style="color: var(--muted); font-size: 0.82rem;">(1 each on T14/15/16/18; 2 on T13 str, 3 on T17 Map)</span></td>
+            </tr>
+            <tr>
+              <td><strong>Hidden adversarial suite (56 cases)</strong></td>
+              <td><span class="pill ok">56 / 56</span></td>
+              <td><span class="pill ok">56 / 56</span></td>
+              <td><span class="pill ok">56 / 56</span></td>
+            </tr>
+            <tr>
+              <td><strong>Contract preservation (v12 &rarr; v18)</strong></td>
+              <td>&mdash;</td>
+              <td>&mdash;</td>
+              <td><span class="pill ok">28 / 28 preserved</span> <span style="color: var(--muted); font-size: 0.82rem;">(<code>axiomc diff</code>, 0 broken)</span></td>
+            </tr>
+            <tr>
+              <td><strong>Static regression catch (12 mutants)</strong></td>
+              <td><span class="pill err">0 / 12 static</span> <span style="color: var(--muted); font-size: 0.82rem;">(relies on unit tests)</span></td>
+              <td><span class="pill err">0 / 12 static</span> <span style="color: var(--muted); font-size: 0.82rem;">(relies on unit tests)</span></td>
+              <td><span class="pill ok">12 / 12 static</span> <span style="color: var(--muted); font-size: 0.82rem;">(incl. <code>process_refund</code> always-Err &amp; expiry off-by-1)</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p style="color: var(--muted); font-size: 0.9rem; margin-top: 12px;">
+        <strong>What this shows honestly:</strong> With <code>serde_json</code>, Rust's implementation (289 LOC) is compact, but keeping it safe requires 354 LOC of unit tests (643 LOC total) vs. Axiom's 373 LOC total with 305 static proofs and 12/12 static mutant catches. Axiom verified all 4 arithmetic/state/<code>Result</code> tickets (T14, T15, T16, T18) on Turn 1, while string-equality (T13) and <code>Map</code> lookup (T17) took extra turns because string content equality and map state are currently uninterpreted in Z3.
+      </p>
+    </section>
+
     <!-- EVOLUTION SUITE -->
     <section>
       <span class="eyebrow">benchmarks/evolution-eval/</span>

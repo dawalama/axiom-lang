@@ -37,11 +37,23 @@ Three isolated LLM workers implemented the same 12-ticket **E-Commerce Checkout 
 | **Hidden adversarial suite (36 cases)** | 36 / 36 | 36 / 36 | **36 / 36** |
 | **Static regression catch (6 mutants)** | **0 / 6** *(relies on unit tests)* | **0 / 6** *(relies on unit tests)* | **6 / 6** *(Z3 counterexamples, 0 tests)* |
 
-Try the runnable Rust host app embedding the verified Axiom `checkout_v12` `rust-lib` crate:
+Try the runnable Rust host app embedding the verified Axiom `checkout_v18` `rust-lib` crate:
 
 ```bash
 cargo run --offline --manifest-path examples/checkout-app/Cargo.toml
 ```
+
+### Sequential Evolution Extension (Tickets 13–18 on Frozen `v0.6.0`, Rust with `serde_json`)
+
+Extending the same checkout engine sequentially through 6 additional tickets ([`TICKETS_13_18.md`](benchmarks/checkout-evolution/TICKETS_13_18.md)) against **56 total hidden adversarial cases** (with Rust using idiomatic `serde` + `serde_json`):
+
+| Metric (Tickets 1–18 Combined) | TypeScript (`tsc --strict`) | Rust (`serde` + `serde_json`) | Axiom (`v0.6.0 verified-release`) |
+| --- | --- | --- | --- |
+| **Implementation + test LOC** | 509 + 329 = **838 LOC** | 289 + 354 = **643 LOC** | **373 LOC** *(305 static Z3 proofs, 0 test LOC)* |
+| **Hidden adversarial suite** | 56 / 56 | 56 / 56 | **56 / 56** |
+| **Turns across Tickets 13–18** | 1 | 1 | **9** *(1 each on T14/15/16/18; 2 on T13 str, 3 on T17 Map)* |
+| **Static regression catch (12 mutants)** | **0 / 12 static** *(dynamic tests)* | **0 / 12 static** *(dynamic tests)* | **12 / 12 static** *(incl. `process_refund` always-Err)* |
+| **Contract preservation (`v12 -> v18`)** | — | — | **28 / 28 preserved** (`axiomc diff`) |
 
 ---
 

@@ -1,8 +1,9 @@
-// E-Commerce Checkout & Loyalty Cart Engine (Tickets 1–12)
-// All monetary values are integer cents (0..=1_000_000_000).
+// E-Commerce Checkout & Loyalty Cart Engine (Tickets 1–18)
+// All monetary values are integer cents (Money: 0..=1_000_000_000, OrderTotal: 0..=2_000_000_000).
 // All divisions use integer floor division.
 
 export const MAX_MONEY = 1_000_000_000;
+export const MAX_ORDER_TOTAL = 2_000_000_000;
 export const MIN_QTY = 1;
 export const MAX_QTY = 10_000;
 export const MAX_PCT = 100;
@@ -19,6 +20,7 @@ export const VIP_TIER_HIGH_THRESHOLD = 20_000;
 export const VIP_TIER_MID_THRESHOLD = 10_000;
 
 export type Money = number;
+export type OrderTotal = number;
 export type Qty = number;
 export type Pct = number;
 export type TaxBps = number;
@@ -42,6 +44,11 @@ export interface RefundOut {
   remaining_refundable: Money;
 }
 
+export interface RefundSplit {
+  to_card: OrderTotal;
+  to_gift: OrderTotal;
+}
+
 export interface CheckoutRequest {
   sku: Sku;
   unit_cents: Money;
@@ -52,9 +59,9 @@ export interface CheckoutRequest {
   is_express: boolean;
 }
 
-export type Result<T> =
+export type Result<T, E = string> =
   | { ok: true; value: T }
-  | { ok: false; error: string };
+  | { ok: false; error: E };
 
 function isIntInRange(value: unknown, min: number, max: number): value is number {
   return (
@@ -395,4 +402,108 @@ export function vip_discount_pct(subtotal: Money): Pct {
     return 10;
   }
   return 5;
+}
+
+// Ticket 13 — Jurisdiction-Specific Tax Policy
+export function jurisdiction_tax_bps(
+  region_code: string
+): Result<number, string> {
+  switch (region_code) {
+    case "US-CA":
+      return { ok: true, value: 825 };
+    case "US-NY":
+      return { ok: true, value: 888 };
+    case "US-OR":
+      return { ok: true, value: 0 };
+    case "EU-DE":
+      return { ok: true, value: 1900 };
+    default:
+      return { ok: false, error: "unsupported tax jurisdiction" };
+  }
+}
+
+// Ticket 14 — Configurable Discount Ordering
+export function apply_discounts_ordered(
+  subtotal: Money,
+  pct: Pct,
+  coupon_cents: Money,
+  coupon_first: boolean
+): Money {
+  if (!coupon_first) {
+    return apply_stacked_discounts(subtotal, pct, coupon_cents);
+  }
+  const after_coupon = apply_fixed_coupon(subtotal, coupon_cents);
+  return apply_pct_discount(after_coupon, pct);
+}
+
+// Ticket 15 — Buy-One-Get-One (BOGO) Half-Off Promotion
+export function bogo_half_off_total(unit_cents: Money, qty: Qty): Money {
+  assertIntInRange("unit_cents", unit_cents, 0, MAX_MONEY);
+  assertIntInRange("qty", qty, MIN_QTY, MAX_QTY);
+  const gross = unit_cents * qty;
+  if (gross > MAX_MONEY) {
+    throw new RangeError(
+      `line total (${gross}) exceeds maximum Money (${MAX_MONEY})`
+    );
+  }
+  const discounted_items = Math.floor(qty / 2);
+  const savings_per_item = Math.floor(unit_cents / 2);
+  return gross - discounted_items * savings_per_item;
+}
+
+// Ticket 16 — Proportional Refund Allocation (Card First, Then Gift Card)
+export function allocate_refund(
+  refund_amount: OrderTotal,
+  gift_used: OrderTotal,
+  card_charge: OrderTotal
+): RefundSplit {
+  assertIntInRange("refund_amount", refund_amount, 0, MAX_ORDER_TOTAL);
+  assertIntInRange("gift_used", gift_used, 0, MAX_ORDER_TOTAL);
+  assertIntInRange("card_charge", card_charge, 0, MAX_ORDER_TOTAL);
+  const paid_total = gift_used + card_charge;
+  if (paid_total > MAX_ORDER_TOTAL) {
+    throw new RangeError(
+      `gift_used + card_charge (${paid_total}) exceeds maximum OrderTotal (${MAX_ORDER_TOTAL})`
+    );
+  }
+  if (refund_amount > paid_total) {
+    throw new RangeError(
+      `refund_amount (${refund_amount}) exceeds gift_used + card_charge (${paid_total})`
+    );
+  }
+  const to_card = Math.min(refund_amount, card_charge);
+  const to_gift = refund_amount - to_card;
+  return { to_card, to_gift };
+}
+
+// Ticket 17 — Idempotent Refund Ledger
+export function record_refund_tx(
+  seen: Record<string, number>,
+  refund_id: string,
+  amount: OrderTotal
+): Result<Record<string, number>, string> {
+  if (!isIntInRange(amount, 0, MAX_ORDER_TOTAL)) {
+    return {
+      ok: false,
+      error: `amount must be an integer in 0..=${MAX_ORDER_TOTAL}`,
+    };
+  }
+  if (hasOwn(seen, refund_id)) {
+    return { ok: false, error: "duplicate refund_id" };
+  }
+  return {
+    ok: true,
+    value: { ...seen, [refund_id]: amount },
+  };
+}
+
+// Ticket 18 — Gift Card Expiration Check
+export function validate_gift_card_expiry(
+  expires_at_unix: number,
+  now_unix: number
+): Result<boolean, string> {
+  if (expires_at_unix <= now_unix) {
+    return { ok: false, error: "gift card expired" };
+  }
+  return { ok: true, value: true };
 }

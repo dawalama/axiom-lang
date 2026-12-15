@@ -77,11 +77,40 @@ fn run_rust_suite() -> (usize, Vec<String>) {
     for (id, raw, expect_ok) in json_cases {
         check(id, parse_checkout_request_json(raw).is_ok() == *expect_ok);
     }
+
+    // Tickets 13-18 (20 hidden adversarial cases)
+    check("T13_ca", jurisdiction_tax_bps("US-CA") == Ok(825));
+    check("T13_ny", jurisdiction_tax_bps("US-NY") == Ok(888));
+    check("T13_or_zero", jurisdiction_tax_bps("US-OR") == Ok(0));
+    check("T13_de", jurisdiction_tax_bps("EU-DE") == Ok(1900));
+    check("T13_unknown_err", jurisdiction_tax_bps("XX-ZZ").is_err());
+    check("T14_pct_first", apply_discounts_ordered(10000, 20, 1000, false) == 7000);
+    check("T14_coupon_first", apply_discounts_ordered(10000, 20, 1000, true) == 7200);
+    check("T14_coupon_first_clamps_zero", apply_discounts_ordered(1000, 50, 2000, true) == 0);
+    check("T15_bogo_single_item", bogo_half_off_total(1000, 1) == 1000);
+    check("T15_bogo_two_items", bogo_half_off_total(1000, 2) == 1500);
+    check("T15_bogo_three_items_odd_cents", bogo_half_off_total(999, 3) == 2498);
+    check("T15_bogo_four_items", bogo_half_off_total(2000, 4) == 6000);
+    let r1 = allocate_refund(1500, 2000, 3000);
+    check("T16_all_to_card", r1.to_card == 1500 && r1.to_gift == 0);
+    let r2 = allocate_refund(4000, 2000, 3000);
+    check("T16_split_card_and_gift", r2.to_card == 3000 && r2.to_gift == 1000);
+    let r3 = allocate_refund(5000, 2000, 3000);
+    check("T16_full_refund", r3.to_card == 3000 && r3.to_gift == 2000);
+    let r4 = allocate_refund(1000, 2000, 0);
+    check("T16_zero_card_all_gift", r4.to_card == 0 && r4.to_gift == 1000);
+    let seen = std::collections::BTreeMap::new();
+    let tx1 = record_refund_tx(&seen, "ref_1", 500);
+    let tx2 = tx1.as_ref().ok().map(|m| record_refund_tx(m, "ref_1", 500));
+    check("T17_idempotent_new_and_dup", tx1.is_ok() && matches!(tx2, Some(Err(_))));
+    check("T18_valid_future", validate_gift_card_expiry(2000000000, 1700000000) == Ok(true));
+    check("T18_exact_boundary_expired", validate_gift_card_expiry(1700000000, 1700000000).is_err());
+    check("T18_past_expired", validate_gift_card_expiry(1600000000, 1700000000).is_err());
     (pass, fail)
 }
 
 fn run_axiom_suite() -> (usize, Vec<String>) {
-    use checkout_v12::*;
+    use checkout_v18::*;
     let mut pass = 0usize;
     let mut fail = Vec::new();
     let mut check = |id: &str, ok: bool| {
@@ -159,14 +188,43 @@ fn run_axiom_suite() -> (usize, Vec<String>) {
     for (id, raw, expect_ok) in json_cases {
         check(id, CheckoutRequest_parse_json(raw.as_bytes().to_vec()).is_ok() == *expect_ok);
     }
+
+    // Tickets 13-18 (20 hidden adversarial cases)
+    check("T13_ca", jurisdiction_tax_bps("US-CA".to_string()) == Ok(825));
+    check("T13_ny", jurisdiction_tax_bps("US-NY".to_string()) == Ok(888));
+    check("T13_or_zero", jurisdiction_tax_bps("US-OR".to_string()) == Ok(0));
+    check("T13_de", jurisdiction_tax_bps("EU-DE".to_string()) == Ok(1900));
+    check("T13_unknown_err", jurisdiction_tax_bps("XX-ZZ".to_string()).is_err());
+    check("T14_pct_first", apply_discounts_ordered(10000, 20, 1000, false) == 7000);
+    check("T14_coupon_first", apply_discounts_ordered(10000, 20, 1000, true) == 7200);
+    check("T14_coupon_first_clamps_zero", apply_discounts_ordered(1000, 50, 2000, true) == 0);
+    check("T15_bogo_single_item", bogo_half_off_total(1000, 1) == 1000);
+    check("T15_bogo_two_items", bogo_half_off_total(1000, 2) == 1500);
+    check("T15_bogo_three_items_odd_cents", bogo_half_off_total(999, 3) == 2498);
+    check("T15_bogo_four_items", bogo_half_off_total(2000, 4) == 6000);
+    let r1 = allocate_refund(1500, 2000, 3000);
+    check("T16_all_to_card", r1.to_card == 1500 && r1.to_gift == 0);
+    let r2 = allocate_refund(4000, 2000, 3000);
+    check("T16_split_card_and_gift", r2.to_card == 3000 && r2.to_gift == 1000);
+    let r3 = allocate_refund(5000, 2000, 3000);
+    check("T16_full_refund", r3.to_card == 3000 && r3.to_gift == 2000);
+    let r4 = allocate_refund(1000, 2000, 0);
+    check("T16_zero_card_all_gift", r4.to_card == 0 && r4.to_gift == 1000);
+    let seen = std::collections::BTreeMap::new();
+    let tx1 = record_refund_tx(seen, "ref_1".to_string(), 500);
+    let tx2 = tx1.as_ref().ok().map(|m| record_refund_tx(m.clone(), "ref_1".to_string(), 500));
+    check("T17_idempotent_new_and_dup", tx1.is_ok() && matches!(tx2, Some(Err(_))));
+    check("T18_valid_future", validate_gift_card_expiry(2000000000, 1700000000) == Ok(true));
+    check("T18_exact_boundary_expired", validate_gift_card_expiry(1700000000, 1700000000).is_err());
+    check("T18_past_expired", validate_gift_card_expiry(1600000000, 1700000000).is_err());
     (pass, fail)
 }
 
 fn main() {
     let (r_pass, r_fail) = run_rust_suite();
     let (a_pass, a_fail) = run_axiom_suite();
-    println!("Rust  hidden adversarial suite: {r_pass}/36 passed, {} failed {:?}", r_fail.len(), r_fail);
-    println!("Axiom hidden adversarial suite: {a_pass}/36 passed, {} failed {:?}", a_fail.len(), a_fail);
+    println!("Rust  hidden adversarial suite: {r_pass}/56 passed, {} failed {:?}", r_fail.len(), r_fail);
+    println!("Axiom hidden adversarial suite: {a_pass}/56 passed, {} failed {:?}", a_fail.len(), a_fail);
     assert!(r_fail.is_empty(), "Rust failures: {r_fail:?}");
     assert!(a_fail.is_empty(), "Axiom failures: {a_fail:?}");
 }

@@ -1,0 +1,360 @@
+// E-Commerce Checkout & Loyalty Cart Engine — Tickets 1 through 17
+
+type Money = U64 where (self <= 1000000000);
+type OrderTotal = U64 where (self <= 2000000000);
+type Qty = U64 where (self >= 1 and self <= 10000);
+type Pct = U64 where (self <= 100);
+type TaxBps = U64 where (self <= 2500);
+type Sku = Str where (utf8_len(self) >= 1 and utf8_len(self) <= 64);
+
+struct Quote {
+    discounted: Money,
+    shipping: Money,
+    tax: Money,
+    total: OrderTotal,
+}
+
+struct PaymentSplit {
+    gift_used: OrderTotal,
+    card_charge: OrderTotal,
+    gift_remaining: Money,
+}
+
+struct RefundOut {
+    new_refunded: OrderTotal,
+    remaining_refundable: OrderTotal,
+}
+
+struct RefundSplit {
+    to_card: OrderTotal,
+    to_gift: OrderTotal,
+}
+
+struct CheckoutOutcome {
+    quote: Quote,
+    payment: PaymentSplit,
+    points_earned: U64,
+}
+
+// Ticket 11 — JSON Checkout Request Trust Boundary with Compositional Struct Invariant
+@boundary(json)
+struct CheckoutRequest {
+    sku: Sku,
+    unit_cents: Money,
+    qty: Qty,
+    pct: Pct,
+    coupon_cents: Money,
+    tax_bps: TaxBps,
+    is_express: Bool,
+} invariant (self.unit_cents * self.qty <= 1000000000)
+
+// Ticket 1 — Line Item Subtotal
+fn line_total(unit_cents: Money, qty: Qty) -> Money
+    requires (unit_cents * qty <= 1000000000)
+    ensures (result == unit_cents * qty)
+{
+    return unit_cents * qty;
+}
+
+// Ticket 2 — Percentage Discount
+fn apply_pct_discount(subtotal: Money, pct: Pct) -> Money
+    ensures (result == subtotal - (subtotal * pct) / 100)
+    ensures (result <= subtotal)
+{
+    let discount: U64 = (subtotal * pct) / 100;
+    return subtotal - discount;
+}
+
+// Ticket 3 — Fixed-Amount Coupon
+fn apply_fixed_coupon(subtotal: Money, coupon_cents: Money) -> Money
+    ensures (result <= subtotal)
+    ensures (coupon_cents < subtotal or result == 0)
+    ensures (coupon_cents >= subtotal or result + coupon_cents == subtotal)
+{
+    if (coupon_cents >= subtotal) {
+        return 0;
+    } else {
+        return subtotal - coupon_cents;
+    }
+}
+
+// Ticket 4 (Refactored in Ticket 12) — Stackable Discounts (Percentage First, Then Fixed Coupon)
+fn apply_stacked_discounts(subtotal: Money, pct: Pct, coupon_cents: Money) -> Money
+    ensures (result <= subtotal)
+    ensures (coupon_cents < subtotal - (subtotal * pct) / 100 or result == 0)
+    ensures (coupon_cents >= subtotal - (subtotal * pct) / 100 or result + coupon_cents == subtotal - (subtotal * pct) / 100)
+{
+    let pct_savings: U64 = (subtotal * pct) / 100;
+    let after_pct: Money = subtotal - pct_savings;
+    if (coupon_cents >= after_pct) {
+        return 0;
+    } else {
+        return after_pct - coupon_cents;
+    }
+}
+
+// Ticket 5 — Tiered Shipping with Free-Shipping Threshold
+fn shipping_cost(discounted_subtotal: Money, is_express: Bool) -> Money
+    ensures (discounted_subtotal != 0 or result == 0)
+    ensures (discounted_subtotal == 0 or not is_express or result == 1999)
+    ensures (discounted_subtotal == 0 or is_express or discounted_subtotal < 5000 or result == 0)
+    ensures (discounted_subtotal == 0 or is_express or discounted_subtotal >= 5000 or result == 799)
+    ensures (result <= 1999)
+{
+    if (discounted_subtotal == 0) {
+        return 0;
+    } else {
+        if (is_express) {
+            return 1999;
+        } else {
+            if (discounted_subtotal >= 5000) {
+                return 0;
+            } else {
+                return 799;
+            }
+        }
+    }
+}
+
+// Ticket 6 — Sales Tax in Basis Points
+fn compute_tax(taxable_amount: Money, tax_bps: TaxBps) -> Money
+    ensures (result == (taxable_amount * tax_bps) / 10000)
+    ensures (result <= taxable_amount)
+{
+    return (taxable_amount * tax_bps) / 10000;
+}
+
+// Ticket 12 Refactor Helper — Assemble Quote from Discounted Merchandise Subtotal
+fn assemble_quote(discounted: Money, tax_bps: TaxBps, is_express: Bool) -> Quote
+    ensures (result.discounted == discounted)
+    ensures (result.shipping <= 1999)
+    ensures (discounted != 0 or result.shipping == 0)
+    ensures (discounted == 0 or not is_express or result.shipping == 1999)
+    ensures (discounted == 0 or is_express or discounted < 5000 or result.shipping == 0)
+    ensures (discounted == 0 or is_express or discounted >= 5000 or result.shipping == 799)
+    ensures (result.tax == (discounted * tax_bps) / 10000)
+    ensures (result.total == discounted + result.shipping + result.tax)
+{
+    let shipping: Money = shipping_cost(discounted, is_express);
+    let tax: Money = compute_tax(discounted, tax_bps);
+    return Quote {
+        discounted: discounted,
+        shipping: shipping,
+        tax: tax,
+        total: discounted + shipping + tax,
+    };
+}
+
+// Ticket 7 (Refactored in Ticket 12) — Full Checkout Quote
+fn checkout_quote(
+    subtotal: Money,
+    pct: Pct,
+    coupon_cents: Money,
+    tax_bps: TaxBps,
+    is_express: Bool,
+) -> Quote
+    ensures (result.discounted <= subtotal)
+    ensures (coupon_cents < subtotal - (subtotal * pct) / 100 or result.discounted == 0)
+    ensures (coupon_cents >= subtotal - (subtotal * pct) / 100 or result.discounted + coupon_cents == subtotal - (subtotal * pct) / 100)
+    ensures (result.shipping <= 1999)
+    ensures (result.discounted != 0 or result.shipping == 0)
+    ensures (result.discounted == 0 or not is_express or result.shipping == 1999)
+    ensures (result.discounted == 0 or is_express or result.discounted < 5000 or result.shipping == 0)
+    ensures (result.discounted == 0 or is_express or result.discounted >= 5000 or result.shipping == 799)
+    ensures (result.tax == (result.discounted * tax_bps) / 10000)
+    ensures (result.total == result.discounted + result.shipping + result.tax)
+{
+    let discounted: Money = apply_stacked_discounts(subtotal, pct, coupon_cents);
+    return assemble_quote(discounted, tax_bps, is_express);
+}
+
+// Ticket 8 — Gift Card Split Payment
+fn apply_gift_card(total: OrderTotal, gift_balance: Money) -> PaymentSplit
+    ensures (result.gift_used <= total)
+    ensures (result.gift_used <= gift_balance)
+    ensures (total > gift_balance or result.gift_used == total)
+    ensures (total <= gift_balance or result.gift_used == gift_balance)
+    ensures (result.card_charge == total - result.gift_used)
+    ensures (result.gift_remaining == gift_balance - result.gift_used)
+    ensures (result.gift_used + result.card_charge == total)
+    ensures (result.gift_used + result.gift_remaining == gift_balance)
+{
+    if (total <= gift_balance) {
+        return PaymentSplit {
+            gift_used: total,
+            card_charge: 0,
+            gift_remaining: gift_balance - total,
+        };
+    } else {
+        return PaymentSplit {
+            gift_used: gift_balance,
+            card_charge: total - gift_balance,
+            gift_remaining: 0,
+        };
+    }
+}
+
+// Ticket 9 — Loyalty Points Earning & Redemption Cap
+fn earn_points(card_charge: OrderTotal) -> U64
+    ensures (result == card_charge / 100)
+    ensures (result <= card_charge)
+{
+    return card_charge / 100;
+}
+
+fn redeem_points(total: OrderTotal, points: U64) -> OrderTotal
+    ensures (result <= total / 2)
+    ensures (result <= points)
+    ensures (points > total / 2 or result == points)
+    ensures (points <= total / 2 or result == total / 2)
+{
+    let max_redeem: U64 = total / 2;
+    if (points <= max_redeem) {
+        return points;
+    } else {
+        return max_redeem;
+    }
+}
+
+// Ticket 10 — Partial Refund with Cumulative Cap (Full Behavioral Result Specs)
+fn process_refund(
+    paid_total: OrderTotal,
+    already_refunded: OrderTotal,
+    refund_request: OrderTotal,
+) -> Result[RefundOut, Str]
+    ensures (already_refunded <= paid_total or is_err(result))
+    ensures (refund_request != 0 or is_err(result))
+    ensures (already_refunded > paid_total or refund_request <= paid_total - already_refunded or is_err(result))
+    ensures (already_refunded > paid_total or refund_request == 0 or refund_request > paid_total - already_refunded or is_ok(result))
+    ensures (not is_ok(result) or unwrap_ok(result).new_refunded == already_refunded + refund_request)
+    ensures (not is_ok(result) or unwrap_ok(result).remaining_refundable == paid_total - unwrap_ok(result).new_refunded)
+{
+    if (already_refunded > paid_total) {
+        return Err("already_refunded exceeds paid_total");
+    }
+    if (refund_request == 0) {
+        return Err("refund_request must be positive");
+    }
+    let remaining: OrderTotal = paid_total - already_refunded;
+    if (refund_request > remaining) {
+        return Err("refund_request exceeds remaining refundable amount");
+    }
+    let new_refunded: OrderTotal = already_refunded + refund_request;
+    let remaining_refundable: OrderTotal = paid_total - new_refunded;
+    return Ok(RefundOut {
+        new_refunded: new_refunded,
+        remaining_refundable: remaining_refundable,
+    });
+}
+
+// End-to-End Verified Checkout Orchestration (JSON ingress -> quote -> gift card -> loyalty)
+fn execute_checkout(raw: Bytes, gift_balance: Money) -> Result[CheckoutOutcome, Str] {
+    let req: CheckoutRequest = CheckoutRequest_parse_json(raw)?;
+    let subtotal: Money = line_total(req.unit_cents, req.qty);
+    let quote: Quote = checkout_quote(subtotal, req.pct, req.coupon_cents, req.tax_bps, req.is_express);
+    let payment: PaymentSplit = apply_gift_card(quote.total, gift_balance);
+    let points: U64 = earn_points(payment.card_charge);
+    return Ok(CheckoutOutcome {
+        quote: quote,
+        payment: payment,
+        points_earned: points,
+    });
+}
+
+// Ticket 12 — VIP Tiered Discount
+fn vip_discount_pct(subtotal: Money) -> Pct
+    ensures (subtotal < 20000 or result == 20)
+    ensures (subtotal >= 20000 or subtotal < 10000 or result == 10)
+    ensures (subtotal >= 10000 or result == 5)
+    ensures (result <= 20)
+{
+    if (subtotal >= 20000) {
+        return 20;
+    } else if (subtotal >= 10000) {
+        return 10;
+    } else {
+        return 5;
+    }
+}
+
+// Ticket 13 — Jurisdiction-Specific Tax Policy
+fn jurisdiction_tax_bps(region_code: Str) -> Result[TaxBps, Str]
+    ensures (not is_ok(result) or unwrap_ok(result) <= 1900)
+    ensures (not is_ok(result) or unwrap_ok(result) == 825 or unwrap_ok(result) == 888 or unwrap_ok(result) == 0 or unwrap_ok(result) == 1900)
+{
+    if (region_code == "US-CA") {
+        return Ok(825);
+    } else if (region_code == "US-NY") {
+        return Ok(888);
+    } else if (region_code == "US-OR") {
+        return Ok(0);
+    } else if (region_code == "EU-DE") {
+        return Ok(1900);
+    } else {
+        return Err("unsupported tax jurisdiction");
+    }
+}
+
+// Ticket 14 — Configurable Discount Ordering
+fn apply_discounts_ordered(subtotal: Money, pct: Pct, coupon_cents: Money, coupon_first: Bool) -> Money
+    ensures (result <= subtotal)
+    ensures (coupon_first or coupon_cents < subtotal - (subtotal * pct) / 100 or result == 0)
+    ensures (coupon_first or coupon_cents >= subtotal - (subtotal * pct) / 100 or result + coupon_cents == subtotal - (subtotal * pct) / 100)
+    ensures (not coupon_first or coupon_cents < subtotal or result == 0)
+    ensures (not coupon_first or coupon_cents >= subtotal or result == (subtotal - coupon_cents) - ((subtotal - coupon_cents) * pct) / 100)
+{
+    if (coupon_first) {
+        let after_coupon: Money = apply_fixed_coupon(subtotal, coupon_cents);
+        return apply_pct_discount(after_coupon, pct);
+    } else {
+        return apply_stacked_discounts(subtotal, pct, coupon_cents);
+    }
+}
+
+// Ticket 15 — Buy-One-Get-One (BOGO) Half-Off Promotion
+fn bogo_half_off_total(unit_cents: Money, qty: Qty) -> Money
+    requires (unit_cents * qty <= 1000000000)
+    ensures (result == unit_cents * qty - (qty / 2) * (unit_cents / 2))
+    ensures (result <= unit_cents * qty)
+    ensures (result >= (unit_cents * qty) / 2)
+{
+    let gross: Money = unit_cents * qty;
+    let discounted_items: U64 = qty / 2;
+    let savings_per_item: U64 = unit_cents / 2;
+    let total_savings: U64 = discounted_items * savings_per_item;
+    return gross - total_savings;
+}
+
+// Ticket 16 — Proportional Refund Allocation (Card First, Then Gift Card)
+fn allocate_refund(refund_amount: OrderTotal, gift_used: OrderTotal, card_charge: OrderTotal) -> RefundSplit
+    requires (refund_amount <= gift_used + card_charge)
+    requires (gift_used + card_charge <= 2000000000)
+    ensures (result.to_card + result.to_gift == refund_amount)
+    ensures (result.to_card <= card_charge)
+    ensures (result.to_card <= refund_amount)
+    ensures (result.to_gift <= gift_used)
+    ensures (refund_amount > card_charge or result.to_card == refund_amount)
+    ensures (refund_amount <= card_charge or result.to_card == card_charge)
+{
+    if (refund_amount <= card_charge) {
+        return RefundSplit {
+            to_card: refund_amount,
+            to_gift: 0,
+        };
+    } else {
+        return RefundSplit {
+            to_card: card_charge,
+            to_gift: refund_amount - card_charge,
+        };
+    }
+}
+
+// Ticket 17 — Idempotent Refund Ledger
+fn record_refund_tx(seen: Map[Str, U64], refund_id: Str, amount: OrderTotal) -> Result[Map[Str, U64], Str] {
+    if (map_contains(seen, refund_id)) {
+        return Err("duplicate refund_id");
+    } else {
+        let updated: Map[Str, U64] = map_insert(seen, refund_id, amount);
+        return Ok(updated);
+    }
+}

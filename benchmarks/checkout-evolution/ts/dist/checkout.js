@@ -1,9 +1,9 @@
 "use strict";
-// E-Commerce Checkout & Loyalty Cart Engine (Tickets 1–12)
-// All monetary values are integer cents (0..=1_000_000_000).
+// E-Commerce Checkout & Loyalty Cart Engine (Tickets 1–18)
+// All monetary values are integer cents (Money: 0..=1_000_000_000, OrderTotal: 0..=2_000_000_000).
 // All divisions use integer floor division.
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.VIP_TIER_MID_THRESHOLD = exports.VIP_TIER_HIGH_THRESHOLD = exports.EXPRESS_SHIPPING_CENTS = exports.STANDARD_SHIPPING_CENTS = exports.FREE_SHIPPING_THRESHOLD = exports.MAX_SKU_BYTES = exports.MIN_SKU_BYTES = exports.TAX_BPS_DENOM = exports.MAX_TAX_BPS = exports.MAX_PCT = exports.MAX_QTY = exports.MIN_QTY = exports.MAX_MONEY = void 0;
+exports.VIP_TIER_MID_THRESHOLD = exports.VIP_TIER_HIGH_THRESHOLD = exports.EXPRESS_SHIPPING_CENTS = exports.STANDARD_SHIPPING_CENTS = exports.FREE_SHIPPING_THRESHOLD = exports.MAX_SKU_BYTES = exports.MIN_SKU_BYTES = exports.TAX_BPS_DENOM = exports.MAX_TAX_BPS = exports.MAX_PCT = exports.MAX_QTY = exports.MIN_QTY = exports.MAX_ORDER_TOTAL = exports.MAX_MONEY = void 0;
 exports.line_total = line_total;
 exports.apply_pct_discount = apply_pct_discount;
 exports.apply_fixed_coupon = apply_fixed_coupon;
@@ -17,7 +17,14 @@ exports.redeem_points = redeem_points;
 exports.process_refund = process_refund;
 exports.parse_checkout_request_json = parse_checkout_request_json;
 exports.vip_discount_pct = vip_discount_pct;
+exports.jurisdiction_tax_bps = jurisdiction_tax_bps;
+exports.apply_discounts_ordered = apply_discounts_ordered;
+exports.bogo_half_off_total = bogo_half_off_total;
+exports.allocate_refund = allocate_refund;
+exports.record_refund_tx = record_refund_tx;
+exports.validate_gift_card_expiry = validate_gift_card_expiry;
 exports.MAX_MONEY = 1_000_000_000;
+exports.MAX_ORDER_TOTAL = 2_000_000_000;
 exports.MIN_QTY = 1;
 exports.MAX_QTY = 10_000;
 exports.MAX_PCT = 100;
@@ -293,4 +300,78 @@ function vip_discount_pct(subtotal) {
         return 10;
     }
     return 5;
+}
+// Ticket 13 — Jurisdiction-Specific Tax Policy
+function jurisdiction_tax_bps(region_code) {
+    switch (region_code) {
+        case "US-CA":
+            return { ok: true, value: 825 };
+        case "US-NY":
+            return { ok: true, value: 888 };
+        case "US-OR":
+            return { ok: true, value: 0 };
+        case "EU-DE":
+            return { ok: true, value: 1900 };
+        default:
+            return { ok: false, error: "unsupported tax jurisdiction" };
+    }
+}
+// Ticket 14 — Configurable Discount Ordering
+function apply_discounts_ordered(subtotal, pct, coupon_cents, coupon_first) {
+    if (!coupon_first) {
+        return apply_stacked_discounts(subtotal, pct, coupon_cents);
+    }
+    const after_coupon = apply_fixed_coupon(subtotal, coupon_cents);
+    return apply_pct_discount(after_coupon, pct);
+}
+// Ticket 15 — Buy-One-Get-One (BOGO) Half-Off Promotion
+function bogo_half_off_total(unit_cents, qty) {
+    assertIntInRange("unit_cents", unit_cents, 0, exports.MAX_MONEY);
+    assertIntInRange("qty", qty, exports.MIN_QTY, exports.MAX_QTY);
+    const gross = unit_cents * qty;
+    if (gross > exports.MAX_MONEY) {
+        throw new RangeError(`line total (${gross}) exceeds maximum Money (${exports.MAX_MONEY})`);
+    }
+    const discounted_items = Math.floor(qty / 2);
+    const savings_per_item = Math.floor(unit_cents / 2);
+    return gross - discounted_items * savings_per_item;
+}
+// Ticket 16 — Proportional Refund Allocation (Card First, Then Gift Card)
+function allocate_refund(refund_amount, gift_used, card_charge) {
+    assertIntInRange("refund_amount", refund_amount, 0, exports.MAX_ORDER_TOTAL);
+    assertIntInRange("gift_used", gift_used, 0, exports.MAX_ORDER_TOTAL);
+    assertIntInRange("card_charge", card_charge, 0, exports.MAX_ORDER_TOTAL);
+    const paid_total = gift_used + card_charge;
+    if (paid_total > exports.MAX_ORDER_TOTAL) {
+        throw new RangeError(`gift_used + card_charge (${paid_total}) exceeds maximum OrderTotal (${exports.MAX_ORDER_TOTAL})`);
+    }
+    if (refund_amount > paid_total) {
+        throw new RangeError(`refund_amount (${refund_amount}) exceeds gift_used + card_charge (${paid_total})`);
+    }
+    const to_card = Math.min(refund_amount, card_charge);
+    const to_gift = refund_amount - to_card;
+    return { to_card, to_gift };
+}
+// Ticket 17 — Idempotent Refund Ledger
+function record_refund_tx(seen, refund_id, amount) {
+    if (!isIntInRange(amount, 0, exports.MAX_ORDER_TOTAL)) {
+        return {
+            ok: false,
+            error: `amount must be an integer in 0..=${exports.MAX_ORDER_TOTAL}`,
+        };
+    }
+    if (hasOwn(seen, refund_id)) {
+        return { ok: false, error: "duplicate refund_id" };
+    }
+    return {
+        ok: true,
+        value: { ...seen, [refund_id]: amount },
+    };
+}
+// Ticket 18 — Gift Card Expiration Check
+function validate_gift_card_expiry(expires_at_unix, now_unix) {
+    if (expires_at_unix <= now_unix) {
+        return { ok: false, error: "gift card expired" };
+    }
+    return { ok: true, value: true };
 }
