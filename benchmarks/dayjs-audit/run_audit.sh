@@ -2,12 +2,22 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 UPSTREAM="/tmp/dayjs"
+UPSTREAM_COMMIT="7e639f3"
 ESM="/tmp/dayjs_esm"
 OUT_LIB="/tmp/dayjs-axiom-lib"
 
 if [ ! -d "$UPSTREAM" ]; then
-  git clone --depth 1 https://github.com/iamkun/dayjs.git "$UPSTREAM"
+  git clone --filter=blob:none https://github.com/iamkun/dayjs.git "$UPSTREAM"
 fi
+git -C "$UPSTREAM" fetch --quiet origin "$UPSTREAM_COMMIT" || true
+git -C "$UPSTREAM" checkout --quiet "$UPSTREAM_COMMIT"
+ACTUAL_COMMIT="$(git -C "$UPSTREAM" rev-parse --short HEAD)"
+if [ "$ACTUAL_COMMIT" != "$UPSTREAM_COMMIT" ]; then
+  echo "ERROR: expected upstream commit $UPSTREAM_COMMIT, got $ACTUAL_COMMIT" >&2
+  exit 1
+fi
+echo "Pinned upstream commit: $ACTUAL_COMMIT"
+echo "axiomc SHA-256:         $(shasum -a 256 "$ROOT/target/debug/axiomc" | awk '{print $1}')"
 
 rm -rf "$ESM"
 cp -r "$UPSTREAM/src" "$ESM"

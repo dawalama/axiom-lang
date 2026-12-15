@@ -2,11 +2,21 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 UPSTREAM="/tmp/node-semver"
+UPSTREAM_COMMIT="b37b033"
 OUT_LIB="/tmp/semver-axiom-lib"
 
 if [ ! -d "$UPSTREAM" ]; then
-  git clone --depth 1 https://github.com/npm/node-semver.git "$UPSTREAM"
+  git clone --filter=blob:none https://github.com/npm/node-semver.git "$UPSTREAM"
 fi
+git -C "$UPSTREAM" fetch --quiet origin "$UPSTREAM_COMMIT" || true
+git -C "$UPSTREAM" checkout --quiet "$UPSTREAM_COMMIT"
+ACTUAL_COMMIT="$(git -C "$UPSTREAM" rev-parse --short HEAD)"
+if [ "$ACTUAL_COMMIT" != "$UPSTREAM_COMMIT" ]; then
+  echo "ERROR: expected upstream commit $UPSTREAM_COMMIT, got $ACTUAL_COMMIT" >&2
+  exit 1
+fi
+echo "Pinned upstream commit: $ACTUAL_COMMIT"
+echo "axiomc SHA-256:         $(shasum -a 256 "$ROOT/target/debug/axiomc" | awk '{print $1}')"
 
 echo "=== 1. Verify semver.ax under --profile=verified-release ==="
 "$ROOT/target/debug/axiomc" build "$ROOT/benchmarks/semver-audit/semver.ax" --profile=verified-release --target=rust-lib --out-dir "$OUT_LIB"
