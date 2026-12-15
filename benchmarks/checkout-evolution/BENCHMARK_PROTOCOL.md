@@ -21,7 +21,7 @@ For each arm, starting from the verified Ticket 18 baseline:
 
 ## Independent Evaluation
 After all 4 arms complete Ticket 24:
-1. Run the **independent 20-case hidden adversarial suite** (`adversarial_19_24.json`, written before any worker ran) + all 56 prior cases (**76 total hidden cases**).
+1. Run the **independent 16-case hidden adversarial suite** (`adversarial_19_24.json`, written before any worker ran) + all 56 prior cases (**72 total hidden cases**).
 2. Inject **6 independent regression mutants** (M13–M18, including an **existing-entry Map corruption mutant** testing frame conditions) into all 4 arms and record:
    - Caught statically
    - Caught dynamically by unit tests

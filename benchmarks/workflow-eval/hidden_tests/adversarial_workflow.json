@@ -1,0 +1,37 @@
+{
+  "description": "Independent 24-case hidden adversarial suite for the Stateful Workflow Orchestration Engine. Written BEFORE any worker runs.",
+  "cases": [
+    { "id": "W1_pending_not_terminal", "fn": "is_terminal", "args": ["Pending"], "expect": false },
+    { "id": "W1_running_not_terminal", "fn": "is_terminal", "args": ["Running"], "expect": false },
+    { "id": "W1_retrying_not_terminal", "fn": "is_terminal", "args": ["Retrying"], "expect": false },
+    { "id": "W1_completed_terminal", "fn": "is_terminal", "args": ["Completed"], "expect": true },
+    { "id": "W1_failed_terminal", "fn": "is_terminal", "args": ["Failed"], "expect": true },
+    { "id": "W1_cancelled_terminal", "fn": "is_terminal", "args": ["Cancelled"], "expect": true },
+    { "id": "W2_start_pending_ok", "fn": "start_job", "args": ["Pending", 0, 3], "expect_ok": "Running" },
+    { "id": "W2_start_retrying_at_limit_ok", "fn": "start_job", "args": ["Retrying", 3, 3], "expect_ok": "Running" },
+    { "id": "W2_start_over_retry_limit_err", "fn": "start_job", "args": ["Retrying", 4, 3], "expect_err": true },
+    { "id": "W2_start_completed_err", "fn": "start_job", "args": ["Completed", 0, 3], "expect_err": true },
+    { "id": "W2_start_running_err", "fn": "start_job", "args": ["Running", 0, 3], "expect_err": true },
+    { "id": "W3_fail_retries_when_budget_left", "fn": "record_failure", "args": ["Running", 0, 2], "expect_ok": { "next_state": "Retrying", "next_attempts": 1 } },
+    { "id": "W3_fail_exhausts_budget", "fn": "record_failure", "args": ["Running", 2, 2], "expect_ok": { "next_state": "Failed", "next_attempts": 3 } },
+    { "id": "W3_fail_zero_max_retries_fails_immediately", "fn": "record_failure", "args": ["Running", 0, 0], "expect_ok": { "next_state": "Failed", "next_attempts": 1 } },
+    { "id": "W3_fail_not_running_err", "fn": "record_failure", "args": ["Pending", 0, 2], "expect_err": true },
+    { "id": "W4_cancel_running_ok", "fn": "cancel_job", "args": ["Running"], "expect_ok": "Cancelled" },
+    { "id": "W4_cancel_completed_err", "fn": "cancel_job", "args": ["Completed"], "expect_err": true },
+    { "id": "W4_cancel_already_cancelled_err", "fn": "cancel_job", "args": ["Cancelled"], "expect_err": true },
+    { "id": "W5_idempotent_frame_and_dup", "fn": "complete_step_sequence", "args": ["step_2", 1700000100], "expect": "ok_frame_then_err" },
+    { "id": "W6_backoff_linear", "fn": "retry_backoff_ms", "args": [1000, 2], "expect": 3000 },
+    { "id": "W6_backoff_capped_300s", "fn": "retry_backoff_ms", "args": [60000, 10], "expect": 300000 },
+    { "id": "W8_admin_resume_failed_ok", "fn": "admin_resume_job", "args": ["Failed", true], "expect_ok": "Pending" },
+    { "id": "W8_non_admin_resume_failed_err", "fn": "admin_resume_job", "args": ["Failed", false], "expect_err": true },
+    { "id": "W8_admin_cannot_resume_completed", "fn": "admin_resume_job", "args": ["Completed", true], "expect_err": true }
+  ],
+  "json_boundary_cases": [
+    { "id": "WJ1_valid", "json": "{\"job_id\":\"wf_42\",\"max_retries\":3,\"total_steps\":5,\"base_delay_ms\":1000}", "expect_ok": true },
+    { "id": "WJ2_empty_id", "json": "{\"job_id\":\"\",\"max_retries\":3,\"total_steps\":5,\"base_delay_ms\":1000}", "expect_ok": false },
+    { "id": "WJ3_retries_over_10", "json": "{\"job_id\":\"wf_42\",\"max_retries\":11,\"total_steps\":5,\"base_delay_ms\":1000}", "expect_ok": false },
+    { "id": "WJ4_zero_steps", "json": "{\"job_id\":\"wf_42\",\"max_retries\":3,\"total_steps\":0,\"base_delay_ms\":1000}", "expect_ok": false },
+    { "id": "WJ5_delay_too_low", "json": "{\"job_id\":\"wf_42\",\"max_retries\":3,\"total_steps\":5,\"base_delay_ms\":50}", "expect_ok": false },
+    { "id": "WJ6_fractional_delay", "json": "{\"job_id\":\"wf_42\",\"max_retries\":3,\"total_steps\":5,\"base_delay_ms\":1000.5}", "expect_ok": false }
+  ]
+}

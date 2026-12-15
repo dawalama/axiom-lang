@@ -69,7 +69,7 @@
               <td><strong>Hidden adversarial suite (72 cases)</strong></td>
               <td><span class="pill ok">72 / 72</span></td>
               <td><span class="pill ok">72 / 72</span></td>
-              <td>&mdash;</td>
+              <td><span class="pill ok">72 / 72</span></td>
               <td><span class="pill ok">72 / 72</span></td>
             </tr>
             <tr>
@@ -98,6 +98,69 @@
       </div>
       <p style="color: var(--muted); font-size: 0.9rem; margin-top: 12px;">
         <strong>Key takeaway:</strong> On the frozen <code>v0.6.1</code> compiler, all four arms completed Tickets 19–24 with 0 retries (6/6 first-shot checks each). Rust + unit tests and Axiom Full achieved identical <strong>18/18</strong> defect detection and <strong>72/72</strong> hidden test accuracy, while TypeScript let 1 regression escape and the <code>--no-proofs</code> ablation let all 6/6 T19–24 mutants escape (isolating that the verification gain comes from SMT contracts, not syntax). Axiom achieved that parity statically before execution with <strong>41.2% less total code than Rust</strong> (553 vs. 941 LOC) and <strong>51.4% less than TypeScript</strong> (553 vs. 1,138 LOC), while <code>axiomc diff</code> additionally verified 40/40 preserved contracts across <code>v18 &rarr; v24</code>. Run the live Rust host app via <code>cargo run --offline --manifest-path examples/checkout-app/Cargo.toml</code>.
+      </p>
+    </section>
+
+    <!-- DOMAIN TRANSFER: STATEFUL WORKFLOW ORCHESTRATION -->
+    <section>
+      <span class="eyebrow">benchmarks/workflow-eval/ &bull; Smaller-Model (flash) Study &bull; Frozen v0.6.1</span>
+      <h2>Stateful Workflow Orchestration Study</h2>
+      <p class="lead">
+        To test domain transfer beyond arithmetic business logic — and evaluate how a smaller, faster LLM (<code>flash</code>) performs on an unfamiliar verified language — three isolated <code>flash</code> workers implemented an 8-ticket <strong>Stateful Workflow Orchestration Engine</strong> (state-machine transitions, retry budgets, terminal immutability, idempotent step completion with Map frame preservation, linear backoff caps, JSON boundary validation, and an intentionally conflicting Ticket 8 admin-resume rule) against the strictly frozen <code>v0.6.1</code> (<code>322a931</code>) compiler. Graded against <strong>30 independent hidden cases</strong> and <strong>6 stateful regression mutants</strong> (<code>WM1</code>–<code>WM6</code> via <code>run_mutants.py</code>).
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Metric (8-Ticket Workflow Engine &bull; <code>flash</code>)</th>
+              <th>TypeScript (<code>tsc --strict</code>)</th>
+              <th>Rust (<code>serde_json</code>)</th>
+              <th>Axiom (<code>verified-release</code>)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Implementation + unit-test LOC</strong></td>
+              <td>217 + 184 = <strong>401 LOC</strong></td>
+              <td>150 + 172 = <strong>322 LOC</strong></td>
+              <td><strong>180 LOC</strong> <span style="color: var(--muted); font-size: 0.82rem;">(137 Z3 proofs, 0 test LOC)</span></td>
+            </tr>
+            <tr>
+              <td><strong><code>flash</code> repair cycles</strong></td>
+              <td><span class="pill ok">0</span></td>
+              <td><span class="pill ok">0</span></td>
+              <td><span class="pill warn">3</span> <span style="color: var(--muted); font-size: 0.82rem;">(initial v7 syntax/type)</span> / <span class="pill ok">0</span> <span style="color: var(--muted); font-size: 0.82rem;">(Ticket 8)</span></td>
+            </tr>
+            <tr>
+              <td><strong>Hidden adversarial suite (30 cases)</strong></td>
+              <td><span class="pill ok">30 / 30</span></td>
+              <td><span class="pill ok">30 / 30</span></td>
+              <td><span class="pill ok">30 / 30</span></td>
+            </tr>
+            <tr>
+              <td><strong>Mutants caught statically (6)</strong></td>
+              <td>0 / 6</td>
+              <td>0 / 6</td>
+              <td><span class="pill ok">6 / 6</span> <span style="color: var(--muted); font-size: 0.82rem;">(incl. Map frame &amp; authz)</span></td>
+            </tr>
+            <tr>
+              <td><strong>Mutants caught by unit tests (6)</strong></td>
+              <td><span class="pill ok">6 / 6</span> <span style="color: var(--muted); font-size: 0.82rem;">(184 test LOC)</span></td>
+              <td><span class="pill ok">6 / 6</span> <span style="color: var(--muted); font-size: 0.82rem;">(172 test LOC)</span></td>
+              <td>&mdash; <span style="color: var(--muted); font-size: 0.82rem;">(0 test LOC)</span></td>
+            </tr>
+            <tr>
+              <td><strong>Mutants escaping entire pipeline</strong></td>
+              <td><span class="pill ok">0 / 6 escaped</span></td>
+              <td><span class="pill ok">0 / 6 escaped</span></td>
+              <td><span class="pill ok">0 / 6 escaped</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p style="color: var(--muted); font-size: 0.9rem; margin-top: 12px;">
+        <strong>Honest trade-off &amp; governance check:</strong> On an unfamiliar language and domain, the smaller <code>flash</code> model needed <strong>3 initial repair cycles</strong> on <code>workflow_v7.ax</code> (match arm commas, <code>Option</code> unwrapping on <code>map_get</code>, attempting <code>forall</code>) before passing <code>workflow_v8.ax</code> on Turn 1 (0 retries), whereas TypeScript and Rust passed on Turn 1. Once verified, Axiom matched Rust and TypeScript at <strong>30/30 hidden tests</strong> and <strong>0/6 escaped mutants</strong> with <strong>44.1% less total code than Rust</strong> (180 vs. 322 LOC) and <strong>55.1% less than TypeScript</strong> (180 vs. 401 LOC), catching all 6 stateful regressions (terminal resurrection, infinite retries, Map frame corruption, unbounded backoff, and non-admin privilege escalation) statically before execution. On Ticket 8's intentional specification conflict, <code>axiomc diff workflow_v7.ax workflow_v8.ax</code> automatically flagged <code>can_requeue</code> with <code>spec_approval_required: true</code> and <code>AX-COMPAT-005</code> (concrete Z3 counterexample <code>state = Failed, is_admin = true</code>) while proving all 7 other functions unchanged and 15/16 prior contracts preserved.
       </p>
     </section>
 

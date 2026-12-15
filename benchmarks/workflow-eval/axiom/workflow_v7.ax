@@ -1,0 +1,155 @@
+enum JobState {
+    Pending,
+    Running,
+    Retrying,
+    Completed,
+    Failed,
+    Cancelled,
+}
+
+type MaxRetries = U64 where (self <= 10);
+type Attempts = U64 where (self <= 11);
+type StepCount = U64 where (self >= 1 and self <= 100);
+type JobId = Str where (utf8_len(self) >= 1 and utf8_len(self) <= 64);
+type BaseDelayMs = U64 where (self >= 100 and self <= 60000);
+
+struct FailTransition {
+    next_state: JobState,
+    next_attempts: Attempts,
+}
+
+@boundary(json)
+struct JobSpec {
+    job_id: JobId,
+    max_retries: MaxRetries,
+    total_steps: StepCount,
+    base_delay_ms: BaseDelayMs,
+}
+
+fn is_terminal(state: JobState) -> Bool
+    ensures (result == (state == JobState::Completed or state == JobState::Failed or state == JobState::Cancelled))
+{
+    match (state) {
+        JobState::Pending => { return false; },
+        JobState::Running => { return false; },
+        JobState::Retrying => { return false; },
+        JobState::Completed => { return true; },
+        JobState::Failed => { return true; },
+        JobState::Cancelled => { return true; },
+    }
+}
+
+fn start_job(state: JobState, attempts: Attempts, max_retries: MaxRetries) -> Result[JobState, Str]
+    ensures (is_ok(result) == ((state == JobState::Pending or state == JobState::Retrying) and attempts <= max_retries))
+    ensures (is_err(result) == (not ((state == JobState::Pending or state == JobState::Retrying) and attempts <= max_retries)))
+    ensures (not is_ok(result) or unwrap_ok(result) == JobState::Running)
+{
+    if (attempts > max_retries) {
+        return Err("retry limit exceeded");
+    } else {
+        match (state) {
+            JobState::Pending => { return Ok(JobState::Running); },
+            JobState::Retrying => { return Ok(JobState::Running); },
+            JobState::Running => { return Err("job already running"); },
+            JobState::Completed => { return Err("job is terminal"); },
+            JobState::Failed => { return Err("job is terminal"); },
+            JobState::Cancelled => { return Err("job is terminal"); },
+        }
+    }
+}
+
+fn record_failure(state: JobState, attempts: Attempts, max_retries: MaxRetries) -> Result[FailTransition, Str]
+    ensures (is_ok(result) == (state == JobState::Running and attempts <= max_retries))
+    ensures (is_err(result) == (not (state == JobState::Running and attempts <= max_retries)))
+    ensures (not is_ok(result) or unwrap_ok(result).next_attempts == attempts + 1)
+    ensures (not is_ok(result) or unwrap_ok(result).next_attempts <= max_retries + 1)
+    ensures (not is_ok(result) or ((attempts + 1 <= max_retries and unwrap_ok(result).next_state == JobState::Retrying) or (attempts + 1 > max_retries and unwrap_ok(result).next_state == JobState::Failed)))
+{
+    if (attempts > max_retries) {
+        return Err("retry limit exceeded");
+    } else {
+        match (state) {
+            JobState::Running => {
+                let next_attempts: Attempts = attempts + 1;
+                if (next_attempts <= max_retries) {
+                    return Ok(FailTransition {
+                        next_state: JobState::Retrying,
+                        next_attempts: next_attempts,
+                    });
+                } else {
+                    return Ok(FailTransition {
+                        next_state: JobState::Failed,
+                        next_attempts: next_attempts,
+                    });
+                }
+            },
+            JobState::Pending => { return Err("job is not running"); },
+            JobState::Retrying => { return Err("job is not running"); },
+            JobState::Completed => { return Err("job is terminal"); },
+            JobState::Failed => { return Err("job is terminal"); },
+            JobState::Cancelled => { return Err("job is terminal"); },
+        }
+    }
+}
+
+fn cancel_job(state: JobState) -> Result[JobState, Str]
+    ensures (is_ok(result) == (state == JobState::Pending or state == JobState::Running or state == JobState::Retrying))
+    ensures (is_err(result) == (state == JobState::Completed or state == JobState::Failed or state == JobState::Cancelled))
+    ensures (not is_ok(result) or unwrap_ok(result) == JobState::Cancelled)
+{
+    match (state) {
+        JobState::Pending => { return Ok(JobState::Cancelled); },
+        JobState::Running => { return Ok(JobState::Cancelled); },
+        JobState::Retrying => { return Ok(JobState::Cancelled); },
+        JobState::Completed => { return Err("cannot cancel terminal job"); },
+        JobState::Failed => { return Err("cannot cancel terminal job"); },
+        JobState::Cancelled => { return Err("cannot cancel terminal job"); },
+    }
+}
+
+fn complete_step(done_steps: Map[Str, U64], step_id: Str, finished_at: U64) -> Result[Map[Str, U64], Str]
+    ensures (is_ok(result) == (not map_contains(done_steps, step_id)))
+    ensures (is_err(result) == map_contains(done_steps, step_id))
+    ensures (not is_ok(result) or map_contains(unwrap_ok(result), step_id))
+    ensures (not is_ok(result) or is_some(map_get(unwrap_ok(result), step_id)))
+    ensures (not is_ok(result) or unwrap_some(map_get(unwrap_ok(result), step_id)) == finished_at)
+    ensures (not is_ok(result) or unwrap_ok(result) == map_insert(done_steps, step_id, finished_at))
+{
+    if (map_contains(done_steps, step_id)) {
+        return Err("step already completed");
+    } else {
+        let updated: Map[Str, U64] = map_insert(done_steps, step_id, finished_at);
+        return Ok(updated);
+    }
+}
+
+fn retry_backoff_ms(base_ms: BaseDelayMs, attempt: Attempts) -> U64
+    ensures (result >= base_ms)
+    ensures (result <= 300000)
+    ensures ((base_ms * (attempt + 1) <= 300000 and result == base_ms * (attempt + 1)) or (base_ms * (attempt + 1) > 300000 and result == 300000))
+{
+    let raw: U64 = base_ms * (attempt + 1);
+    if (raw > 300000) {
+        return 300000;
+    } else {
+        return raw;
+    }
+}
+
+fn parse_job_spec(raw: Bytes) -> Result[JobSpec, Str] {
+    let spec: JobSpec = JobSpec_parse_json(raw)?;
+    return Ok(spec);
+}
+
+fn can_requeue(state: JobState, is_admin: Bool) -> Bool
+    ensures (result == (state == JobState::Retrying))
+{
+    match (state) {
+        JobState::Retrying => { return true; },
+        JobState::Pending => { return false; },
+        JobState::Running => { return false; },
+        JobState::Completed => { return false; },
+        JobState::Failed => { return false; },
+        JobState::Cancelled => { return false; },
+    }
+}

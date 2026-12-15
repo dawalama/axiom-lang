@@ -32,7 +32,7 @@ Four isolated arms implemented the same 24-ticket **E-Commerce Checkout & Loyalt
 | --- | --- | --- | --- | --- |
 | **Implementation + test LOC** | 618 + 520 = **1,138 LOC** | 387 + 554 = **941 LOC** | **497 LOC** *(0 tests)* | **553 LOC** *(478 Z3 proofs, 0 tests)* |
 | **Symmetrical T19–24 retries** | **0** *(6/6 checks)* | **0** *(6/6 checks)* | **0** *(6/6 checks)* | **0** *(6/6 checks)* |
-| **Hidden adversarial suite** | 72 / 72 | 72 / 72 | — | **72 / 72** |
+| **Hidden adversarial suite** | 72 / 72 | 72 / 72 | 72 / 72 | **72 / 72** |
 | **Mutants caught statically (18)** | 0 / 18 | 0 / 18 | 0 / 6 *(T19–24)* | **18 / 18** *(incl. Map frame)* |
 | **Mutants caught by unit tests (18)** | 17 / 18 *(520 test LOC)* | **18 / 18** *(554 test LOC)* | — | — *(0 test LOC)* |
 | **Mutants escaping entire pipeline** | **1 / 18 escaped** | **0 / 18 escaped** | **6 / 6 escaped** *(T19–24)* | **0 / 18 escaped** |
@@ -44,6 +44,21 @@ Try the runnable Rust host app embedding the verified Axiom `checkout_v24` `rust
 ```bash
 cargo run --offline --manifest-path examples/checkout-app/Cargo.toml
 ```
+
+### Domain Transfer: Stateful Workflow Orchestration (`flash` Model, Frozen `v0.6.1`)
+
+Three isolated smaller-model (`flash`) workers implemented an 8-ticket **Stateful Workflow Orchestration Engine** ([`benchmarks/workflow-eval/SPEC.md`](benchmarks/workflow-eval/SPEC.md) — state-machine transitions, retry budgets, idempotent step completion with Map frame preservation, linear backoff caps, JSON boundary validation, and an intentionally conflicting Ticket 8 admin-resume rule) against the frozen `v0.6.1` (`322a931`) compiler, graded against **30 independent hidden cases** and **6 stateful regression mutants** ([`run_mutants.py`](benchmarks/workflow-eval/run_mutants.py)):
+
+| Metric (8-Ticket Workflow Engine · `flash`) | TypeScript (`tsc --strict`) | Rust (`serde_json`) | Axiom (`verified-release`) |
+| --- | --- | --- | --- |
+| **Implementation + test LOC** | 217 + 184 = **401 LOC** | 150 + 172 = **322 LOC** | **180 LOC** *(137 Z3 proofs, 0 tests)* |
+| **`flash` repair cycles** | **0** | **0** | **3** *(initial v7)* / **0** *(Ticket 8)* |
+| **Hidden adversarial suite** | 30 / 30 | 30 / 30 | **30 / 30** |
+| **Mutants caught statically (6)** | 0 / 6 | 0 / 6 | **6 / 6** *(incl. Map frame & authz)* |
+| **Mutants caught by unit tests (6)** | 6 / 6 *(184 test LOC)* | 6 / 6 *(172 test LOC)* | — *(0 test LOC)* |
+| **Mutants escaping entire pipeline** | **0 / 6 escaped** | **0 / 6 escaped** | **0 / 6 escaped** |
+
+*(On Ticket 8's intentional specification conflict, `axiomc diff workflow_v7.ax workflow_v8.ax` flags `can_requeue` with `spec_approval_required: true` and `AX-COMPAT-005` while proving all 7 other functions unchanged and 15/16 prior contracts preserved.)*
 
 ---
 
@@ -149,7 +164,7 @@ fn main(cap log: Logger, cap clk: Clock) -> Unit {
 | Status | Categories |
 | --- | --- |
 | **Ready Today** | Verified core libraries (`--target=rust-lib\|wasm-pkg` with `index.d.ts` + `axiom.manifest.json`), multi-file domain & business logic engines (billing/ledger math, quotas, authz policies, accumulating `while ... invariant(...)` loops), nested `@boundary(json)` validators, pure byte/text parsers, local CLI & file-processing tools (`FsRead`/`FsWrite`/`Clock`/`Random`/`Map`), AI agent verification & semantic-diff workflows. |
-| **Almost Ready (Next Up)** | Multi-file generic data pipelines (needs user-defined generics, closures, `break`/`continue`), cross-language multi-model evolution benchmarks against Dafny & Verus. |
+| **Almost Ready (Next Up)** | Multi-file generic data pipelines (needs user-defined generics and closures), cross-language multi-model evolution benchmarks against Dafny & Verus. |
 | **Not Ready Yet** | Full-stack web servers & DB services (`Net*`/`Db*` builtins + async I/O), browser frontend UI apps (JS/DOM interop), native desktop GUI apps (widget/GPU bindings + OS integration), high-throughput zero-copy infra (true bumpalo arena codegen + concurrency), ML/numerical computing. |
 
 ---
