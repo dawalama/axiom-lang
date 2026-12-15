@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Software Readiness &amp; Roadmap — Axiom v0.5</title>
+  <title>Software Readiness &amp; Roadmap — Axiom v0.6</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -11,7 +11,7 @@
     <div class="nav-inner">
       <a class="brand" href="index.html">
         <span class="brand-badge">Ax</span>
-        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.5</span></span>
+        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.6</span></span>
       </a>
       <nav>
         <a href="index.html">Overview</a>
@@ -28,7 +28,7 @@
       <span class="eyebrow">Honest Scope &amp; Prioritization</span>
       <h1>Software Readiness Matrix &amp; Current Limitations</h1>
       <p class="lead">
-        A single, non-redundant view of what Axiom v0.5 handles well today, what is still missing, and what is intentionally out of scope until the core thesis is proven.
+        A single, non-redundant view of what Axiom v0.6 handles well today, what is still missing, and what is intentionally out of scope.
       </p>
 
       <div class="cards">
@@ -37,10 +37,10 @@
             Ready Today <span class="pill ok">READY NOW</span>
           </h3>
           <ul>
-            <li><strong style="color: var(--text);">Verified Core Libraries:</strong> Multi-file <code>import</code>s + <code>--target=rust-lib|wasm-pkg</code> (with <code>index.d.ts</code> and SHA-256 <code>axiom.manifest.json</code>) embedded in Rust or Web hosts.</li>
-            <li><strong style="color: var(--text);">Business Logic &amp; State Engines:</strong> Billing/ledger math, quotas, authz policies, and accumulating <code>while ... invariant(...) decreases(...)</code> loops.</li>
-            <li><strong style="color: var(--text);">JSON Trust-Boundary Validators:</strong> Nested <code>@boundary(json)</code> structs, <code>List[T]</code>, <code>Option[T]</code>, and refined domain types validated at ingress.</li>
-            <li><strong style="color: var(--text);">Local CLI &amp; File Tools:</strong> Single-binary utilities using <code>FsRead</code>, <code>FsWrite</code>, <code>Clock</code>, <code>Random</code>, <code>Logger</code>, <code>Map[K, V]</code>, and <code>List[T]</code>.</li>
+            <li><strong style="color: var(--text);">Verified Core Libraries:</strong> Multi-file <code>import</code>s + <code>--target=rust-lib|wasm-pkg</code> (with runtime host boundary guards, <code>*_checked</code> wrappers, 64-bit <code>bigint</code> <code>index.d.ts</code>, and SHA-256 <code>axiom.manifest.json</code>) embedded in Rust or Web hosts.</li>
+            <li><strong style="color: var(--text);">Business Logic &amp; State Engines:</strong> Billing/ledger/checkout math, <code>struct</code> invariants, <code>Result</code>/<code>Option</code> payload specs, string-dispatch &amp; <code>Map[K, V]</code> Array-theory frame proofs, and <code>while ... invariant(...) decreases(...)</code> loops.</li>
+            <li><strong style="color: var(--text);">Round-Trip JSON Trust Boundaries:</strong> Nested <code>@boundary(json)</code> structs with both <code>&lt;Struct&gt;_parse_json</code> (enforcing refinements &amp; struct invariants) and <code>&lt;Struct&gt;_to_json</code>.</li>
+            <li><strong style="color: var(--text);">Built-In Test Runner &amp; CLI Tools:</strong> <code>axiomc test</code> (<code>@test</code> + <code>assert</code>), <code>else if</code>, <code>break</code>/<code>continue</code>, <code>pub</code>, plus single-binary utilities using <code>FsRead</code>, <code>FsWrite</code>, <code>Clock</code>, <code>Random</code>, and <code>Logger</code>.</li>
             <li><strong style="color: var(--text);">Autonomous Evolution Gates:</strong> <code>--profile=verified-release</code>, <code>axiomc diff</code>, <code>check-compat</code>, and staleness-guarded <code>patch</code>.</li>
           </ul>
         </div>
@@ -50,9 +50,9 @@
             Current Limitations <span class="pill warn">GAPS</span>
           </h3>
           <ul>
-            <li><strong style="color: var(--text);">Expressiveness:</strong> No user-defined generics, traits, closures, <code>break</code>/<code>continue</code>, or external package registry yet.</li>
-            <li><strong style="color: var(--text);">Symbolic counterexamples:</strong> Z3 models for uninterpreted sorts (e.g., <code>Str!val!0</code>) are symbolic SMT models rather than executable string witnesses.</li>
-            <li><strong style="color: var(--text);">Region codegen:</strong> Static escape checks are enforced on returns and assignments, while generated Rust uses heap <code>.clone()</code> instead of bumpalo slices.</li>
+            <li><strong style="color: var(--text);">Expressiveness:</strong> No user-defined generics, traits/interfaces, closures/lambdas, tuples, string interpolation, or external package registry yet.</li>
+            <li><strong style="color: var(--text);">Verification scope:</strong> No <code>forall</code>/<code>exists</code> quantifiers over <code>List[T]</code>, no IEEE-754 float proofs (<code>F64</code> uses mathematical reals), and symbolic SMT counterexamples (e.g., <code>Str!val!0</code>) for uninterpreted sorts.</li>
+            <li><strong style="color: var(--text);">Capabilities &amp; regions:</strong> Capabilities are coarse-grained (no path/domain scoping like <code>FsRead["/config/*"]</code> yet), and region codegen uses heap <code>.clone()</code> rather than bumpalo slices.</li>
             <li><strong style="color: var(--text);">Overflow defaults:</strong> Enforced statically under <code>--profile=verified-release</code>; checked at runtime by default in <code>dev</code> profile.</li>
           </ul>
         </div>
@@ -95,12 +95,22 @@
           </div>
         </div>
 
-        <div class="phase" style="border-color: rgba(192, 132, 252, 0.45);">
-          <div class="phase-label">PHASE 5 &bull; NEXT (v0.5)</div>
+        <div class="phase" style="border-color: rgba(110, 231, 183, 0.35);">
+          <div class="phase-label" style="color: var(--accent);">v0.5 – v0.6 &bull; COMPLETE</div>
           <div>
-            <h3>Multi-Model Evolution Study (Dafny / Verus), Generics &amp; Hybrid Fuzzing</h3>
+            <h3>Expressive Verification, Host Boundaries &amp; 24-Ticket Symmetrical Study</h3>
             <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.92rem;">
-              Run controlled multi-model evolution benchmarks measuring <strong>regression escape rate</strong> and <strong>human intervention rate</strong> against Dafny, Verus, idiomatic Rust+serde, and TypeScript+Zod; add user-defined generics and closures; pair Z3 with automatic property-based fuzzing for non-decidable code.
+              Runtime host boundary guards (<code>*_checked</code>) &amp; 64-bit <code>bigint</code> TS bindings, <code>else if</code>, <code>break</code>/<code>continue</code>, <code>struct</code> invariants, round-trip <code>&lt;Struct&gt;_to_json</code>, <code>Result</code>/<code>Option</code> payload specs, interned string equality, <code>Map[K, V]</code> Array theory &amp; frame conditions, <code>axiomc test</code>, runnable <code>examples/checkout-app</code>, and the frozen-compiler 24-ticket 4-arm study.
+            </p>
+          </div>
+        </div>
+
+        <div class="phase" style="border-color: rgba(192, 132, 252, 0.45);">
+          <div class="phase-label">NEXT &bull; v0.7</div>
+          <div>
+            <h3>Multi-Model Study (Dafny / Verus), Generics, Closures &amp; Resource-Scoped Capabilities</h3>
+            <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.92rem;">
+              Extend frozen-compiler benchmarks across multiple LLM families and Dafny/Verus baselines with token &amp; cost telemetry; add user-defined generics, closures, resource-scoped capabilities (<code>FsRead["/app/config/*"]</code>), and hybrid Z3 + property-based fuzzing for non-decidable code.
             </p>
           </div>
         </div>
@@ -115,7 +125,7 @@
     </section>
 
     <footer>
-      <span>Axiom v0.5 &bull; <a href="index.html">Overview</a> &bull; <a href="guide.html">Agent Guide</a> &bull; <a href="benchmarks.html">Benchmarks</a></span>
+      <span>Axiom v0.6 &bull; <a href="index.html">Overview</a> &bull; <a href="guide.html">Agent Guide</a> &bull; <a href="benchmarks.html">Benchmarks</a></span>
       <span><a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener">github.com/dawalama/axiom-lang</a></span>
     </footer>
   </main>

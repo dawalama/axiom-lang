@@ -36,7 +36,8 @@ Four isolated arms implemented the same 24-ticket **E-Commerce Checkout & Loyalt
 | **Mutants caught statically (18)** | 0 / 18 | 0 / 18 | 0 / 6 *(T19–24)* | **18 / 18** *(incl. Map frame)* |
 | **Mutants caught by unit tests (18)** | 17 / 18 *(520 test LOC)* | **18 / 18** *(554 test LOC)* | — | — *(0 test LOC)* |
 | **Mutants escaping entire pipeline** | **1 / 18 escaped** | **0 / 18 escaped** | **6 / 6 escaped** *(T19–24)* | **0 / 18 escaped** |
-| **Contract preservation (`v18 -> v24`)** | — | — | — | **40 / 40 preserved** (`axiomc diff`) |
+
+*(Axiom's `axiomc diff` also proved 40/40 prior contracts preserved across `v18 -> v24`.)*
 
 Try the runnable Rust host app embedding the verified Axiom `checkout_v24` `rust-lib` crate:
 
