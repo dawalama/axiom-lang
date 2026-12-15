@@ -3,7 +3,8 @@
 - **Upstream repository:** `https://github.com/iamkun/dayjs` (commit `7e639f3`)
 - **Axiom port:** `calendar.ax` (**490 Z3 proofs** under `--profile=verified-release`)
 - **Scope:** Core Gregorian calendar arithmetic (`is_leap_year`, `days_in_month`, `CalendarDate` invariant, `start_of_year`/`end_of_year`, `start_of_month`/`end_of_month`, `is_same_year`, `is_same_month`, `is_after_year`, `add_months`, `add_years`, `@boundary(json)`). Excludes locale formatting and timezone plugins.
-- **Locally reproduced upstream findings (not yet upstream-confirmed):**
+- **Upstream tracking issue:** https://github.com/iamkun/dayjs/issues/2591 (existing open issue for years `< 100`)
+- **Locally reproduced upstream findings:**
   1. `startOf("year")` / `startOf("month")` teleport years `0..99` forward by +1,900 years (`new Date(y, m, d)`), causing `y50.isSame(y50, "year") === false` and `y50.isAfter(y50, "year") === true`.
   2. Year `0000` (a Gregorian leap year) `daysInMonth()` returns `28` instead of `29` (computed for `1900`).
 - **Documented semantic difference (by design in Day.js):**
