@@ -798,12 +798,19 @@ fn weak_discount(price: U64) -> U64
             "audit",
             "--mutations",
             weak.to_str().unwrap(),
+            "--fail-on-survivors",
             "--format=json",
         ])
         .output()
         .expect("run axiomc audit on weak spec");
-    assert!(out_weak.status.success());
+    assert!(
+        !out_weak.status.success(),
+        "--fail-on-survivors must exit non-zero when mutants survive"
+    );
     let j_weak: serde_json::Value = serde_json::from_slice(&out_weak.stdout).unwrap();
+    assert_eq!(j_weak["status"], "error");
+    assert_eq!(j_weak["functions_total"], 1);
+    assert_eq!(j_weak["functions_with_specs"], 1);
     assert!(
         j_weak["mutants_survived"].as_u64().unwrap() >= 1,
         "weak spec should allow a mutant to survive: {j_weak}"

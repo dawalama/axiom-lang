@@ -127,10 +127,11 @@ cargo build -p axiom-cli
           <pre><code># Human-readable specification coverage report
 axiomc audit --mutations src/billing.ax
 
-# Machine-readable JSON for CI or autonomous agent loops
+# Machine-readable JSON + CI quality gate
 axiomc audit --mutations src/billing.ax \
   --profile=verified-release \
-  --limit 50 \
+  --min-coverage=95 \
+  --fail-on-survivors \
   --format=json</code></pre>
           <p style="color: var(--muted); font-size: 0.9rem; margin-top: 10px;">
             <strong>What gets mutated automatically:</strong> relational boundary operators (<code>&lt;</code> &harr; <code>&lt;=</code>, <code>&gt;</code> &harr; <code>&gt;=</code>, <code>==</code> &harr; <code>!=</code>), arithmetic operators (<code>+</code> &harr; <code>-</code>), boolean literals (<code>true</code> &harr; <code>false</code>), off-by-one literals (<code>1</code> &rarr; <code>2</code>), and <code>return Ok(...)</code> &rarr; <code>return Err("mutant")</code>.
@@ -142,8 +143,13 @@ axiomc audit --mutations src/billing.ax \
   "status": "warning",
   "file": "src/workflow_v8.ax",
   "profile": "verified-release",
+  "functions_total": 9,
+  "functions_with_specs": 8,
   "mutants_total": 26,
   "mutants_killed": 25,
+  "mutants_killed_by_contract": 25,
+  "mutants_killed_by_safety": 0,
+  "mutants_inconclusive": 0,
   "mutants_survived": 1,
   "spec_coverage_pct": 96.2,
   "surviving_mutants": [

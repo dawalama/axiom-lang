@@ -43,7 +43,7 @@ Usage:
   axiomc build <file> [--profile=dev|verified-release] [--compat-base <old.ax>] [--target=native|wasm|rust-lib|wasm-pkg] [--out-dir DIR] [--skip-proofs] [--prove-overflow]
   axiomc run <file>
   axiomc test <file> [--profile=dev|verified-release] [--format=json] [--no-proofs]
-  axiomc audit --mutations <file.ax> [--profile=dev|verified-release] [--limit N] [--format=json]
+  axiomc audit --mutations <file.ax> [--profile=dev|verified-release] [--limit N] [--min-coverage=PCT] [--fail-on-survivors] [--format=json]
   axiomc --version
 
 Exit codes: 0 success, 1 diagnostics or build failure, 2 usage error.
@@ -2289,6 +2289,8 @@ fn apply_mutant_expr(expr: &mut axiom_ast::Expr, site: &AstMutantSite) -> bool {
 fn cmd_audit(args: &[String]) -> i32 {
     let mut mutations = false;
     let mut format_json = false;
+    let mut fail_on_survivors = false;
+    let mut min_coverage: Option<f64> = None;
     let mut profile = "verified-release".to_string();
     let mut limit: usize = 50;
     let mut file: Option<String> = None;
@@ -2300,6 +2302,10 @@ fn cmd_audit(args: &[String]) -> i32 {
             mutations = true;
         } else if a == "--format=json" {
             format_json = true;
+        } else if a == "--fail-on-survivors" {
+            fail_on_survivors = true;
+        } else if let Some(val) = a.strip_prefix("--min-coverage=") {
+            min_coverage = val.parse::<f64>().ok();
         } else if let Some(val) = a.strip_prefix("--profile=") {
             profile = val.to_string();
         } else if a == "--limit" && i + 1 < args.len() {
@@ -2342,17 +2348,25 @@ fn cmd_audit(args: &[String]) -> i32 {
         return 1;
     }
 
+    let mut functions_total = 0usize;
+    let mut functions_with_specs = 0usize;
     let mut sites = Vec::new();
     for item in &program.items {
         if let axiom_ast::Item::Fn(f) = item {
-            if !f.ensures.is_empty() {
-                collect_mutants_block(&f.name, &f.body, &mut sites);
+            if !f.is_test {
+                functions_total += 1;
+                if !f.ensures.is_empty() {
+                    functions_with_specs += 1;
+                    collect_mutants_block(&f.name, &f.body, &mut sites);
+                }
             }
         }
     }
     sites.truncate(limit);
 
-    let mut killed = 0usize;
+    let mut killed_by_contract = 0usize;
+    let mut killed_by_safety = 0usize;
+    let mut inconclusive = 0usize;
     let mut surviving = Vec::new();
     for site in &sites {
         let mut mutated = program.clone();
@@ -2365,7 +2379,34 @@ fn cmd_audit(args: &[String]) -> i32 {
         }
         let outcome = check_program(&mutated, &file, false, 5_000, strict, strict, strict);
         if outcome.has_errors() {
-            killed += 1;
+            let err_ids: Vec<&str> = outcome
+                .diagnostics
+                .iter()
+                .filter(|d| matches!(d.severity, Severity::Error))
+                .map(|d| d.id.as_str())
+                .collect();
+            let all_solver_unknown = !err_ids.is_empty()
+                && err_ids
+                    .iter()
+                    .all(|id| matches!(*id, "AX-SMT-002" | "AX-SMT-003"));
+            let has_contract_kill = err_ids.iter().any(|id| {
+                matches!(
+                    *id,
+                    "AX-PROOF-001"
+                        | "AX-PROOF-002"
+                        | "AX-PROOF-004"
+                        | "AX-PROOF-007"
+                        | "AX-PROOF-008"
+                        | "AX-PROOF-009"
+                )
+            });
+            if all_solver_unknown {
+                inconclusive += 1;
+            } else if has_contract_kill {
+                killed_by_contract += 1;
+            } else {
+                killed_by_safety += 1;
+            }
         } else {
             surviving.push(serde_json::json!({
                 "function": site.fn_name,
@@ -2376,28 +2417,43 @@ fn cmd_audit(args: &[String]) -> i32 {
     }
 
     let total = sites.len();
+    let killed = killed_by_contract + killed_by_safety;
     let survived = surviving.len();
-    let pct = if total == 0 {
-        100.0
+    let decided = killed + survived;
+    let pct_opt: Option<f64> = if decided == 0 {
+        None
     } else {
-        ((killed as f64) / (total as f64)) * 100.0
+        Some((((killed as f64) / (decided as f64)) * 1000.0).round() / 10.0)
     };
+
+    let gate_failed = (fail_on_survivors && survived > 0)
+        || min_coverage
+            .map(|min| pct_opt.unwrap_or(0.0) < min)
+            .unwrap_or(false);
 
     if format_json {
         let out = serde_json::json!({
-            "status": if survived == 0 { "ok" } else { "warning" },
+            "status": if gate_failed { "error" } else if survived == 0 && decided > 0 { "ok" } else { "warning" },
             "file": file,
             "profile": profile,
+            "functions_total": functions_total,
+            "functions_with_specs": functions_with_specs,
             "mutants_total": total,
             "mutants_killed": killed,
+            "mutants_killed_by_contract": killed_by_contract,
+            "mutants_killed_by_safety": killed_by_safety,
+            "mutants_inconclusive": inconclusive,
             "mutants_survived": survived,
-            "spec_coverage_pct": (pct * 10.0).round() / 10.0,
+            "spec_coverage_pct": pct_opt,
             "surviving_mutants": surviving,
         });
         println!("{}", serde_json::to_string_pretty(&out).unwrap());
     } else {
+        let pct_str = pct_opt
+            .map(|p| format!("{p:.1}%"))
+            .unwrap_or_else(|| "N/A".to_string());
         println!(
-            "axiomc audit --mutations ({file}): {killed}/{total} mutants killed ({pct:.1}% specification coverage)"
+            "axiomc audit --mutations ({file}): {killed}/{decided} killed ({killed_by_contract} contract, {killed_by_safety} safety/type, {inconclusive} inconclusive; {pct_str} spec coverage; {functions_with_specs}/{functions_total} functions specified)"
         );
         for s in &surviving {
             println!(
@@ -2408,5 +2464,9 @@ fn cmd_audit(args: &[String]) -> i32 {
             );
         }
     }
-    0
+    if gate_failed {
+        1
+    } else {
+        0
+    }
 }
