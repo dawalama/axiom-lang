@@ -302,6 +302,10 @@ let out = transfer_with_fee(bal, recv, req.amount, req.fee_bps);</code></pre>
               <td><code>list_new()</code>, <code>list_push(xs, v)</code>, <code>list_get(xs, i)</code>, <code>list_len(xs)</code> &bull; <code>map_new()</code>, <code>map_insert(m, k, v)</code>, <code>map_get(m, k)</code>, <code>map_contains(m, k)</code>, <code>map_remove(m, k)</code>, <code>map_len(m)</code></td>
             </tr>
             <tr>
+              <td><strong>Integer Casts</strong></td>
+              <td>Widening: <code>u8_to_u32</code>, <code>u8_to_u64</code>, <code>u8_to_i64</code>, <code>u32_to_u64</code>, <code>u32_to_i64</code> &bull; Checked (<code>Option[T]</code>): <code>u64_to_i64</code>, <code>i64_to_u64</code>, <code>u64_to_u32</code>, <code>u64_to_u8</code>, <code>u32_to_u8</code>, <code>i64_to_u32</code>, <code>i64_to_u8</code></td>
+            </tr>
+            <tr>
               <td><strong>Spec Helpers</strong></td>
               <td><code>is_ok(r)</code>, <code>is_err(r)</code>, <code>unwrap_ok(r)</code>, <code>is_some(o)</code>, <code>is_none(o)</code>, <code>unwrap_some(o)</code></td>
             </tr>

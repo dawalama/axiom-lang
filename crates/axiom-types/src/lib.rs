@@ -255,6 +255,18 @@ pub const BUILTIN_FUNCTIONS: &[&str] = &[
     "bytes_to_str",
     "int_to_str",
     "u64_to_str",
+    "u8_to_u32",
+    "u8_to_u64",
+    "u8_to_i64",
+    "u32_to_u64",
+    "u32_to_i64",
+    "u64_to_i64",
+    "i64_to_u64",
+    "u64_to_u32",
+    "u64_to_u8",
+    "u32_to_u8",
+    "i64_to_u32",
+    "i64_to_u8",
     "parse_u64_bytes",
     "list_new",
     "list_push",
@@ -277,6 +289,8 @@ fn builtin_arity(name: &str) -> Option<usize> {
     Some(match name {
         "utf8_len" | "str_len" | "bytes_len" | "list_len" | "map_len" => 1,
         "log" | "log_warn" | "fs_read" | "str_to_bytes" | "int_to_str" | "u64_to_str"
+        | "u8_to_u32" | "u8_to_u64" | "u8_to_i64" | "u32_to_u64" | "u32_to_i64" | "u64_to_i64"
+        | "i64_to_u64" | "u64_to_u32" | "u64_to_u8" | "u32_to_u8" | "i64_to_u32" | "i64_to_u8"
         | "parse_u64_bytes" | "bytes_to_str" | "assert" | "is_ok" | "is_err" | "unwrap_ok"
         | "is_some" | "is_none" | "unwrap_some" => 1,
         "str_append" | "str_contains" | "str_split" | "bytes_get" | "list_push" | "list_get"
@@ -2046,6 +2060,54 @@ impl<'a> BodyChecker<'a> {
             "u64_to_str" => {
                 self.check_arg(name, args, 0, &Type::U64, call.id, call.span);
                 Type::Str
+            }
+            "u8_to_u32" => {
+                self.check_arg(name, args, 0, &Type::U8, call.id, call.span);
+                Type::U32
+            }
+            "u8_to_u64" => {
+                self.check_arg(name, args, 0, &Type::U8, call.id, call.span);
+                Type::U64
+            }
+            "u8_to_i64" => {
+                self.check_arg(name, args, 0, &Type::U8, call.id, call.span);
+                Type::I64
+            }
+            "u32_to_u64" => {
+                self.check_arg(name, args, 0, &Type::U32, call.id, call.span);
+                Type::U64
+            }
+            "u32_to_i64" => {
+                self.check_arg(name, args, 0, &Type::U32, call.id, call.span);
+                Type::I64
+            }
+            "u64_to_i64" => {
+                self.check_arg(name, args, 0, &Type::U64, call.id, call.span);
+                Type::Option(Box::new(Type::I64))
+            }
+            "i64_to_u64" => {
+                self.check_arg(name, args, 0, &Type::I64, call.id, call.span);
+                Type::Option(Box::new(Type::U64))
+            }
+            "u64_to_u32" => {
+                self.check_arg(name, args, 0, &Type::U64, call.id, call.span);
+                Type::Option(Box::new(Type::U32))
+            }
+            "u64_to_u8" => {
+                self.check_arg(name, args, 0, &Type::U64, call.id, call.span);
+                Type::Option(Box::new(Type::U8))
+            }
+            "u32_to_u8" => {
+                self.check_arg(name, args, 0, &Type::U32, call.id, call.span);
+                Type::Option(Box::new(Type::U8))
+            }
+            "i64_to_u32" => {
+                self.check_arg(name, args, 0, &Type::I64, call.id, call.span);
+                Type::Option(Box::new(Type::U32))
+            }
+            "i64_to_u8" => {
+                self.check_arg(name, args, 0, &Type::I64, call.id, call.span);
+                Type::Option(Box::new(Type::U8))
             }
             "parse_u64_bytes" => {
                 self.check_arg(name, args, 0, &Type::Bytes, call.id, call.span);

@@ -76,6 +76,9 @@
 - Maps (SMT array theory): `map_new() -> Map[K, V]`, `map_insert(m: Map[K, V], k: K, v: V) -> Map[K, V]`,
   `map_get(m: Map[K, V], k: K) -> Option[V]`, `map_contains(m: Map[K, V], k: K) -> Bool`,
   `map_remove(m: Map[K, V], k: K) -> Map[K, V]`, `map_len(m: Map[K, V]) -> U64`.
+- Integer conversions:
+  - Infallible widening: `u8_to_u32`, `u8_to_u64`, `u8_to_i64`, `u32_to_u64`, `u32_to_i64`.
+  - Checked narrowing/signedness (return `Option[Target]`): `u64_to_i64`, `i64_to_u64`, `u64_to_u32`, `u64_to_u8`, `u32_to_u8`, `i64_to_u32`, `i64_to_u8`.
 - Assertions: `assert(cond: Bool) -> Unit`.
 
 ## 5. CLI Commands & Agent Workflow

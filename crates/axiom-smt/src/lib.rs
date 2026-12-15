@@ -2409,6 +2409,43 @@ impl<'a> Builder<'a> {
                     None => self.opaque(&ty, "str"),
                 }
             }
+            "u8_to_u32" | "u8_to_u64" | "u8_to_i64" | "u32_to_u64" | "u32_to_i64" => {
+                match args.first() {
+                    Some(arg) => {
+                        let term = self.translate(arg);
+                        Term { smt: term.smt, ty }
+                    }
+                    None => self.opaque(&ty, "cast"),
+                }
+            }
+            "u64_to_i64" | "i64_to_u64" | "u64_to_u32" | "u64_to_u8" | "u32_to_u8"
+            | "i64_to_u32" | "i64_to_u8" => match args.first() {
+                Some(arg) => {
+                    let term = self.translate(arg);
+                    self.declare_fun("tag_of", &["Int"], "Int");
+                    self.declare_fun("some_val_Int", &["Int"], "Int");
+                    let out = self.opaque(&ty, name);
+                    self.assume_bounds(&out);
+                    let in_range = match name {
+                        "u64_to_i64" => format!("(<= {} 9223372036854775807)", term.smt),
+                        "i64_to_u64" => format!("(>= {} 0)", term.smt),
+                        "u64_to_u32" => format!("(<= {} 4294967295)", term.smt),
+                        "u64_to_u8" | "u32_to_u8" => format!("(<= {} 255)", term.smt),
+                        "i64_to_u32" => {
+                            format!("(and (>= {} 0) (<= {} 4294967295))", term.smt, term.smt)
+                        }
+                        "i64_to_u8" => format!("(and (>= {} 0) (<= {} 255))", term.smt, term.smt),
+                        _ => "false".to_string(),
+                    };
+                    self.assume(&format!("(= (tag_of {}) (ite {in_range} 1 0))", out.smt));
+                    self.assume(&format!(
+                        "(=> {in_range} (= (some_val_Int {}) {}))",
+                        out.smt, term.smt
+                    ));
+                    out
+                }
+                None => self.opaque(&ty, name),
+            },
             "assert" => {
                 if let Some(arg) = args.first() {
                     let cond = self.translate(arg);

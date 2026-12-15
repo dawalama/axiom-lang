@@ -850,3 +850,68 @@ fn test_i64_min() -> Unit {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+#[test]
+fn checked_and_widening_integer_casts_verify_and_run() {
+    let tmp = unique_temp_dir("int_casts");
+    let src = tmp.join("casts.ax");
+    fs::write(
+        &src,
+        r#"
+fn widen_sum(a: U8, b: U32) -> U64
+    ensures (result == u8_to_u64(a) + u32_to_u64(b))
+{
+    return u8_to_u64(a) + u32_to_u64(b);
+}
+
+fn safe_signed_delta(a: U64, b: U64) -> Option[I64]
+    requires (a <= 1000000 and b <= 1000000)
+    ensures (is_some(result))
+{
+    let sa: I64 = u64_to_i64(a)?;
+    let sb: I64 = u64_to_i64(b)?;
+    return Some(sa - sb);
+}
+
+fn nonneg_to_u64(x: I64) -> Option[U64]
+    ensures (not (x >= 0) or is_some(result))
+    ensures (not (x < 0) or is_none(result))
+{
+    return i64_to_u64(x);
+}
+
+fn clamp_u8(x: U64) -> U8
+    ensures (not (x <= 255) or u8_to_u64(result) == x)
+    ensures (not (x > 255) or result == 255)
+{
+    match (u64_to_u8(x)) {
+        Some(v) => { return v; }
+        None => { return 255; }
+    }
+}
+
+@test
+fn test_casts_runtime() -> Unit {
+    assert(widen_sum(200, 1000) == 1200);
+    assert(is_some(safe_signed_delta(10, 25)));
+    assert(is_none(i64_to_u64(-1)));
+    assert(is_none(u64_to_i64(9223372036854775808)));
+    assert(clamp_u8(42) == 42);
+    assert(clamp_u8(999) == 255);
+    return ();
+}
+"#,
+    )
+    .unwrap();
+
+    let out = Command::new(axiomc())
+        .args(["test", src.to_str().unwrap(), "--profile=verified-release"])
+        .output()
+        .expect("run axiomc test on integer casts");
+    assert!(
+        out.status.success(),
+        "integer casts should verify and pass runtime tests:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
