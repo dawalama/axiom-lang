@@ -31,7 +31,7 @@ Three isolated LLM workers implemented the same 12-ticket **E-Commerce Checkout 
 | Metric (12-Ticket Checkout) | TypeScript (`tsc --strict`) | Rust (pure `std`) | Axiom (`--profile=verified-release`) |
 | --- | --- | --- | --- |
 | **Lines of code** | 398 LOC | 820 LOC *(586 impl + 234 tests)* | **247 LOC** *(auto `@boundary(json)` + contracts)* |
-| **Turns: initial build (Tickets 1–11)** | 1 | 1 | **4** *(upfront overflow-safe specs)* |
+| **Turns: initial build (Tickets 1–11)** | 1 | 1 | **2** *(upfront overflow-safe specs)* |
 | **Turns: Ticket 12 refactor + VIP** | 1 | 1 | **1** *(22/22 contracts preserved via `diff`)* |
 | **Check latency (median, 3 runs)** | 537.3 ms | 49.0 ms *(warm `cargo test`)* | **62.6 ms** *(182 Z3 proofs)* &bull; **23.6 ms** `diff` |
 | **Hidden adversarial suite (36 cases)** | 36 / 36 | 36 / 36 | **36 / 36** |
@@ -66,7 +66,7 @@ An initial 5-task smoke test (ledger transfer with conservation of funds, JSON a
 brew install z3            # macOS
 # sudo apt-get install z3  # Debian/Ubuntu
 
-# Run the full test suite (85 tests: 79 unit + 6 integration tests including verified-release evolution, differential runtime & host boundary enforcement)
+# Run the full test suite (86 tests: 80 unit + 6 integration tests including verified-release evolution, differential runtime & host boundary enforcement)
 cargo test --workspace
 
 # Build the compiler

@@ -53,7 +53,7 @@
               <td><strong>Turns: initial build (Tickets 1–11)</strong></td>
               <td>1 turn</td>
               <td>1 turn</td>
-              <td><span class="pill warn">4 turns</span> <span style="color: var(--muted); font-size: 0.82rem;">(upfront overflow-safe specs)</span></td>
+              <td><span class="pill warn">2 turns</span> <span style="color: var(--muted); font-size: 0.82rem;">(upfront overflow-safe specs)</span></td>
             </tr>
             <tr>
               <td><strong>Turns: Ticket 12 refactor + VIP</strong></td>
@@ -83,7 +83,7 @@
         </table>
       </div>
       <p style="color: var(--muted); font-size: 0.9rem; margin-top: 12px;">
-        <strong>Honest takeaway:</strong> Axiom incurs a real upfront specification cost (4 turns vs. 1 on Tickets 1–11 while tightening overflow-safe postconditions), but pays it back during evolution: Ticket 12's transformative refactor verified on Turn 1 with 182 static Z3 proofs, 22/22 preserved contracts, 247 LOC total, and 6/6 injected business-logic regressions (coupon order swap, zero-cart express shipping, tax-on-shipping, gift-card leak, loyalty cap, VIP downgrade) caught statically without unit tests. Run the live Rust host app embedding this verified core via <code>cargo run --offline --manifest-path examples/checkout-app/Cargo.toml</code>.
+        <strong>Honest takeaway:</strong> Axiom incurs a modest upfront specification cost (2 turns vs. 1 on Tickets 1–11 under strict overflow verification), and pays it back during evolution: Ticket 12's transformative refactor verified on Turn 1 with 182 static Z3 proofs, 22/22 preserved contracts, 247 LOC total, and 6/6 injected business-logic regressions (coupon order swap, zero-cart express shipping, tax-on-shipping, gift-card leak, loyalty cap, VIP downgrade) caught statically without unit tests. Run the live Rust host app embedding this verified core via <code>cargo run --offline --manifest-path examples/checkout-app/Cargo.toml</code>.
       </p>
     </section>
 
@@ -168,12 +168,12 @@
       </div>
     </section>
 
-    <!-- 85-TEST SUITE -->
+    <!-- 86-TEST SUITE -->
     <section>
       <span class="eyebrow">Verified in CI &bull; cargo test --workspace</span>
-      <h2>85-Test Compiler, Verifier &amp; Differential Suite</h2>
+      <h2>86-Test Compiler, Verifier &amp; Differential Suite</h2>
       <p class="lead">
-        All 85 tests run on every commit alongside <code>cargo fmt --check</code> and <code>cargo clippy -- -D warnings</code>.
+        All 86 tests run on every commit alongside <code>cargo fmt --check</code> and <code>cargo clippy -- -D warnings</code>.
       </p>
 
       <div class="table-wrap">
@@ -188,7 +188,7 @@
           <tbody>
             <tr>
               <td><code>axiom-smt</code></td>
-              <td><span class="pill ok">30 passed</span></td>
+              <td><span class="pill ok">31 passed</span></td>
               <td>Refinements (let, assign, call-site), <code>requires</code>/<code>ensures</code>, short-circuit <code>and</code>/<code>or</code> path guards, vacuity &amp; triviality (<code>AX-SPEC-001/002</code>), <code>check-compat</code>, <code>--prove-overflow</code>, loop <code>invariant</code> &amp; <code>decreases</code>, <code>(ite)</code> joins, TCB mutation suite</td>
             </tr>
             <tr>

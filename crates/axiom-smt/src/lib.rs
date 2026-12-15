@@ -1458,8 +1458,9 @@ impl<'a> Builder<'a> {
                             smt: format!("({fname} {})", base_term.smt),
                             ty: field_ty,
                         };
-                        // A struct field of refinement type satisfies its
-                        // predicate for every well-typed struct value.
+                        // A struct field satisfies both its base type bounds
+                        // (e.g. U64 >= 0) and any refinement predicate.
+                        self.assume_bounds(&term);
                         self.assume_refinement(&term);
                         term
                     }
@@ -3209,6 +3210,42 @@ fn caller(sub: Money, coupon: Money) -> Money
     ensures (result <= sub)
 {
     return apply_coupon(sub, coupon);
+}
+"#;
+        let parsed = parse(code);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let typed = axiom_types::check(&parsed.program);
+        assert!(!typed.has_errors(), "{:?}", typed.diagnostics);
+        let res = verify(
+            &parsed.program,
+            &typed.program,
+            &typed.expr_types,
+            &VerifyOptions {
+                prove_overflow: true,
+                ..VerifyOptions::default()
+            },
+        );
+        assert!(!res.has_errors(), "{:?}", res.diagnostics);
+    }
+
+    #[test]
+    fn struct_field_assumes_unsigned_base_bounds() {
+        if skip_without_z3() {
+            return;
+        }
+        let code = r#"
+type Money = U64 where (self <= 1000000000);
+type Qty = U64 where (self >= 1 and self <= 10000);
+
+struct Order {
+    unit_cents: Money,
+    qty: Qty,
+}
+
+fn order_total(o: Order) -> U64
+    ensures (result == o.unit_cents * o.qty)
+{
+    return o.unit_cents * o.qty;
 }
 "#;
         let parsed = parse(code);
