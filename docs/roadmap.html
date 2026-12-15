@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Software Readiness &amp; limits — Axiom v0.9.0</title>
+  <title>Readiness &amp; limits — Axiom v0.9.0</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -23,79 +23,53 @@
     </div>
   </header>
 
-  <main>
+  <main class="readiness">
     <section style="margin-top: 12px;">
-      <span class="eyebrow">Language support</span>
-      <h1>What can I build with Axiom?</h1>
-      <p class="lead">
-        Axiom supports verified libraries and command-line tools. A host application can handle networking, storage and user interfaces while the Axiom library checks data and applies business rules.
-      </p>
+      <span class="eyebrow">Readiness &amp; limits</span>
+      <h1>What can I build today?</h1>
+      <p class="lead">Axiom works best for rules you can state precisely, such as how much a customer can claim as a refund or when a failed job can retry. Use a host application for networking, databases and user interfaces.</p>
 
       <div class="cards">
-        <div class="card" style="border-color: rgba(110, 231, 183, 0.4);">
-          <h3 style="display: flex; justify-content: space-between; align-items: center;">
-            Supported uses
-          </h3>
-          <ul>
-            <li><strong>Rust libraries</strong> expose <code>pub fn</code> entry points with input validation. For web integration, <code>--target=wasm-pkg</code> generates a Rust scaffold and TypeScript declarations. Browser bindings require a separate build step.</li>
-            <li><strong style="color: var(--text);">Business Logic &amp; State Engines:</strong> Billing/ledger/checkout math, <code>struct</code> invariants, <code>Result</code>/<code>Option</code> payload specs, string-dispatch &amp; <code>Map[K, V]</code> Array-theory frame proofs, and <code>while ... invariant(...) decreases(...)</code> loops.</li>
-            <li><strong style="color: var(--text);">Round-Trip JSON Trust Boundaries:</strong> Nested <code>@boundary(json)</code> structs with both <code>&lt;Struct&gt;_parse_json</code> (enforcing refinements &amp; struct invariants) and <code>&lt;Struct&gt;_to_json</code>.</li>
-            <li><strong style="color: var(--text);">Built-In Test Runner &amp; CLI Tools:</strong> <code>axiomc test</code> (<code>@test</code> + <code>assert</code>), <code>else if</code>, <code>break</code>/<code>continue</code>, <code>pub</code>, plus single-binary utilities using <code>FsRead</code>, <code>FsWrite</code>, <code>Clock</code>, <code>Random</code>, and <code>Logger</code>.</li>
-            <li><strong style="color: var(--text);">Autonomous Evolution Gates:</strong> <code>--profile=verified-release</code>, <code>axiomc diff</code>, <code>check-compat</code>, and staleness-guarded <code>patch</code>.</li>
-          </ul>
+        <div class="card">
+          <h3>Rust libraries</h3>
+          <p>Export <code>pub fn</code> functions with <code>--target=rust-lib</code>. Validate incoming JSON against refinements and struct invariants with <code>@boundary(json)</code>. See the <a href="guide.html#examples">checkout and workflow examples</a>.</p>
         </div>
-
-        <div class="card" style="border-color: rgba(251, 191, 36, 0.38);">
-          <h3 style="display: flex; justify-content: space-between; align-items: center;">
-            Limitations
-          </h3>
-          <ul>
-            <li><strong style="color: var(--text);">Expressiveness:</strong> No user-defined generics, traits/interfaces, closures/lambdas, tuples, string interpolation, or external package registry.</li>
-            <li><strong style="color: var(--text);">Verification scope:</strong> No <code>forall</code>/<code>exists</code> quantifiers over <code>List[T]</code>, no IEEE-754 float proofs (<code>F64</code> is uninterpreted in SMT and excluded from specs via <code>AX-SMT-004</code>), and symbolic SMT counterexamples (e.g., <code>Str!val!0</code>) for uninterpreted sorts.</li>
-            <li><strong style="color: var(--text);">Capabilities &amp; regions:</strong> Capabilities are coarse-grained (no path/domain scoping like <code>FsRead["/config/*"]</code> yet), and generated Rust clones region-owned values on the heap.</li>
-            <li><strong style="color: var(--text);">Overflow defaults:</strong> Enforced statically under <code>--profile=verified-release</code>; checked at runtime by default in <code>dev</code> profile.</li>
-          </ul>
+        <div class="card">
+          <h3>Command-line tools</h3>
+          <p>Build a native executable with a <code>main</code> function. Declare capabilities for file reads and writes, logging, clock access and randomness.</p>
         </div>
-
-        <div class="card" style="border-color: rgba(248, 113, 113, 0.38);">
-          <h3 style="display: flex; justify-content: space-between; align-items: center;">
-            Outside the runtime
-          </h3>
-          <ul>
-            <li><strong style="color: var(--text);">Standalone Web Servers &amp; DBs:</strong> <code>NetListen</code>, <code>NetHttp</code>, <code>DbRead</code>, <code>DbWrite</code> have no runtime builtins; no async I/O or connection pooling.</li>
-            <li><strong style="color: var(--text);">Browser Frontend UI Apps:</strong> No JS/DOM bindings or reactive UI framework.</li>
-            <li><strong style="color: var(--text);">Native Desktop GUI Apps:</strong> No widget/GPU toolkit or OS integration (use Tauri/Rust host + Axiom <code>rust-lib</code> instead).</li>
-            <li><strong style="color: var(--text);">High-Throughput Zero-Copy / ML:</strong> No threads/concurrency, bumpalo codegen, SIMD, or IEEE-754 float proofs.</li>
-          </ul>
+        <div class="card">
+          <h3>WebAssembly</h3>
+          <p><code>--target=wasm</code> compiles a program with <code>main</code> to a WebAssembly binary. <code>--target=wasm-pkg</code> generates a Rust library scaffold and TypeScript declarations. You supply browser bindings and build the package.</p>
         </div>
       </div>
     </section>
 
     <section id="guarantees">
-      <span class="eyebrow">Trust Boundaries &amp; Scope</span>
-      <h2>What Axiom Guarantees</h2>
-      <p class="lead">
-        The <code>verified-release</code> profile requires Z3. Each guarantee depends on the declared contracts, the compiler and the runtime.
-      </p>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Guarantee</th>
-              <th>Qualification &amp; Boundary</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr><td><strong>Function contracts</strong></td><td>Proved by Z3 relative to the declared <code>requires</code>/<code>ensures</code> specification; use <code>axiomc audit --mutations</code> to test spec adequacy.</td></tr>
-            <tr><td><strong>Arithmetic safety</strong></td><td>Static overflow, underflow, division-by-zero, and <code>I64::MIN</code> edge-case proofs enforced in <code>verified-release</code>; checked at runtime in <code>dev</code>.</td></tr>
-            <tr><td><strong>Termination</strong></td><td>Proved for bounded <code>while</code> loops via <code>decreases(...)</code> metrics; recursive call graphs are rejected (<code>AX-PROOF-010</code>).</td></tr>
-            <tr><td><strong>Capability purity</strong></td><td>Enforced across Axiom's modeled capabilities (<code>Logger</code>, <code>Clock</code>, <code>FsRead</code>, <code>FsWrite</code>, <code>Random</code>); coarse-grained (no path/domain scoping yet).</td></tr>
-            <tr><td><strong>Contract compatibility</strong></td><td>Proved relative to the baseline passed to <code>axiomc diff</code> / <code>check-compat</code> / <code>--compat-base</code>.</td></tr>
-            <tr><td><strong>Artifact integrity</strong></td><td>Emitted <code>#![forbid(unsafe_code)]</code> Rust/Wasm + SHA-256 <code>axiom.manifest.json</code>; subject to trust in the compiler, Z3 solver, Rust toolchain, and host boundary wrappers.</td></tr>
-            <tr><td><strong>Business intent</strong></td><td>Not guaranteed beyond formalized contracts; human review remains required whenever <code>spec_approval_required: true</code>.</td></tr>
-          </tbody>
-        </table>
-      </div>
+      <h2>What does the compiler verify?</h2>
+      <p class="lead">Use <code>--profile=verified-release</code> for release builds. This profile requires Z3 and rejects skipped, failed or inconclusive proofs.</p>
+      <ul class="readiness-list">
+        <li><strong>Contracts.</strong> Axiom checks call sites against preconditions and function results against postconditions. It also checks refinements, struct invariants and assertions.</li>
+        <li><strong>Integer arithmetic.</strong> Axiom checks division by zero in both profiles with proofs enabled. The release profile also proves that integer operations in function bodies stay in range. The default <code>dev</code> profile checks overflow at runtime.</li>
+        <li><strong>Control flow.</strong> Axiom checks exhaustive matches, index bounds and loop invariants. The release profile requires a decreasing measure for <code>while</code> loops. The verifier rejects recursive call graphs.</li>
+        <li><strong>Side effects.</strong> Axiom checks that functions declare the capabilities they use. Contracts and refinement predicates must be pure.</li>
+        <li><strong>Compatibility.</strong> Given a baseline, <code>axiomc diff</code> checks whether an edit tightens input requirements, weakens guarantees or adds capabilities. Run <code>axiomc check</code> separately to verify the implementation.</li>
+      </ul>
+      <p>Axiom excludes <code>F64</code> expressions from specifications. It does not prove floating-point rounding, memory use or execution time.</p>
+    </section>
+
+    <section id="responsibilities">
+      <h2>What remains my responsibility?</h2>
+      <ul class="readiness-list">
+        <li><strong>Specify the intended behavior.</strong> A refund of zero always satisfies a rule that only caps the refund. Specify the amount owed too. Use <a href="guide.html#mutation-audit">mutation testing</a> to find gaps and review changes flagged by <code>spec_approval_required</code>.</li>
+        <li><strong>Handle invalid inputs.</strong> A direct Rust call can panic if an input guard fails. For guarded functions, use the generated <code>_checked</code> wrapper to receive a <code>BoundaryErr</code> when a guard rejects an argument.</li>
+        <li><strong>Restrict access.</strong> File capabilities control which operations code can perform. Enforce path restrictions in the host or operating system. The runtime has no built-in network or database operations, async I/O or threads.</li>
+        <li><strong>Verify what you ship.</strong> The build manifest (<code>axiom.manifest.json</code>) records source hashes, tool versions and proof results. Hash or sign the final binary separately to verify its integrity.</li>
+      </ul>
+      <details>
+        <summary>Other language and runtime limits</summary>
+        <p>Axiom lacks user-defined generics, traits, closures, tuples, string interpolation and a package registry. Specifications cannot quantify over list elements with <code>forall</code> or <code>exists</code>. Generated Rust can clone region-owned values, so region annotations give no zero-copy guarantee.</p>
+      </details>
     </section>
 
     <footer>

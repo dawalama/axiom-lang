@@ -622,3 +622,7 @@ footer {
   flex-wrap: wrap;
   gap: 12px;
 }
+
+.readiness { overflow-wrap: anywhere; }
+.readiness-list { max-width: 78ch; padding-left: 1.25em; }
+.readiness-list li + li { margin-top: 12px; }
