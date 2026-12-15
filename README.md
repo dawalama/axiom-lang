@@ -24,52 +24,25 @@ When AI agents generate code at scale, **correctness debt** — the growing set 
 
 ---
 
-## 12-Ticket Checkout Evolution Study (Axiom vs. TypeScript vs. Rust)
+## 18-Ticket Checkout Evolution Study (Axiom vs. Rust+Serde vs. TypeScript)
 
-Three isolated LLM workers implemented the same 12-ticket **E-Commerce Checkout & Loyalty Cart Engine** ([`benchmarks/checkout-evolution/TICKETS.md`](benchmarks/checkout-evolution/TICKETS.md)) and were graded against an independent **36-case hidden adversarial suite** written before any worker ran:
+Three isolated LLM workers implemented the same 18-ticket **E-Commerce Checkout & Loyalty Cart Engine** ([`TICKETS.md`](benchmarks/checkout-evolution/TICKETS.md), [`TICKETS_13_18.md`](benchmarks/checkout-evolution/TICKETS_13_18.md)) — with Rust using idiomatic `serde` + `serde_json`, TypeScript using `tsc --strict`, and all three graded against **56 independent hidden adversarial cases** and **12 injected business-logic mutants**:
 
-| Metric (12-Ticket Checkout) | TypeScript (`tsc --strict`) | Rust (pure `std`) | Axiom (`--profile=verified-release`) |
+| Metric (18-Ticket Checkout Engine) | TypeScript (`tsc --strict`) | Rust (`serde` + `serde_json`) | Axiom (`--profile=verified-release`) |
 | --- | --- | --- | --- |
-| **Lines of code** | 398 LOC | 820 LOC *(586 impl + 234 tests, std-only)* | **273 LOC** *(auto `@boundary(json)` + end-to-end contracts)* |
-| **Turns: initial build (Tickets 1–11)** | 1 | 1 | **1** *(175 Z3 proofs, 0 retries)* |
-| **Turns: Ticket 12 refactor + VIP** | 1 | 1 | **1** *(24/24 contracts preserved via `diff`)* |
-| **Check latency (median, 3 runs)** | 537.3 ms | 49.0 ms *(warm `cargo test`)* | **62.6 ms** *(223 Z3 proofs)* &bull; **23.6 ms** `diff` |
-| **Hidden adversarial suite (36 cases)** | 36 / 36 | 36 / 36 | **36 / 36** |
-| **Static regression catch (6 mutants)** | **0 / 6** *(relies on unit tests)* | **0 / 6** *(relies on unit tests)* | **6 / 6** *(Z3 counterexamples, 0 tests)* |
+| **Implementation + test LOC** | 509 + 329 = **838 LOC** | 289 + 354 = **643 LOC** | **390 LOC** *(332 static Z3 proofs, 0 test LOC)* |
+| **Hidden adversarial suite** | 56 / 56 | 56 / 56 | **56 / 56** |
+| **Retries across Tickets 13–18** | **0** *(1 batch check)* | **0** *(1 batch check)* | **0** *(6/6 tickets first-shot, 1 check per ticket)* |
+| **Mutants caught statically (12)** | 0 / 12 | 0 / 12 | **12 / 12** *(universal Z3 proofs)* |
+| **Mutants caught by unit tests (12)** | 11 / 12 *(329 test LOC)* | **12 / 12** *(354 test LOC)* | — *(0 test LOC)* |
+| **Mutants escaping entire pipeline** | **1 / 12 escaped** *(`M3_tax_includes_shipping`)* | **0 / 12 escaped** | **0 / 12 escaped** |
+| **Contract preservation (`v12 -> v18`)** | — | — | **28 / 28 preserved** (`axiomc diff`) |
 
 Try the runnable Rust host app embedding the verified Axiom `checkout_v18` `rust-lib` crate:
 
 ```bash
 cargo run --offline --manifest-path examples/checkout-app/Cargo.toml
 ```
-
-### Sequential Evolution Extension (Tickets 13–18, Rust with `serde_json`)
-
-Extending the same checkout engine through 6 additional tickets ([`TICKETS_13_18.md`](benchmarks/checkout-evolution/TICKETS_13_18.md)) against **56 total hidden adversarial cases** and **12 injected business-logic mutants** (with Rust using idiomatic `serde` + `serde_json`):
-
-| Metric (Tickets 1–18 Combined) | TypeScript (`tsc --strict`) | Rust (`serde` + `serde_json`) | Axiom (`--profile=verified-release`) |
-| --- | --- | --- | --- |
-| **Implementation + test LOC** | 509 + 329 = **838 LOC** | 289 + 354 = **643 LOC** | **390 LOC** *(332 static Z3 proofs, 0 test LOC)* |
-| **Hidden adversarial suite** | 56 / 56 | 56 / 56 | **56 / 56** |
-| **Retries on Tickets 13–18** | **0** *(1 batch check)* | **0** *(1 batch check)* | **0** *(6/6 tickets first-shot, 1 check per ticket)* |
-| **Mutants caught statically (12)** | 0 / 12 | 0 / 12 | **12 / 12** *(universal Z3 proofs)* |
-| **Mutants caught by unit tests (12)** | 11 / 12 *(329 test LOC)* | **12 / 12** *(354 test LOC)* | — *(0 test LOC)* |
-| **Mutants escaping entire pipeline** | **1 / 12 escaped** *(`M3_tax_includes_shipping`)* | **0 / 12 escaped** | **0 / 12 escaped** |
-| **Contract preservation (`v12 -> v18`)** | — | — | **28 / 28 preserved** (`axiomc diff`) |
-
----
-
-## Initial 5-Task Smoke Test (Axiom vs. TypeScript vs. Rust)
-
-An initial 5-task smoke test (ledger transfer with conservation of funds, JSON article boundary parsing, pure rate-limit quota, bounds-checked byte tokenization, and invoice discount/tax) in [`benchmarks/llm-eval/`](benchmarks/llm-eval/) — a broader 8-step Software Evolution Benchmark (including Dafny, idiomatic Rust+serde, and TypeScript+Zod) is planned next:
-
-| Metric (5 Tasks) | TypeScript (`tsc --strict`) | Rust (`rustc` std-only) | Axiom (`axiomc + Z3`) |
-| --- | --- | --- | --- |
-| **Lines of code** | 195 LOC | 427 LOC *(manual JSON parser)* | **174 LOC** *(auto `@boundary(json)` + `?`)* |
-| **Check latency (median, 3 runs)** | 467.9 ms | 78.8 ms | **19.6 ms** *(21 Z3 proofs, persistent session)* |
-| **Turns to pass checker** | 1 | 1 | **1** *(all 21 proofs on first check)* |
-| **Static invariants proved** | Types only | Types + memory safety | **21 Z3 proofs** *(funds, bounds, refinements, purity, termination)* |
-| **Adversarial bugs surviving check** | **4 / 14 failed** *(fractional cents/window/subtotal, unsafe int overflow)* | **0 / 12 failed** | **0 logic/bounds/purity bugs** *(overflow runtime-checked)* |
 
 ---
 
