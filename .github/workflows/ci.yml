@@ -7,14 +7,23 @@ on:
 
 jobs:
   rust:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    env:
+      Z3_VERSION: "5.4.1"
+      Z3_ARCHIVE: "z3-5.4.1-x64-glibc-2.39.zip"
+      Z3_SHA256: "b548bac48ef2452b4e09ea2945cf4b011d5f43fcf39e4799df268ee7e0769d85"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - name: Install Z3
-        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Install pinned Z3
+        run: |
+          curl -fsSL "https://github.com/Z3Prover/z3/releases/download/z3-${Z3_VERSION}/${Z3_ARCHIVE}" -o "/tmp/${Z3_ARCHIVE}"
+          echo "${Z3_SHA256}  /tmp/${Z3_ARCHIVE}" | sha256sum -c -
+          unzip -q "/tmp/${Z3_ARCHIVE}" -d /tmp/z3
+          sudo install -m 0755 "/tmp/z3/${Z3_ARCHIVE%.zip}/bin/z3" /usr/local/bin/z3
+          z3 --version
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy

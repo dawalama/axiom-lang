@@ -36,7 +36,15 @@ runs:
       shell: bash
       run: |
         if ! command -v z3 >/dev/null 2>&1; then
-          if command -v apt-get >/dev/null 2>&1; then
+          if [ "$(uname -s)" = "Linux" ] && [ "$(uname -m)" = "x86_64" ]; then
+            Z3_VERSION="5.4.1"
+            Z3_ARCHIVE="z3-5.4.1-x64-glibc-2.39.zip"
+            Z3_SHA256="b548bac48ef2452b4e09ea2945cf4b011d5f43fcf39e4799df268ee7e0769d85"
+            curl -fsSL "https://github.com/Z3Prover/z3/releases/download/z3-${Z3_VERSION}/${Z3_ARCHIVE}" -o "/tmp/${Z3_ARCHIVE}"
+            echo "${Z3_SHA256}  /tmp/${Z3_ARCHIVE}" | sha256sum -c -
+            unzip -q "/tmp/${Z3_ARCHIVE}" -d /tmp/z3
+            sudo install -m 0755 "/tmp/z3/${Z3_ARCHIVE%.zip}/bin/z3" /usr/local/bin/z3
+          elif command -v apt-get >/dev/null 2>&1; then
             sudo apt-get update -qq && sudo apt-get install -y -qq z3
           elif command -v brew >/dev/null 2>&1; then
             brew install z3
@@ -45,6 +53,7 @@ runs:
             exit 1
           fi
         fi
+        z3 --version
 
     - name: Resolve or build axiomc
       id: build
