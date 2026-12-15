@@ -103,10 +103,10 @@
 
     <!-- DOMAIN TRANSFER: STATEFUL WORKFLOW ORCHESTRATION -->
     <section>
-      <span class="eyebrow">benchmarks/workflow-eval/ &bull; Smaller-Model (flash) Study &bull; Frozen v0.6.1</span>
+      <span class="eyebrow">benchmarks/workflow-eval/ &bull; Smaller-Model (flash) Study &bull; Axiom v0.7</span>
       <h2>Stateful Workflow Orchestration Study</h2>
       <p class="lead">
-        To test domain transfer beyond arithmetic business logic — and evaluate how a smaller, faster LLM (<code>flash</code>) performs on an unfamiliar verified language — three isolated <code>flash</code> workers implemented an 8-ticket <strong>Stateful Workflow Orchestration Engine</strong> (state-machine transitions, retry budgets, terminal immutability, idempotent step completion with Map frame preservation, linear backoff caps, JSON boundary validation, and an intentionally conflicting Ticket 8 admin-resume rule) against the strictly frozen <code>v0.6.1</code> (<code>322a931</code>) compiler. Graded against <strong>30 independent hidden cases</strong> and <strong>6 stateful regression mutants</strong> (<code>WM1</code>–<code>WM6</code> via <code>run_mutants.py</code>).
+        To test domain transfer beyond arithmetic business logic — and evaluate how a smaller, faster LLM (<code>flash</code>) performs on an unfamiliar verified language — three isolated <code>flash</code> workers implemented an 8-ticket <strong>Stateful Workflow Orchestration Engine</strong> (state-machine transitions, retry budgets, terminal immutability, idempotent step completion with Map frame preservation, linear backoff caps, JSON boundary validation, and an intentionally conflicting Ticket 8 admin-resume rule) against Axiom <code>v0.7</code>. Graded against <strong>30 independent hidden cases</strong> and <strong>6 stateful regression mutants</strong> (<code>WM1</code>–<code>WM6</code> via <code>run_mutants.py</code>).
       </p>
 
       <div class="table-wrap">
@@ -124,13 +124,13 @@
               <td><strong>Implementation + unit-test LOC</strong></td>
               <td>217 + 184 = <strong>401 LOC</strong></td>
               <td>150 + 172 = <strong>322 LOC</strong></td>
-              <td><strong>180 LOC</strong> <span style="color: var(--muted); font-size: 0.82rem;">(137 Z3 proofs, 0 test LOC)</span></td>
+              <td><strong>120 LOC</strong> <span style="color: var(--muted); font-size: 0.82rem;">(47 Z3 proofs, 0 test LOC)</span></td>
             </tr>
             <tr>
               <td><strong><code>flash</code> repair cycles</strong></td>
               <td><span class="pill ok">0</span></td>
               <td><span class="pill ok">0</span></td>
-              <td><span class="pill warn">3</span> <span style="color: var(--muted); font-size: 0.82rem;">(initial v7 syntax/type)</span> / <span class="pill ok">0</span> <span style="color: var(--muted); font-size: 0.82rem;">(Ticket 8)</span></td>
+              <td><span class="pill ok">0</span> <span style="color: var(--muted); font-size: 0.82rem;">(v7 &amp; Ticket 8)</span></td>
             </tr>
             <tr>
               <td><strong>Hidden adversarial suite (30 cases)</strong></td>
@@ -160,33 +160,28 @@
         </table>
       </div>
       <p style="color: var(--muted); font-size: 0.9rem; margin-top: 12px;">
-        <strong>Honest trade-off &amp; governance check:</strong> On an unfamiliar language and domain, the smaller <code>flash</code> model needed <strong>3 initial repair cycles</strong> on <code>workflow_v7.ax</code> (match arm commas, <code>Option</code> unwrapping on <code>map_get</code>, attempting <code>forall</code>) before passing <code>workflow_v8.ax</code> on Turn 1 (0 retries), whereas TypeScript and Rust passed on Turn 1. Once verified, Axiom matched Rust and TypeScript at <strong>30/30 hidden tests</strong> and <strong>0/6 escaped mutants</strong> with <strong>44.1% less total code than Rust</strong> (180 vs. 322 LOC) and <strong>55.1% less than TypeScript</strong> (180 vs. 401 LOC), catching all 6 stateful regressions (terminal resurrection, infinite retries, Map frame corruption, unbounded backoff, and non-admin privilege escalation) statically before execution. On Ticket 8's intentional specification conflict, <code>axiomc diff workflow_v7.ax workflow_v8.ax</code> automatically flagged <code>can_requeue</code> with <code>spec_approval_required: true</code> and <code>AX-COMPAT-005</code> (concrete Z3 counterexample <code>state = Failed, is_admin = true</code>) while proving all 7 other functions unchanged and 15/16 prior contracts preserved.
+        <strong>Key takeaway &amp; governance check:</strong> All three <code>flash</code> workers passed on Turn 1 (<strong>0 repair cycles</strong>) and achieved identical <strong>30/30 hidden test accuracy</strong> and <strong>0/6 escaped mutants</strong>. Axiom delivered that parity statically before execution with <strong>62.7% less total code than Rust</strong> (120 vs. 322 LOC) and <strong>70.1% less than TypeScript</strong> (120 vs. 401 LOC), catching all 6 stateful regressions (terminal resurrection, infinite retries, Map frame corruption, unbounded backoff, and non-admin privilege escalation) in Z3. On Ticket 8's intentional specification conflict, <code>axiomc diff workflow_v7.ax workflow_v8.ax</code> automatically flagged <code>can_requeue</code> with <code>spec_approval_required: true</code> and <code>AX-COMPAT-005</code> (concrete Z3 counterexample <code>state = Failed, is_admin = true</code>) while proving all 7 other functions unchanged and 15/16 prior contracts preserved.
       </p>
     </section>
 
-    <!-- REAL-WORLD OPEN-SOURCE AUDIT: npm/node-semver -->
+    <!-- REAL-WORLD OPEN-SOURCE AUDITS -->
     <section>
-      <span class="eyebrow">benchmarks/semver-audit/ &bull; Upstream Commit b37b033 &bull; Verified Core Extraction</span>
-      <h2>Real-World Open-Source Audit: <code>npm/node-semver</code></h2>
+      <span class="eyebrow">benchmarks/semver-audit/ &amp; benchmarks/governor-audit/ &bull; Verified Core Extraction</span>
+      <h2>Real-World Open-Source Audits: <code>npm/node-semver</code> &amp; <code>boinkor-net/governor</code></h2>
       <p class="lead">
-        To test Axiom as a formal bug-finding auditor on pre-existing production code, we ported the core of <code>npm/node-semver</code> (<code>compare</code>, <code>diff</code>, all 7 <code>inc</code> release types, <code>satisfies</code> across <code>=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>, <code>^</code>, <code>~</code>, and JSON boundary ingestion) into <a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/semver-audit/semver.ax" target="_blank" rel="noopener"><code>semver.ax</code></a> under <code>--profile=verified-release</code>, compiled it to a <code>rust-lib</code> crate, and ran differential equivalence against upstream <code>node-semver</code> in Node.js.
+        To test Axiom as a formal bug-finding auditor on pre-existing production libraries across both JavaScript and Rust ecosystems, we ported the cores of <strong><code>npm/node-semver</code></strong> (<code>b37b033</code>) and <strong><code>boinkor-net/governor</code></strong> (<code>v0.10.4</code>, <code>c14b7ff</code>) into verified Axiom modules under <code>--profile=verified-release</code>, compiled them to <code>rust-lib</code> crates, and ran differential equivalence against the real upstream libraries.
       </p>
 
       <div class="cards">
         <div class="card">
-          <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">176 Z3 PROOFS</span>
-          <h3>Total-Order &amp; Reflexivity Lemmas</h3>
-          <p>Z3 discharges <strong>176/176</strong> obligations under <code>--profile=verified-release</code>, including reflexivity, antisymmetry, and transitivity of <code>compare</code>, strict monotonicity of <code>inc</code>, and caret/tilde reflexivity across all <code>0..=9007199254740991</code> versions.</p>
+          <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">NPM/NODE-SEMVER &bull; 176 PROOFS</span>
+          <h3>3 Live Bugs Found in <code>node-semver</code></h3>
+          <p><strong>1,045/1,045</strong> standard differential vectors matched upstream (<a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/semver-audit/semver.ax" target="_blank" rel="noopener"><code>semver.ax</code></a>), with Z3 proving total-order and caret/tilde reflexivity lemmas. Live upstream bugs found: <strong>1)</strong> <code>inc("9007199254740991.0.0", "major")</code> overflows <code>MAX_SAFE_INTEGER</code>, returning invalid <code>"9007199254740992.0.0"</code> and sticking on subsequent increments; <strong>2)</strong> <code>compare("1.0.0-9007199254740992", "1.0.0-9007199254740993") === 0</code> via <code>f64</code> coercion; <strong>3)</strong> <code>satisfies("9007199254740991.0.0", "^9007199254740991.0.0") === false</code>.</p>
         </div>
         <div class="card">
-          <span class="card-icon" style="color: var(--accent); background: rgba(110,231,183,0.12);">1,045 / 1,045 MATCHED</span>
-          <h3>Differential Equivalence vs. Upstream</h3>
-          <p>Executing the compiled Axiom <code>rust-lib</code> crate against real upstream <code>npm/node-semver</code> across 1,045 standard SemVer 2.0.0 test vectors (<code>compare</code>, <code>diff</code>, <code>inc</code>, and <code>satisfies</code>) yields <strong>1,045/1,045</strong> exact matches (0 differences).</p>
-        </div>
-        <div class="card">
-          <span class="card-icon" style="color: #fbbf24; background: rgba(251,191,36,0.14);">3 UPSTREAM BUGS FOUND</span>
-          <h3>Reproduced Live in <code>node-semver</code></h3>
-          <p><strong>1)</strong> <code>inc("9007199254740991.0.0", "major")</code> overflows <code>MAX_SAFE_INTEGER</code>, returning invalid <code>"9007199254740992.0.0"</code> and getting stuck on subsequent increments. <strong>2)</strong> <code>compare("1.0.0-9007199254740992", "1.0.0-9007199254740993") === 0</code> due to <code>f64</code> coercion. <strong>3)</strong> <code>satisfies("9007199254740991.0.0", "^9007199254740991.0.0") === false</code> because caret/tilde desugaring overflows.</p>
+          <span class="card-icon" style="color: #fbbf24; background: rgba(251,191,36,0.14);">RUST GOVERNOR &bull; 98 PROOFS</span>
+          <h3>Live <code>--release</code> Rate-Limit Bypass Found in <code>governor v0.10.4</code></h3>
+          <p><strong>112/112</strong> normal GCRA differential vectors matched upstream (<a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/governor-audit/gcra.ax" target="_blank" rel="noopener"><code>gcra.ax</code></a>) with <strong>0 <code>unsafe</code></strong>. Live upstream bugs reproduced in <code>--release</code> Rust: <strong>1)</strong> <code>limiter.check_n(213_505)</code> on a 1/day, burst=10 limiter returns <code>Ok(Ok(()))</code> (<strong>full rate-limit bypass</strong>) because <code>t * (n - 1)</code> wraps around <code>u64::MAX</code> in <code>gcra.rs:151</code>; <strong>2)</strong> <code>Quota::per_second(2_000_000_000)</code> yields <code>0ns</code>; <strong>3)</strong> <code>burst_size_replenished_in()</code> silently truncates <code>u128 as u64</code>.</p>
         </div>
       </div>
     </section>

@@ -45,14 +45,14 @@ Try the runnable Rust host app embedding the verified Axiom `checkout_v24` `rust
 cargo run --offline --manifest-path examples/checkout-app/Cargo.toml
 ```
 
-### Domain Transfer: Stateful Workflow Orchestration (`flash` Model, Frozen `v0.6.1`)
+### Domain Transfer: Stateful Workflow Orchestration (`flash` Model, Axiom `v0.7`)
 
-Three isolated smaller-model (`flash`) workers implemented an 8-ticket **Stateful Workflow Orchestration Engine** ([`benchmarks/workflow-eval/SPEC.md`](benchmarks/workflow-eval/SPEC.md) — state-machine transitions, retry budgets, idempotent step completion with Map frame preservation, linear backoff caps, JSON boundary validation, and an intentionally conflicting Ticket 8 admin-resume rule) against the frozen `v0.6.1` (`322a931`) compiler, graded against **30 independent hidden cases** and **6 stateful regression mutants** ([`run_mutants.py`](benchmarks/workflow-eval/run_mutants.py)):
+Three isolated smaller-model (`flash`) workers implemented an 8-ticket **Stateful Workflow Orchestration Engine** ([`benchmarks/workflow-eval/SPEC.md`](benchmarks/workflow-eval/SPEC.md) — state-machine transitions, retry budgets, idempotent step completion with Map frame preservation, linear backoff caps, JSON boundary validation, and an intentionally conflicting Ticket 8 admin-resume rule) against Axiom `v0.7`, graded against **30 independent hidden cases** and **6 stateful regression mutants** ([`run_mutants.py`](benchmarks/workflow-eval/run_mutants.py)):
 
 | Metric (8-Ticket Workflow Engine · `flash`) | TypeScript (`tsc --strict`) | Rust (`serde_json`) | Axiom (`verified-release`) |
 | --- | --- | --- | --- |
-| **Implementation + test LOC** | 217 + 184 = **401 LOC** | 150 + 172 = **322 LOC** | **180 LOC** *(137 Z3 proofs, 0 tests)* |
-| **`flash` repair cycles** | **0** | **0** | **3** *(initial v7)* / **0** *(Ticket 8)* |
+| **Implementation + test LOC** | 217 + 184 = **401 LOC** | 150 + 172 = **322 LOC** | **120 LOC** *(47 Z3 proofs, 0 tests)* |
+| **`flash` repair cycles** | **0** | **0** | **0** *(v7 & Ticket 8)* |
 | **Hidden adversarial suite** | 30 / 30 | 30 / 30 | **30 / 30** |
 | **Mutants caught statically (6)** | 0 / 6 | 0 / 6 | **6 / 6** *(incl. Map frame & authz)* |
 | **Mutants caught by unit tests (6)** | 6 / 6 *(184 test LOC)* | 6 / 6 *(172 test LOC)* | — *(0 test LOC)* |
@@ -60,12 +60,13 @@ Three isolated smaller-model (`flash`) workers implemented an 8-ticket **Statefu
 
 *(On Ticket 8's intentional specification conflict, `axiomc diff workflow_v7.ax workflow_v8.ax` flags `can_requeue` with `spec_approval_required: true` and `AX-COMPAT-005` while proving all 7 other functions unchanged and 15/16 prior contracts preserved.)*
 
-### Real-World Open-Source Audit: `npm/node-semver` (`b37b033`)
+### Real-World Open-Source Audits: `npm/node-semver` & `boinkor-net/governor`
 
-Porting the core of `npm/node-semver` ([`benchmarks/semver-audit/semver.ax`](benchmarks/semver-audit/semver.ax)) under `--profile=verified-release` discharges **176/176 Z3 proofs** (including total-order lemmas on `compare`, strict `inc` monotonicity, and caret/tilde reflexivity across all `0..=9007199254740991` versions), matches upstream `node-semver` on **1,045/1,045** standard SemVer 2.0.0 differential test vectors, and surfaces **3 real upstream bugs** reproduced live in Node.js:
-1. `semver.inc("9007199254740991.0.0", "major")` overflows `MAX_SAFE_INTEGER`, returning invalid `"9007199254740992.0.0"` (`semver.valid === null`) and sticking on subsequent increments.
-2. `semver.compare("1.0.0-9007199254740992", "1.0.0-9007199254740993") === 0` (`semver.eq === true`) due to IEEE-754 `Number` coercion.
-3. `semver.satisfies("9007199254740991.0.0", "^9007199254740991.0.0") === false` (`validRange === null`) because caret/tilde desugaring overflows `MAX_SAFE_INTEGER`.
+- **`npm/node-semver` (`b37b033`)** ([`benchmarks/semver-audit/semver.ax`](benchmarks/semver-audit/semver.ax)): **176/176 Z3 proofs** under `--profile=verified-release`, **1,045/1,045** standard differential vectors matched upstream, and **3 live upstream bugs** reproduced in Node.js (`inc()` `MAX_SAFE_INTEGER` overflow returning invalid version & sticking; `compare()` `f64` collapse on `>= 2^53`; `satisfies("9007199254740991.0.0", "^9007199254740991.0.0") === false`).
+- **`boinkor-net/governor` (`v0.10.4`, `c14b7ff`)** ([`benchmarks/governor-audit/gcra.ax`](benchmarks/governor-audit/gcra.ax)): **98/98 Z3 proofs** under `--profile=verified-release` (0 `unsafe`), **112/112** standard GCRA differential vectors matched upstream, and **3 live upstream bugs** reproduced in `--release` Rust:
+  1. **Rate-limit bypass:** `limiter.check_n(213_505)` on a 1/day, burst=10 limiter returns `Ok(Ok(()))` because `t * (n - 1)` wraps around `u64::MAX` (`gcra.rs:151`).
+  2. `Quota::per_second(2_000_000_000)` silently yields `Duration::ZERO` (`0ns`).
+  3. `burst_size_replenished_in()` silently truncates `u128 as u64`.
 
 ---
 

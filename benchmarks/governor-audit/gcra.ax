@@ -1,0 +1,206 @@
+// Verified Axiom core port of boinkor-net/governor (upstream commit c14b7ff).
+// Models the Generic Cell Rate Algorithm (GCRA) rate limiter:
+//   - Quota construction (t >= 1 ns, burst >= 1, overflow-safe tau = t * (burst - 1))
+//   - Single-cell test_and_update (allow/deny + TAT progression + wait_time)
+//   - Multi-cell test_n_all_and_update (overflow-safe n-cell admission + capacity check)
+//   - Quota <-> GCRA round-trip reconstruction (without `unsafe NonZeroU32::new_unchecked`)
+//   - Remaining burst capacity calculation
+
+// Upper bounds guarantee all GCRA nanosecond arithmetic fits safely in U64
+// without silent wrap-around (preventing the release-mode u64 mul wrap-around
+// rate-limit bypass found in upstream governor/src/gcra.rs:151).
+type ReplenishNanos = U64 where (self >= 1 and self <= 1000000000000); // 1 ns .. 1,000 s
+type BurstSize = U64 where (self >= 1 and self <= 100000);              // 1 .. 100,000 cells
+type TimestampNanos = U64 where (self <= 1000000000000000000);          // up to ~31.7 years
+
+struct Gcra {
+    t: ReplenishNanos,
+    tau: U64,
+    max_burst: BurstSize,
+} invariant (self.tau == self.t * (self.max_burst - 1))
+  invariant (self.tau <= 100000000000000000)
+
+struct Decision {
+    allowed: Bool,
+    next_tat: TimestampNanos,
+    earliest_allowed: TimestampNanos,
+    wait_ns: U64,
+}
+
+@boundary(json)
+struct QuotaConfig {
+    replenish_1_per_ns: ReplenishNanos,
+    max_burst: BurstSize,
+}
+
+fn saturating_sub_u64(a: U64, b: U64) -> U64
+    ensures (a >= b or result == 0)
+    ensures (a < b or result == a - b)
+    ensures (result <= a)
+{
+    if (a >= b) {
+        return a - b;
+    } else {
+        return 0;
+    }
+}
+
+fn max_u64(a: U64, b: U64) -> U64
+    ensures (result >= a and result >= b)
+    ensures (result == a or result == b)
+{
+    if (a >= b) {
+        return a;
+    } else {
+        return b;
+    }
+}
+
+// Construct a GCRA limiter from a validated QuotaConfig.
+// Struct invariant proves `tau == t * (max_burst - 1)` with zero u64 overflow.
+fn gcra_new(cfg: QuotaConfig) -> Gcra
+    ensures (result.t == cfg.replenish_1_per_ns)
+    ensures (result.max_burst == cfg.max_burst)
+    ensures (result.tau == cfg.replenish_1_per_ns * (cfg.max_burst - 1))
+{
+    let t: ReplenishNanos = cfg.replenish_1_per_ns;
+    let tau: U64 = t * (cfg.max_burst - 1);
+    return Gcra {
+        t: t,
+        tau: tau,
+        max_burst: cfg.max_burst,
+    };
+}
+
+// Safe Quota reconstruction from GCRA parameters (no `unsafe` needed!).
+fn quota_from_gcra(g: Gcra) -> QuotaConfig
+    ensures (result.replenish_1_per_ns == g.t)
+    ensures (result.max_burst == g.max_burst)
+{
+    return QuotaConfig {
+        replenish_1_per_ns: g.t,
+        max_burst: g.max_burst,
+    };
+}
+
+// Single-cell GCRA decision (port of Gcra::test_and_update in gcra.rs:100-132).
+// Proves:
+//   - Allowed iff t0 >= saturating_sub(tat, tau) (when horizon permits)
+//   - If denied: TAT is unchanged, wait_ns == earliest_allowed - t0 > 0
+//   - If allowed: next_tat == max(tat, t0) + t, wait_ns == 0, next_tat > t0
+fn test_and_update(
+    g: Gcra,
+    has_tat: Bool,
+    stored_tat: TimestampNanos,
+    t0: TimestampNanos,
+) -> Result[Decision, Str]
+    ensures (not is_ok(result) or unwrap_ok(result).allowed or unwrap_ok(result).wait_ns > 0)
+    ensures (not is_ok(result) or not unwrap_ok(result).allowed or unwrap_ok(result).wait_ns == 0)
+    ensures (not is_ok(result) or not unwrap_ok(result).allowed or unwrap_ok(result).next_tat == max_u64(if_tat_or_t0(has_tat, stored_tat, t0), t0) + g.t)
+{
+    let tat: TimestampNanos = if_tat_or_t0(has_tat, stored_tat, t0);
+    let earliest_time: TimestampNanos = saturating_sub_u64(tat, g.tau);
+    if (t0 < earliest_time) {
+        return Ok(Decision {
+            allowed: false,
+            next_tat: tat,
+            earliest_allowed: earliest_time,
+            wait_ns: earliest_time - t0,
+        });
+    }
+    let base: TimestampNanos = max_u64(tat, t0);
+    if (base > 1000000000000000000 - g.t) {
+        return Err("timestamp horizon exceeded");
+    }
+    let next: TimestampNanos = base + g.t;
+    return Ok(Decision {
+        allowed: true,
+        next_tat: next,
+        earliest_allowed: t0,
+        wait_ns: 0,
+    });
+}
+
+fn if_tat_or_t0(has_tat: Bool, stored_tat: TimestampNanos, t0: TimestampNanos) -> TimestampNanos
+    ensures (not has_tat or result == stored_tat)
+    ensures (has_tat or result == t0)
+{
+    if (has_tat) {
+        return stored_tat;
+    } else {
+        return t0;
+    }
+}
+
+// Multi-cell GCRA decision (port of Gcra::test_n_all_and_update in gcra.rs:135-177).
+// Unlike upstream governor (where `t * (n - 1)` silently wraps around u64 in
+// release mode and bypasses the burst limit!), Axiom checks `n > g.max_burst`
+// BEFORE multiplying, making overflow & rate-limit bypass mathematically impossible!
+fn test_n_all_and_update(
+    g: Gcra,
+    has_tat: Bool,
+    stored_tat: TimestampNanos,
+    t0: TimestampNanos,
+    n: U64,
+) -> Result[Decision, Str]
+    requires (n >= 1)
+    ensures (n <= g.max_burst or is_err(result))
+    ensures (not is_ok(result) or unwrap_ok(result).allowed or unwrap_ok(result).wait_ns > 0)
+    ensures (not is_ok(result) or not unwrap_ok(result).allowed or unwrap_ok(result).wait_ns == 0)
+{
+    if (n > g.max_burst) {
+        return Err("insufficient burst capacity");
+    }
+    let additional_weight: U64 = g.t * (n - 1);
+    if (additional_weight > g.tau) {
+        return Err("insufficient burst capacity");
+    }
+    let tat: TimestampNanos = if_tat_or_t0(has_tat, stored_tat, t0);
+    let earliest_time: TimestampNanos = saturating_sub_u64(tat + additional_weight, g.tau);
+    if (t0 < earliest_time) {
+        return Ok(Decision {
+            allowed: false,
+            next_tat: tat,
+            earliest_allowed: earliest_time,
+            wait_ns: earliest_time - t0,
+        });
+    }
+    let base: TimestampNanos = max_u64(tat, t0);
+    let total_cost: U64 = g.t + additional_weight;
+    if (base > 1000000000000000000 - total_cost) {
+        return Err("timestamp horizon exceeded");
+    }
+    let next: TimestampNanos = base + total_cost;
+    return Ok(Decision {
+        allowed: true,
+        next_tat: next,
+        earliest_allowed: t0,
+        wait_ns: 0,
+    });
+}
+
+// Remaining burst capacity (port of StateSnapshot::remaining_burst_capacity).
+fn remaining_burst_capacity(g: Gcra, tat: TimestampNanos, t0: TimestampNanos) -> U64
+    ensures (result <= g.max_burst)
+{
+    let earliest: U64 = saturating_sub_u64(tat, g.tau);
+    if (t0 < earliest) {
+        return 0;
+    }
+    let used_ns: U64 = saturating_sub_u64(tat, t0);
+    let full_burst_ns: U64 = g.tau + g.t;
+    if (used_ns >= full_burst_ns) {
+        return 0;
+    }
+    let avail_ns: U64 = full_burst_ns - used_ns;
+    let cells: U64 = avail_ns / g.t;
+    if (cells > g.max_burst) {
+        return g.max_burst;
+    }
+    return cells;
+}
+
+fn parse_quota_json(raw: Bytes) -> Result[QuotaConfig, Str] {
+    let cfg: QuotaConfig = QuotaConfig_parse_json(raw)?;
+    return Ok(cfg);
+}

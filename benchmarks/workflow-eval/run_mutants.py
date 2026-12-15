@@ -21,8 +21,8 @@ MUTANTS = [
         "id": "WM1_start_completed_job",
         "desc": "Allow start_job to transition Completed -> Running",
         "axiom": (
-            '            JobState::Completed => { return Err("job is terminal"); },',
-            '            JobState::Completed => { return Ok(JobState::Running); },',
+            "state == JobState::Retrying) and attempts <= max_retries",
+            "state == JobState::Retrying or state == JobState::Completed) and attempts <= max_retries",
         ),
         "rust": (
             '    if matches!(state, JobState::Pending | JobState::Retrying) && attempts <= max_retries {',
@@ -37,14 +37,8 @@ MUTANTS = [
         "id": "WM2_infinite_retry_loop",
         "desc": "record_failure stays Retrying even when retry budget exhausted",
         "axiom": (
-            "                    return Ok(FailTransition {\n"
-            "                        next_state: JobState::Failed,\n"
-            "                        next_attempts: next_attempts,\n"
-            "                    });",
-            "                    return Ok(FailTransition {\n"
-            "                        next_state: JobState::Retrying,\n"
-            "                        next_attempts: next_attempts,\n"
-            "                    });",
+            "next_state: JobState::Failed, next_attempts: next_attempts",
+            "next_state: JobState::Retrying, next_attempts: next_attempts",
         ),
         "rust": (
             "    let next_state = if next_attempts <= max_retries {\n"
@@ -64,8 +58,8 @@ MUTANTS = [
         "id": "WM3_cancel_completed_job",
         "desc": "cancel_job allows cancelling a Completed job",
         "axiom": (
-            '        JobState::Completed => { return Err("cannot cancel terminal job"); },',
-            '        JobState::Completed => { return Ok(JobState::Cancelled); },',
+            "    if (is_terminal(state)) {",
+            "    if (state == JobState::Failed or state == JobState::Cancelled) {",
         ),
         "rust": (
             "    if is_terminal(state) {",
@@ -80,9 +74,9 @@ MUTANTS = [
         "id": "WM4_step_map_frame_corruption",
         "desc": "complete_step corrupts existing step_1 timestamp while inserting step_id",
         "axiom": (
-            "        let updated: Map[Str, U64] = map_insert(done_steps, step_id, finished_at);",
-            '        let corrupted: Map[Str, U64] = map_insert(done_steps, "step_1", 0);\n'
-            "        let updated: Map[Str, U64] = map_insert(corrupted, step_id, finished_at);",
+            "    let updated: Map[Str, U64] = map_insert(done_steps, step_id, finished_at);",
+            '    let corrupted: Map[Str, U64] = map_insert(done_steps, "step_1", 0);\n'
+            "    let updated: Map[Str, U64] = map_insert(corrupted, step_id, finished_at);",
         ),
         "rust": (
             "    let mut updated = done_steps.clone();\n"
@@ -103,12 +97,8 @@ MUTANTS = [
         "id": "WM5_unbounded_backoff",
         "desc": "retry_backoff_ms drops the 300,000 ms cap",
         "axiom": (
-            "    if (raw > 300000) {\n"
-            "        return 300000;\n"
-            "    } else {\n"
-            "        return raw;\n"
-            "    }",
-            "    return raw;",
+            "    if (raw > 300000) {\n        return 300000;\n    }",
+            "",
         ),
         "rust": (
             "    base_ms\n"
@@ -125,12 +115,8 @@ MUTANTS = [
         "id": "WM6_non_admin_privilege_escalation",
         "desc": "admin_resume_job allows non-admin to resume a Failed job",
         "axiom": (
-            "    if (not is_admin) {\n"
-            '        return Err("admin required to resume failed job");\n'
-            "    } else {",
-            "    if (false) {\n"
-            '        return Err("admin required to resume failed job");\n'
-            "    } else {",
+            "    if (state == JobState::Failed and is_admin) {",
+            "    if (state == JobState::Failed) {",
         ),
         "rust": (
             "    if state == JobState::Failed && is_admin {",
