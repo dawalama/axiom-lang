@@ -713,9 +713,29 @@ impl fmt::Display for Diagnostic {
                 span.line,
                 span.column,
                 self.message
-            ),
-            None => write!(f, "{sev}[{}]: {}", self.id, self.message),
+            )?,
+            None => write!(f, "{sev}[{}]: {}", self.id, self.message)?,
         }
+        if let Some(serde_json::Value::Object(map)) = &self.solver_counterexample {
+            if !map.is_empty() {
+                let pairs: Vec<String> = map
+                    .iter()
+                    .filter(|(k, v)| {
+                        // Hide default-zero builtin length functions in human text unless non-zero.
+                        !(matches!(
+                            k.as_str(),
+                            "bytes_len" | "list_len" | "map_len" | "utf8_len"
+                        ) && v.as_i64() == Some(0)
+                            && map.len() > 1)
+                    })
+                    .map(|(k, v)| format!("{k} = {v}"))
+                    .collect();
+                if !pairs.is_empty() {
+                    write!(f, "\n  counterexample: {}", pairs.join(", "))?;
+                }
+            }
+        }
+        Ok(())
     }
 }
 

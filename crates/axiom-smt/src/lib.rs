@@ -1102,11 +1102,12 @@ impl<'a> Builder<'a> {
         let saved = self.env.insert("result".to_string(), term.clone());
         for ens in &ensures {
             let goal = self.translate(ens);
+            let report_span = if span.line > 0 { span } else { ens.span };
             self.obligation(
                 goal.smt,
                 ObligationKind::Ensures,
                 ens.id,
-                ens.span,
+                report_span,
                 ens.to_source(),
                 "strengthen_requires_or_add_guard",
             );

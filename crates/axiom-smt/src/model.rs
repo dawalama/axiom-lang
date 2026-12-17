@@ -54,16 +54,75 @@ fn render_sexpr(sexpr: &Sexpr) -> String {
     }
 }
 
-fn base_name(name: &str) -> String {
+fn base_name(name: &str) -> Option<String> {
     let name = name.split('!').next().unwrap_or(name);
+    if matches!(
+        name,
+        "str_concat"
+            | "str_to_bytes_f"
+            | "int_to_str_f"
+            | "tag_of"
+            | "try_err"
+            | "parse_u64_bytes_f"
+    ) || name.starts_with("fn_")
+        || name.starts_with("some_val_")
+        || name.starts_with("ok_val_")
+        || name.starts_with("map_has_")
+        || name.starts_with("map_val_")
+        || name.starts_with("list_get_")
+        || name.starts_with("bytes_get_")
+        || name.starts_with("f64_")
+    {
+        return None;
+    }
+    if let Some(rest) = name.strip_prefix("field_") {
+        if let Some((struct_name, field_name)) = rest.split_once('_') {
+            return Some(format!("{struct_name}.{field_name}"));
+        }
+    }
     for prefix in [
         "p_", "m_", "call_", "havoc_", "join_", "item_", "lit_", "s_", "b_",
     ] {
         if let Some(rest) = name.strip_prefix(prefix) {
-            return rest.to_string();
+            return Some(rest.to_string());
         }
     }
-    name.to_string()
+    Some(name.to_string())
+}
+
+fn parse_model_value(sexpr: &Sexpr) -> Option<serde_json::Value> {
+    match sexpr {
+        Sexpr::Atom(atom) => {
+            if atom.starts_with("S_") && atom.contains("!val!") {
+                return None;
+            }
+            if atom == "true" {
+                return Some(serde_json::Value::Bool(true));
+            }
+            if atom == "false" {
+                return Some(serde_json::Value::Bool(false));
+            }
+            if let Ok(number) = atom.parse::<i64>() {
+                return Some(serde_json::Value::from(number));
+            }
+            Some(serde_json::Value::String(atom.clone()))
+        }
+        Sexpr::List(items) => {
+            if items.len() == 2 {
+                if let (Sexpr::Atom(op), Sexpr::Atom(num)) = (&items[0], &items[1]) {
+                    if op == "-" {
+                        if let Ok(n) = num.parse::<i64>() {
+                            return Some(serde_json::Value::from(-n));
+                        }
+                        if num == "9223372036854775808" {
+                            return Some(serde_json::Value::from(i64::MIN));
+                        }
+                    }
+                }
+            }
+            Some(serde_json::Value::String(render_sexpr(sexpr)))
+        }
+    }
 }
 
 pub(super) fn model_to_json(output: &str) -> serde_json::Value {
@@ -85,12 +144,13 @@ pub(super) fn model_to_json(output: &str) -> serde_json::Value {
             let Sexpr::Atom(name) = &items[1] else {
                 continue;
             };
-            let rendered = render_sexpr(&items[4]);
-            let value = match rendered.parse::<i64>() {
-                Ok(number) => serde_json::Value::from(number),
-                Err(_) => serde_json::Value::String(rendered),
+            let Some(clean_name) = base_name(name) else {
+                continue;
             };
-            map.entry(base_name(name)).or_insert(value);
+            let Some(value) = parse_model_value(&items[4]) else {
+                continue;
+            };
+            map.entry(clean_name).or_insert(value);
         }
     }
     visit(&sexprs, &mut map);
