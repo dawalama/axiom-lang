@@ -28,6 +28,7 @@
       <div class="toc-bar" aria-label="On this page">
         <a href="#quickstart">Quickstart</a>
         <a href="#agent-prompt">Agent prompt</a>
+        <a href="#auditing">Audit Existing Code</a>
         <a href="#examples">Examples</a>
         <a href="#governance">Spec Governance</a>
         <a href="#mutation-audit">Mutation Auditing</a>
@@ -64,6 +65,86 @@ In a new balance.ax file, write a withdraw function with a balance and an amount
 
 Run ./target/debug/axiomc check balance.ax --profile=verified-release --format=json
 Report the actual proof counts and any errors. Keep the contracts intact.</code></pre>
+      </div>
+    </section>
+
+    <section id="auditing">
+      <span class="eyebrow">Zero-Rewrite Adoption &bull; Formal Bug Finding</span>
+      <h2>Auditing Existing Codebases With Axiom</h2>
+      <p class="lead">
+        You do not need to rewrite an application in Axiom to get value from formal verification. Model a high-stakes component from an existing TypeScript, Rust, Python, or Go repository (auth, rate limiting, state transitions, billing, or parsers) in <code>.ax</code>, let Z3 hunt for concrete counterexamples, and test every counterexample directly against the original code.
+      </p>
+
+      <ol class="steps">
+        <li>
+          <span class="step-num">1</span>
+          <div><strong>Scope a compact component:</strong> Pick 50&ndash;300 lines of high-stakes decision logic and document the modeled domain bounds and exclusions.</div>
+        </li>
+        <li>
+          <span class="step-num">2</span>
+          <div><strong>Model contracts &amp; logic in <code>.ax</code>:</strong> Express the intended security or correctness invariants with <code>where</code>, <code>requires</code>, and <code>ensures</code>, mirroring the original code first.</div>
+        </li>
+        <li>
+          <span class="step-num">3</span>
+          <div><strong>Extract Z3 counterexamples:</strong> Run <code>axiomc check audit.ax --profile=verified-release</code>. Each failing proof prints the exact return line and a concrete counterexample (including decoded enum variants) to test against the original codebase.</div>
+        </li>
+        <li>
+          <span class="step-num">4</span>
+          <div><strong>Check spec strength &amp; differentially test:</strong> Run <code>axiomc audit --mutations</code> to verify contract adequacy, then compare the compiled <code>rust-lib</code> against the original code on ordinary vectors and edge cases.</div>
+        </li>
+      </ol>
+
+      <h3 style="margin-top: 22px;">Copyable Audit Prompt (Uses <a href="https://github.com/dawalama/axiom-lang/blob/main/skills/axiom-audit/SKILL.md"><code>skills/axiom-audit/SKILL.md</code></a>)</h3>
+      <div class="copy-wrap">
+        <button class="copy-btn" data-copy="audit-skill-prompt" aria-live="polite">Copy audit prompt</button>
+        <pre><code id="audit-skill-prompt">Read https://dawalama.github.io/axiom-lang/llms.txt and https://raw.githubusercontent.com/dawalama/axiom-lang/main/skills/axiom-audit/SKILL.md.
+
+Audit &lt;path/to/critical_module&gt; in this repository (read-only):
+1. Model its core invariants and decision logic in a scratch .ax file.
+2. Run axiomc check --profile=verified-release to find Z3 counterexamples.
+3. Reproduce every counterexample directly against the original implementation.
+4. Report reproduced bugs separately from intentional semantic differences and modeled domain bounds.</code></pre>
+      </div>
+
+      <h3 style="margin-top: 24px;">Open-Source Audit Demonstrations</h3>
+      <p style="color: var(--muted); font-size: 0.92rem; margin-top: 0;">
+        Each demonstration ports a bounded core of an established open-source library into verified Axiom, matches ordinary inputs differentially against a pinned upstream commit, and reproduces edge-case findings directly in the upstream library:
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Open-Source Project</th>
+              <th>Modeled Core</th>
+              <th>Differential Match</th>
+              <th>Reproduced Edge Cases</th>
+              <th>Harness</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong><code>iamkun/dayjs</code></strong><br /><span style="color: var(--muted); font-size: 0.8rem;">JavaScript &bull; <code>7e639f3</code></span></td>
+              <td>Gregorian calendar dates, <code>daysInMonth</code>, <code>startOf</code>, comparisons</td>
+              <td>520 / 520 post-1900 assertions</td>
+              <td>Years <code>0..99</code> jump +1,900 years in <code>startOf()</code> (pre-existing <a href="https://github.com/iamkun/dayjs/issues/2591">#2591</a>); leap-year <code>0000</code> reports 28 days in Feb</td>
+              <td><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/dayjs-audit/README.md"><code>dayjs-audit</code></a></td>
+            </tr>
+            <tr>
+              <td><strong><code>npm/node-semver</code></strong><br /><span style="color: var(--muted); font-size: 0.8rem;">JavaScript &bull; <code>b37b033</code></span></td>
+              <td>Numeric core SemVer comparison, <code>inc</code>, caret matching</td>
+              <td>1,045 / 1,045 standard vectors</td>
+              <td><code>inc()</code> <code>MAX_SAFE_INTEGER</code> overflow &amp; stick; <code>compare()</code> <code>f64</code> collapse &ge; 2<sup>53</sup>; <code>satisfies()</code> caret mismatch (<a href="https://github.com/npm/node-semver/issues/977">#977</a>)</td>
+              <td><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/semver-audit/README.md"><code>semver-audit</code></a></td>
+            </tr>
+            <tr>
+              <td><strong><code>boinkor-net/governor</code></strong><br /><span style="color: var(--muted); font-size: 0.8rem;">Rust &bull; <code>v0.10.4</code> (<code>c14b7ff</code>)</span></td>
+              <td>GCRA rate-limiter quota &amp; arrival-time arithmetic</td>
+              <td>112 / 112 GCRA vectors</td>
+              <td><code>--release</code> <code>u64</code> wrap-around in <code>check_n()</code>; <code>Quota::per_second()</code> truncating to <code>0ns</code>; <code>u128 as u64</code> truncation in <code>burst_size_replenished_in()</code> (<a href="https://github.com/boinkor-net/governor/issues/306">#306</a>)</td>
+              <td><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/governor-audit/README.md"><code>governor-audit</code></a></td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </section>
 

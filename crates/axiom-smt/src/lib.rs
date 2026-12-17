@@ -2171,8 +2171,9 @@ impl<'a> Builder<'a> {
             previous = &obligation.assumptions;
             match Self::interpret_query(output) {
                 Outcome::Proved => proved += 1,
-                Outcome::Failed(model) => {
+                Outcome::Failed(mut model) => {
                     failed += 1;
+                    decode_enum_tags(&mut model, &self.sig, self.checked);
                     diagnostics.push(make_diagnostic(
                         obligation,
                         model,
@@ -2248,6 +2249,40 @@ impl<'a> Builder<'a> {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+fn decode_enum_tags(model: &mut serde_json::Value, sig: &FnSig, checked: &CheckedProgram) {
+    let Some(map) = model.as_object_mut() else {
+        return;
+    };
+    let mut enum_for_key: HashMap<String, String> = HashMap::new();
+    for (param_name, param_ty) in sig.value_params() {
+        if let Type::Named(enum_name) = checked.resolve_named(param_ty) {
+            if checked.enums.contains_key(&enum_name) {
+                enum_for_key.insert(param_name.to_string(), enum_name);
+            }
+        }
+    }
+    for (struct_name, info) in &checked.structs {
+        for (field_name, field_ty) in &info.fields {
+            if let Type::Named(enum_name) = checked.resolve_named(field_ty) {
+                if checked.enums.contains_key(&enum_name) {
+                    enum_for_key.insert(format!("{struct_name}.{field_name}"), enum_name);
+                }
+            }
+        }
+    }
+    for (key, val) in map.iter_mut() {
+        if let Some(tag) = val.as_i64().and_then(|n| usize::try_from(n).ok()) {
+            if let Some(enum_name) = enum_for_key.get(key) {
+                if let Some(info) = checked.enums.get(enum_name) {
+                    if let Some((variant, _)) = info.variants.get(tag) {
+                        *val = serde_json::Value::String(format!("{enum_name}::{variant}"));
+                    }
+                }
+            }
+        }
+    }
+}
 
 fn make_diagnostic(
     obligation: &Obligation,

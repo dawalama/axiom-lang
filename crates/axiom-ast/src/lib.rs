@@ -728,7 +728,10 @@ impl fmt::Display for Diagnostic {
                         ) && v.as_i64() == Some(0)
                             && map.len() > 1)
                     })
-                    .map(|(k, v)| format!("{k} = {v}"))
+                    .map(|(k, v)| match v {
+                        serde_json::Value::String(s) if s.contains("::") => format!("{k} = {s}"),
+                        other => format!("{k} = {other}"),
+                    })
                     .collect();
                 if !pairs.is_empty() {
                     write!(f, "\n  counterexample: {}", pairs.join(", "))?;
