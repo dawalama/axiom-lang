@@ -1,0 +1,126 @@
+// Application policy for present integer claims, with numeric maxAge in seconds.
+type Seconds = U64 where (self <= 1000000000000);
+
+pub fn accepts(now: Seconds, nbf: Seconds, exp: Seconds, iat: Seconds, age: Seconds, skew: Seconds) -> Bool
+    ensures (result == (nbf <= now + skew and now < exp + skew and iat <= now and now < iat + age + skew))
+{
+    if (nbf > now + skew or now >= exp + skew) {
+        return false;
+    }
+    return iat <= now and now < iat + age + skew;
+}
+
+// UTC, midnight on the same date each year. Start on January 1.
+type Year = U64 where (self >= 1900 and self <= 2400);
+type Month = U64 where (self >= 1 and self <= 12);
+type Day = U64 where (self >= 1 and self <= 31);
+
+fn valid(y: U64, m: Month, d: Day) -> Bool
+    ensures (result == (d <= 28 or
+        (m == 2 and d == 29 and y % 4 == 0 and (y % 100 != 0 or y % 400 == 0)) or
+        (m != 2 and (d <= 30 or (m != 4 and m != 6 and m != 9 and m != 11)))))
+{
+    if (m == 2) {
+        return d <= 28 or (d == 29 and (y % 400 == 0 or (y % 4 == 0 and y % 100 != 0)));
+    }
+    return d <= 30 or (m != 4 and m != 6 and m != 9 and m != 11);
+}
+
+pub fn next_year(start: Year, month: Month, day: Day) -> U64
+    ensures (result == 0 or (result >= start and result <= start + 5 and
+        (result > start or month > 1 or day > 1) and valid(result, month, day)))
+    ensures ((month == 1 and day == 1) or not valid(start, month, day) or (result > 0 and result <= start))
+    ensures (not valid(start + 1, month, day) or (result > 0 and result <= start + 1))
+    ensures (not valid(start + 2, month, day) or (result > 0 and result <= start + 2))
+    ensures (not valid(start + 3, month, day) or (result > 0 and result <= start + 3))
+    ensures (not valid(start + 4, month, day) or (result > 0 and result <= start + 4))
+    ensures (not valid(start + 5, month, day) or (result > 0 and result <= start + 5))
+{
+    let y: U64 = start;
+    while (y <= start + 5)
+        invariant (y >= start and y <= start + 6 and
+            (y <= start or (month == 1 and day == 1) or not valid(start, month, day)) and
+            (y <= start + 1 or not valid(start + 1, month, day)) and
+            (y <= start + 2 or not valid(start + 2, month, day)) and
+            (y <= start + 3 or not valid(start + 3, month, day)) and
+            (y <= start + 4 or not valid(start + 4, month, day)) and
+            (y <= start + 5 or not valid(start + 5, month, day)))
+        decreases (start + 6 - y) {
+        if ((y > start or month > 1 or day > 1) and valid(y, month, day)) {
+            return y;
+        }
+        y = y + 1;
+    }
+    return 0;
+}
+
+pub fn minute_range(lo: U64, hi: U64, step: U64) -> Bool
+    ensures (result == (lo <= hi and hi < 60 and step > 0))
+{
+    return hi <= 59 and lo <= hi and step != 0;
+}
+
+// Two recipients. Give the smaller weight its floor, ties favor the first.
+type Cents = U64 where (self <= 1000000000);
+type Weight = U64 where (self <= 9000000000);
+
+pub fn first(total: Cents, a: Weight, b: Weight) -> U64
+    requires (a + b > 0)
+    ensures (result <= total)
+    ensures (a >= b or result == total * a / (a + b))
+    ensures (a < b or result == total - total * b / (a + b))
+{
+    if (a < b) {
+        return total * a / (a + b);
+    }
+    return total - total * b / (a + b);
+}
+
+pub fn second(total: Cents, left: U64) -> U64
+    requires (left <= total)
+    ensures (left + result == total)
+{
+    return total - left;
+}
+
+// Nanoseconds. Saturating doubling and 50% jitter with even base intervals.
+pub fn grow(base: U64, limit: U64) -> U64
+    requires (base > 0 and base <= limit and limit <= 9223372036854775807)
+    ensures (result >= base and result <= limit)
+    ensures (result == base * 2 or result == limit)
+    ensures (result <= base * 2)
+{
+    if (base >= limit - base) {
+        return limit;
+    }
+    return base * 2;
+}
+
+pub fn jitter(base: U64, offset: U64) -> U64
+    requires (base > 0 and base <= 6000000000000000000 and base % 2 == 0 and offset <= base)
+    ensures (result >= base / 2 and result <= base + base / 2)
+    ensures (result == base / 2 + offset)
+{
+    return base - base / 2 + offset;
+}
+
+pub fn fits(elapsed: U64, delay: U64, budget: U64) -> Bool
+    requires (elapsed <= 9223372036854775807 and delay <= 9223372036854775807)
+    ensures (result == (budget == 0 or elapsed + delay <= budget))
+{
+    if (budget == 0) {
+        return true;
+    }
+    if (elapsed > budget) {
+        return false;
+    }
+    return delay <= budget - elapsed;
+}
+
+// Large-amount regression with fixed weights 20:19.
+pub fn large_split(total: U64) -> U64
+    requires (total <= 9007199254740991)
+    ensures (result <= total and result + total * 19 / 39 == total)
+{
+    return total - total * 19 / 39;
+}
