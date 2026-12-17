@@ -192,6 +192,7 @@ pub fn check_compat(
         // 3. Build shared SMT context for old and new contracts.
         let empty_rec: HashSet<String> = HashSet::new();
         let mut old_b = Builder::new(
+            old_program,
             old_checked,
             old_expr_types,
             options,
@@ -200,6 +201,7 @@ pub fn check_compat(
             old_sig,
         );
         let mut new_b = Builder::new(
+            new_program,
             new_checked,
             new_expr_types,
             options,

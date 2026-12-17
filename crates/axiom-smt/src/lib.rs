@@ -158,7 +158,15 @@ pub fn verify(
             result.diagnostics.push(diag);
             continue;
         }
-        let mut builder = Builder::new(checked, expr_types, options, &recursive_fns, f, sig);
+        let mut builder = Builder::new(
+            program,
+            checked,
+            expr_types,
+            options,
+            &recursive_fns,
+            f,
+            sig,
+        );
         builder.run();
         let (diags, proved, failed, unknown) = builder.finish(&mut session);
         result.diagnostics.extend(diags);
@@ -245,6 +253,7 @@ struct LoopContext {
 }
 
 struct Builder<'a> {
+    program: &'a Program,
     checked: &'a CheckedProgram,
     expr_types: &'a axiom_types::Core,
     options: &'a VerifyOptions,
@@ -262,6 +271,7 @@ struct Builder<'a> {
     obligations: Vec<Obligation>,
     fresh: u64,
     assuming: HashSet<String>,
+    unfold_depth: usize,
     pending: Vec<Diagnostic>,
     in_spec: bool,
     str_literals: BTreeMap<String, String>,
@@ -270,7 +280,9 @@ struct Builder<'a> {
 }
 
 impl<'a> Builder<'a> {
+    #[allow(clippy::too_many_arguments)]
     fn new(
+        program: &'a Program,
         checked: &'a CheckedProgram,
         expr_types: &'a axiom_types::Core,
         options: &'a VerifyOptions,
@@ -279,6 +291,7 @@ impl<'a> Builder<'a> {
         sig: &FnSig,
     ) -> Self {
         let mut b = Self {
+            program,
             checked,
             expr_types,
             options,
@@ -296,6 +309,7 @@ impl<'a> Builder<'a> {
             obligations: Vec::new(),
             fresh: 0,
             assuming: HashSet::new(),
+            unfold_depth: 0,
             pending: Vec::new(),
             in_spec: false,
             str_literals: BTreeMap::new(),
@@ -710,6 +724,11 @@ impl<'a> Builder<'a> {
                 self.assume(&cond_term);
                 let then_returns = self.walk_block(then_block);
                 let env_then = self.env.clone();
+                let then_assumptions: Vec<Rc<str>> = if then_returns {
+                    Vec::new()
+                } else {
+                    self.assumptions.drain(mark + 1..).collect()
+                };
 
                 self.assumptions.truncate(mark);
                 self.env = env_before.clone();
@@ -719,6 +738,11 @@ impl<'a> Builder<'a> {
                     None => false,
                 };
                 let env_else = self.env.clone();
+                let else_assumptions: Vec<Rc<str>> = if else_returns {
+                    Vec::new()
+                } else {
+                    self.assumptions.drain(mark + 1..).collect()
+                };
 
                 self.assumptions.truncate(mark);
                 self.env = self.join_if_envs(
@@ -734,8 +758,18 @@ impl<'a> Builder<'a> {
                 // are in afterwards.
                 if then_returns && !else_returns {
                     self.assume(&neg(&cond_term));
+                    self.assumptions.extend(else_assumptions);
                 } else if !then_returns && else_returns {
                     self.assume(&cond_term);
+                    self.assumptions.extend(then_assumptions);
+                } else if !then_returns && !else_returns {
+                    for a in then_assumptions {
+                        self.assume(&format!("(=> {cond_term} {a})"));
+                    }
+                    let neg_cond = neg(&cond_term);
+                    for a in else_assumptions {
+                        self.assume(&format!("(=> {neg_cond} {a})"));
+                    }
                 }
 
                 then_returns && else_returns
@@ -1878,6 +1912,35 @@ impl<'a> Builder<'a> {
                     self.assuming.remove(&assume_key);
                 }
                 self.assume_refinement(&result);
+                // Path-scoped SMT body unfolding for small, loop-free pure helpers
+                // (e.g. enum-to-int lookup tables, predicate helpers, small guards).
+                if is_pure
+                    && self.unfold_depth < 3
+                    && !matches!(self.checked.resolve_named(&sig.ret), Type::F64)
+                {
+                    let unfold_key = format!("unfold:{}", result.smt);
+                    if self.assuming.insert(unfold_key.clone()) {
+                        if let Some(callee_fn) = self.program.functions().find(|f| f.name == name) {
+                            let mut budget = 24usize;
+                            if is_unfoldable_stmts(&callee_fn.body.stmts, &mut budget) {
+                                let prev_spec = self.in_spec;
+                                let obl_mark = self.obligations.len();
+                                self.in_spec = true;
+                                self.unfold_depth += 1;
+                                let saved = self.override_callee_params(&sig, &arg_terms);
+                                let unfolded = self.unfold_stmts(&callee_fn.body.stmts);
+                                self.restore_env(saved);
+                                self.unfold_depth -= 1;
+                                self.in_spec = prev_spec;
+                                self.obligations.truncate(obl_mark);
+                                if let Some(body_smt) = unfolded {
+                                    self.assume(&format!("(= {} {body_smt})", result.smt));
+                                }
+                            }
+                        }
+                        self.assuming.remove(&unfold_key);
+                    }
+                }
             }
             return result;
         }
@@ -1888,6 +1951,53 @@ impl<'a> Builder<'a> {
             format!("missing signature for {name}"),
         ));
         self.opaque(&ty, "invalid")
+    }
+
+    fn unfold_stmts(&mut self, stmts: &[Stmt]) -> Option<String> {
+        let first = stmts.first()?;
+        match &first.kind {
+            StmtKind::Return { value } => Some(self.translate(value).smt),
+            StmtKind::Let { name, init, .. } => {
+                let term = self.translate(init);
+                let prev = self.env.insert(name.clone(), term);
+                let rest = self.unfold_stmts(&stmts[1..]);
+                match prev {
+                    Some(old) => {
+                        self.env.insert(name.clone(), old);
+                    }
+                    None => {
+                        self.env.remove(name);
+                    }
+                }
+                rest
+            }
+            StmtKind::If {
+                cond,
+                then_block,
+                else_block,
+            } => {
+                let cond_smt = self.translate(cond).smt;
+                let then_smt = self.unfold_stmts(&then_block.stmts)?;
+                let else_smt = match else_block {
+                    Some(eb) => self.unfold_stmts(&eb.stmts)?,
+                    None => self.unfold_stmts(&stmts[1..])?,
+                };
+                Some(format!("(ite {cond_smt} {then_smt} {else_smt})"))
+            }
+            StmtKind::Match { subject, arms } => {
+                let subj = self.translate(subject);
+                let mut iter = arms.iter().rev();
+                let last = iter.next()?;
+                let mut acc = self.unfold_stmts(&last.body.stmts)?;
+                for arm in iter {
+                    let cond = self.pattern_cond(&arm.pattern, &subj)?;
+                    let body = self.unfold_stmts(&arm.body.stmts)?;
+                    acc = format!("(ite {cond} {body} {acc})");
+                }
+                Some(acc)
+            }
+            _ => None,
+        }
     }
 
     // -- discharging --------------------------------------------------------
@@ -1949,6 +2059,7 @@ impl<'a> Builder<'a> {
                 body: self.body.clone(),
             };
             let mut triv_b = Builder::new(
+                self.program,
                 self.checked,
                 self.expr_types,
                 self.options,
@@ -2316,6 +2427,63 @@ fn find_recursive_functions(program: &Program) -> HashSet<String> {
         }
     }
     recursive
+}
+
+fn is_unfoldable_stmts(stmts: &[Stmt], budget: &mut usize) -> bool {
+    let Some(first) = stmts.first() else {
+        return false;
+    };
+    if *budget == 0 {
+        return false;
+    }
+    *budget -= 1;
+    match &first.kind {
+        StmtKind::Return { value } => is_unfoldable_expr(value),
+        StmtKind::Let { init, .. } => {
+            is_unfoldable_expr(init) && is_unfoldable_stmts(&stmts[1..], budget)
+        }
+        StmtKind::If {
+            cond,
+            then_block,
+            else_block,
+        } => {
+            if !is_unfoldable_expr(cond) || !is_unfoldable_stmts(&then_block.stmts, budget) {
+                return false;
+            }
+            match else_block {
+                Some(eb) => is_unfoldable_stmts(&eb.stmts, budget),
+                None => is_unfoldable_stmts(&stmts[1..], budget),
+            }
+        }
+        StmtKind::Match { subject, arms } => {
+            if arms.is_empty() || !is_unfoldable_expr(subject) {
+                return false;
+            }
+            arms.iter().all(|arm| {
+                matches!(
+                    arm.pattern,
+                    Pattern::Wildcard
+                        | Pattern::BoolLit { .. }
+                        | Pattern::IntLit { .. }
+                        | Pattern::Variant { payload: None, .. }
+                ) && is_unfoldable_stmts(&arm.body.stmts, budget)
+            })
+        }
+        _ => false,
+    }
+}
+
+fn is_unfoldable_expr(expr: &Expr) -> bool {
+    let mut ok = true;
+    axiom_ast::visit::visit_expr(expr, &mut |e| {
+        if matches!(
+            e.kind,
+            axiom_ast::ExprKind::Try { .. } | axiom_ast::ExprKind::FloatLit { .. }
+        ) {
+            ok = false;
+        }
+    });
+    ok
 }
 
 // ---------------------------------------------------------------------------

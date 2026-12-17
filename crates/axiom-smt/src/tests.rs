@@ -1779,3 +1779,90 @@ fn apply(x: U64) -> U64
         add_post_res.diagnostics
     );
 }
+
+#[test]
+fn pure_helper_unfolding_proves_lookup_and_if_branch_assumptions() {
+    if skip_without_z3() {
+        return;
+    }
+
+    // Small pure helpers without boilerplate `ensures` unfold automatically,
+    // and branch-guarded assumptions survive across `if` joins.
+    let ok = verify_source(
+        r#"
+enum Rec { Allow, Warn, HumanReview, Block }
+
+fn rec_rank(r: Rec) -> U64 {
+    match (r) {
+        Rec::Allow => { return 0; }
+        Rec::Warn => { return 1; }
+        Rec::HumanReview => { return 2; }
+        Rec::Block => { return 3; }
+    }
+}
+
+fn escalate_rec(current: Rec, target: Rec) -> Rec {
+    if (rec_rank(target) > rec_rank(current)) {
+        return target;
+    } else {
+        return current;
+    }
+}
+
+fn fold_flags(cur: Rec, inject: Bool, hidden: Bool) -> Rec
+    ensures (rec_rank(result) >= rec_rank(cur))
+    ensures (not inject or result == Rec::Block)
+    ensures (not hidden or rec_rank(result) >= 2)
+{
+    let r: Rec = cur;
+    if (inject) {
+        r = escalate_rec(r, Rec::Block);
+    }
+    if (hidden) {
+        r = escalate_rec(r, Rec::HumanReview);
+    }
+    return r;
+}
+"#,
+    );
+    assert!(
+        !ok.has_errors(),
+        "pure helper unfolding should prove fold_flags without boilerplate ensures: {:?}",
+        ok.diagnostics
+    );
+
+    // Soundness check: a buggy helper body must still fail the caller's postcondition.
+    let buggy = verify_source(
+        r#"
+enum Rec { Allow, Warn, HumanReview, Block }
+
+fn rec_rank(r: Rec) -> U64 {
+    match (r) {
+        Rec::Allow => { return 0; }
+        Rec::Warn => { return 1; }
+        Rec::HumanReview => { return 2; }
+        Rec::Block => { return 3; }
+    }
+}
+
+fn buggy_escalate(current: Rec, target: Rec) -> Rec {
+    return current;
+}
+
+fn fold_flags(cur: Rec, inject: Bool) -> Rec
+    ensures (not inject or result == Rec::Block)
+{
+    let r: Rec = cur;
+    if (inject) {
+        r = buggy_escalate(r, Rec::Block);
+    }
+    return r;
+}
+"#,
+    );
+    assert!(
+        buggy.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+        "buggy unfolded helper must still fail postcondition: {:?}",
+        buggy.diagnostics
+    );
+}
