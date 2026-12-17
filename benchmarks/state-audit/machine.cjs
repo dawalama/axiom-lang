@@ -38,3 +38,35 @@ for (const line of fs.readFileSync('machine.txt', 'utf8').trim().split('\n')) {
 }
 assert.equal(cases, 128);
 console.log('XState matches', cases);
+
+let traces = 0;
+for (const line of fs.readFileSync('traces.txt', 'utf8').trim().split('\n')) {
+  const [config, eventMask, expectedLeft, expectedRight, expectedExit] = line.split(' ');
+  const bit = i => Boolean(+config & (1 << i));
+  for (const states of [
+    {a: region(bit(0), bit(1)), b: region(bit(2), bit(3))},
+    {b: region(bit(2), bit(3)), a: region(bit(0), bit(1))}
+  ]) {
+    const machine = createMachine({
+      initial: 'active',
+      states: {
+        active: {type: 'parallel', states, on: {GO: {guard: () => bit(4), target: 'out'}}},
+        out: {}
+      }
+    });
+    let snapshot = initialTransition(machine)[0];
+    for (let step = 0; step < 3; step++) {
+      const [next] = transition(machine, snapshot, {
+        type: (+eventMask & (1 << step)) ? 'GO' : 'OTHER'
+      });
+      snapshot = next;
+    }
+    const expected = expectedExit === 'true'
+      ? 'out'
+      : {active: {a: expectedLeft, b: expectedRight}};
+    assert.deepEqual(snapshot.value, expected, line + ' order=' + Object.keys(states));
+    traces++;
+  }
+}
+assert.equal(traces, 1024);
+console.log('XState three-event traces match', traces);

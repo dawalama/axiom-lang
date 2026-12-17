@@ -49,6 +49,18 @@ fn main() -> std::io::Result<()> {
         let exit = exit_parent(bit(0), bit(5), left.clone(), right.clone());
         writeln!(machine, "{mask} {left:?} {right:?} {exit}")?;
     }
+    let mut traces = File::create("traces.txt")?;
+    for config in 0..64u32 {
+        let bit = |i| config & (1u32 << i) != 0u32;
+        for events in 0..8u32 {
+            let state = trace_three(
+                ParallelState { left: Choice::Idle, right: Choice::Idle, exited: false },
+                events & 1 != 0, events & 2 != 0, events & 4 != 0,
+                bit(0), bit(1), bit(2), bit(3), bit(4),
+            );
+            writeln!(traces, "{config} {events} {:?} {:?} {}", state.left, state.right, state.exited)?;
+        }
+    }
     let mut graph = File::create("graph.txt")?;
     for mask in 0..128u32 {
         let b = |i| mask & (1u32 << i) != 0u32;

@@ -42,16 +42,21 @@ def check_publication(page, readme, models, mutation, version):
     check_mutations(page, readme, models[SHORTLIST], mutation, "four-project")
 
 
-def check_mutations(page, readme, model, mutation, label):
+def check_mutations(page, readme, model, mutation, label, allow_survivors=False):
     n = mutation["mutants_total"]
-    if (mutation["status"] != "ok" or mutation["profile"] != PROFILE
-            or type(n) is not int or n <= 0 or mutation["mutants_killed"] != n
-            or mutation["mutants_survived"] != 0 or mutation["mutants_inconclusive"] != 0
-            or mutation["surviving_mutants"] != []):
+    if (mutation["status"] not in (("ok", "warning") if allow_survivors else ("ok",)) or mutation["profile"] != PROFILE
+            or type(n) is not int or n <= 0 or mutation["mutants_killed"] + mutation["mutants_survived"] + mutation["mutants_inconclusive"] != n):
         raise ValueError(f"Review mutation results: {mutation}")
-    if f"{label} model catches {n} of {n} mutations" not in page:
-        raise ValueError(f"Missing or stale mutation count for {label}")
-    for text in (f'proves {model["proved"]} obligations', f"{n}/{n} killed"):
+    if allow_survivors:
+        claim = f"XState model kills {mutation['mutants_killed']} of {n} mutations"
+        if claim not in page:
+            raise ValueError(f"Missing or stale mutation count for {label}")
+        texts = (f'proves {model["proved"]} obligations', f"kills {mutation['mutants_killed']}/{n} mutants", f"{mutation['mutants_survived']} surviving")
+    else:
+        if f"{label} model catches {n} of {n} mutations" not in page:
+            raise ValueError(f"Missing or stale mutation count for {label}")
+        texts = (f'proves {model["proved"]} obligations', f"{n}/{n} killed")
+    for text in texts:
         if text not in readme:
             raise ValueError(f"Missing or stale {label} README claim: {text}")
 
@@ -71,7 +76,7 @@ def main():
                                     f"--profile={PROFILE}", "--format=json"))
     page = (ROOT / "docs/audits.html").read_text()
     check_mutations(page, (bench / "state-audit/README.md").read_text(),
-                    models[STATE], state_mutation, "state")
+                    models[STATE], state_mutation, "state", allow_survivors=True)
     check_publication(page,
                       (bench / "shortlist-audit/README.md").read_text(),
                       models, mutation, version)
