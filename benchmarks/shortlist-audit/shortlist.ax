@@ -10,6 +10,41 @@ pub fn accepts(now: Seconds, nbf: Seconds, exp: Seconds, iat: Seconds, age: Seco
     return iat <= now and now < iat + age + skew;
 }
 
+// Full verify.js timestamp decision for numeric claims and numeric maxAge.
+// has_* mirrors `typeof payload.x !== 'undefined'`, ignore_* mirrors the options,
+// and now is the effective clockTimestamp. Non-number claims are outside the model.
+pub fn verify_accepts(now: Seconds, tol: Seconds,
+    nbf: Seconds, has_nbf: Bool, ignore_nbf: Bool,
+    exp: Seconds, has_exp: Bool, ignore_exp: Bool,
+    iat: Seconds, has_iat: Bool, max_age: Seconds, has_max_age: Bool) -> Bool
+    ensures (not result or not has_nbf or ignore_nbf or nbf <= now + tol)
+    ensures (not result or not has_exp or ignore_exp or now < exp + tol)
+    ensures (not result or not has_max_age or (has_iat and now < iat + max_age + tol))
+    ensures (result or (has_nbf and not ignore_nbf and nbf > now + tol)
+        or (has_exp and not ignore_exp and now >= exp + tol)
+        or (has_max_age and (not has_iat or now >= iat + max_age + tol)))
+{
+    if (has_nbf and not ignore_nbf and nbf > now + tol) {
+        return false;
+    }
+    if (has_exp and not ignore_exp and now >= exp + tol) {
+        return false;
+    }
+    if (has_max_age and (not has_iat or now >= iat + max_age + tol)) {
+        return false;
+    }
+    return true;
+}
+
+// The policy is exactly the verify.js decision restricted to non-future issuance,
+// so whatever it accepts verify.js accepts, and the two agree when iat <= now.
+pub fn policy_matches(now: Seconds, nbf: Seconds, exp: Seconds, iat: Seconds, max_age: Seconds, tol: Seconds) -> Bool
+    ensures (result)
+{
+    return accepts(now, nbf, exp, iat, max_age, tol) ==
+        (verify_accepts(now, tol, nbf, true, false, exp, true, false, iat, true, max_age, true) and iat <= now);
+}
+
 // UTC, midnight on the same date each year. Start on January 1.
 type Year = U64 where (self >= 1900 and self <= 2400);
 type Month = U64 where (self >= 1 and self <= 12);

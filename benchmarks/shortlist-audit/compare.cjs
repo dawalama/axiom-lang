@@ -37,3 +37,25 @@ for (const line of rows) {
 }
 assert.deepEqual(counts, { jwt: 16, split: 49, rounding: 1, excess: 1 });
 console.log(counts);
+
+// Separate practical checks against Dinero's BigInt implementation.
+// These are outside the Axiom vector counts above.
+const amounts = [1, 99, 100, 101, 9999, 10000, 10001, 999999, 1000000,
+  99999999, 100000000, 999999999, 1000000000];
+let percentages = 0;
+for (const total of amounts) {
+  for (let pct = 1; pct < 100; pct++) {
+    const weights = [pct, 100 - pct];
+    assert.deepEqual(split(number, total, weights).map(BigInt),
+      split(bigint, BigInt(total), weights.map(BigInt)));
+    percentages++;
+  }
+}
+assert.equal(percentages, 1287);
+console.log('Dinero whole percentage splits matched BigInt:', percentages);
+
+// Existing upstream issue #892 uses three recipients and unusually large weights.
+const weights = [3002399751580333, 1000000000000000, 501199875790167];
+assert.deepEqual(split(number, 3, weights), [3, 0, 0]);
+assert.deepEqual(split(bigint, 3n, weights.map(BigInt)), [2n, 1n, 0n]);
+console.log('Separately reproduced Dinero #892 (three cents)');

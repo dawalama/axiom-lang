@@ -14,11 +14,8 @@ fi
 cat "$work/audit.json"
 node - "$work/audit.json" <<'JS'
 const report = require(process.argv[2]);
-const [m] = report.surviving_mutants;
-if (report.mutants_inconclusive !== 0 || report.mutants_total !== 48 ||
-    report.mutants_killed + report.mutants_survived !== 48 ||
-    (report.mutants_survived !== 0 && !(report.mutants_survived === 1 &&
-     m.function === "grow" && m.mutation === "flip `>= -> >` in `base >= limit - base`"))) {
+if (report.mutants_inconclusive !== 0 || report.mutants_total !== 50 ||
+    report.mutants_killed !== 50 || report.mutants_survived !== 0) {
   throw Error("Review mutation results");
 }
 JS
@@ -54,4 +51,4 @@ cp "$src/compare_test.go" backoff/
 cd backoff
 go mod edit -require=github.com/robfig/cron/v3@v3.0.0 -replace=github.com/robfig/cron/v3=../cron
 go test -count=1 -timeout=15s -run '^TestShortlist$' -v .
-echo "Reproduced 3 differences (2 Dinero, 1 backoff). All other comparisons match."
+echo "Axiom comparisons: 758 matches and 3 differences. Separate Dinero checks: 1,287 matches and issue #892 reproduced."

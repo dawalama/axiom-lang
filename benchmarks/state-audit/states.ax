@@ -1,0 +1,91 @@
+// XState: two parallel regions, each with two ordered guarded transitions.
+enum Choice { Idle, First, Second }
+
+pub fn choose(event: Bool, first: Bool, second: Bool) -> Choice
+    ensures ((result == Choice::Idle) == (not event or (not first and not second)))
+    ensures ((result == Choice::First) == (event and first))
+    ensures ((result == Choice::Second) == (event and not first and second))
+{
+    if (event and first) { return Choice::First; }
+    if (event and second) { return Choice::Second; }
+    return Choice::Idle;
+}
+
+pub fn exit_parent(event: Bool, parent: Bool, left: Choice, right: Choice) -> Bool
+    ensures (result == (event and parent and left == Choice::Idle and right == Choice::Idle))
+{
+    if (left != Choice::Idle or right != Choice::Idle) { return false; }
+    return event and parent;
+}
+
+// graphlib: readiness of one job in a directed graph on A, B and C.
+pub fn ready(issued: Bool, needs_a: Bool, needs_b: Bool, needs_c: Bool,
+             done_a: Bool, done_b: Bool, done_c: Bool) -> Bool
+    ensures (result == (not issued and (not needs_a or done_a)
+        and (not needs_b or done_b) and (not needs_c or done_c)))
+{
+    if (issued or (needs_a and not done_a)) { return false; }
+    if (needs_b and not done_b) { return false; }
+    return not (needs_c and not done_c);
+}
+
+pub fn can_finish(issued: Bool, finished: Bool) -> Bool
+    ensures (result == (issued and not finished))
+{
+    return issued and not finished;
+}
+
+// Go encoding/csv: one strict reader step after line normalization.
+// Start also represents the position after a delimiter.
+enum Mode { Start, Plain, Quoted, Closing }
+enum Token { Text, Quote, Comma, Newline }
+enum Action { Copy, Open, Close, Escape, Field, Record, Reject }
+
+pub fn step(mode: Mode, token: Token) -> Action
+    ensures ((result == Action::Reject) ==
+        ((mode == Mode::Plain and token == Token::Quote) or
+         (mode == Mode::Closing and token == Token::Text)))
+    ensures ((result == Action::Copy) ==
+        ((mode == Mode::Quoted and token != Token::Quote) or
+         ((mode == Mode::Start or mode == Mode::Plain) and token == Token::Text)))
+    ensures ((result == Action::Open) == (mode == Mode::Start and token == Token::Quote))
+    ensures ((result == Action::Close) == (mode == Mode::Quoted and token == Token::Quote))
+    ensures ((result == Action::Escape) == (mode == Mode::Closing and token == Token::Quote))
+    ensures ((result == Action::Field) == (mode != Mode::Quoted and token == Token::Comma))
+    ensures ((result == Action::Record) == (mode != Mode::Quoted and token == Token::Newline))
+{
+    if (mode == Mode::Quoted) {
+        if (token == Token::Quote) { return Action::Close; }
+        return Action::Copy;
+    }
+    if (token == Token::Comma) { return Action::Field; }
+    if (token == Token::Newline) { return Action::Record; }
+    if (token == Token::Quote) {
+        if (mode == Mode::Closing) { return Action::Escape; }
+        if (mode == Mode::Start) { return Action::Open; }
+        return Action::Reject;
+    }
+    if (mode == Mode::Closing) { return Action::Reject; }
+    return Action::Copy;
+}
+
+pub fn valid_end(mode: Mode) -> Bool
+    ensures (result == (mode != Mode::Quoted))
+{
+    return mode != Mode::Quoted;
+}
+
+// Only consuming actions reach this function. A rejection stops the driver.
+pub fn advance(mode: Mode, action: Action) -> Mode
+    requires (action != Action::Reject)
+    ensures ((result == Mode::Start) == (action == Action::Field or action == Action::Record))
+    ensures ((result == Mode::Plain) == (action == Action::Copy and mode != Mode::Quoted))
+    ensures ((result == Mode::Closing) == (action == Action::Close))
+    ensures ((result == Mode::Quoted) == (action == Action::Open or action == Action::Escape
+        or (action == Action::Copy and mode == Mode::Quoted)))
+{
+    if (action == Action::Field or action == Action::Record) { return Mode::Start; }
+    if (action == Action::Close) { return Mode::Closing; }
+    if (action == Action::Copy and mode != Mode::Quoted) { return Mode::Plain; }
+    return Mode::Quoted;
+}

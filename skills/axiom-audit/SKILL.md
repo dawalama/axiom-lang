@@ -62,3 +62,12 @@ Always structure the final report with:
 3. **Semantic Differences / Unstated Assumptions:** Behaviors that are intentional by design in the original code vs. strict Axiom invariants.
 4. **Verification Summary:** Z3 proof count, mutation coverage, and differential match count.
 5. **Recommended Fixes:** Minimal, concrete patches to the original codebase (or embedding the verified `.ax` core via `rust-lib`/`wasm-pkg`).
+
+### Evidence for each finding
+
+- Record the run date, exact library revision, model path and compiler version. For multiple projects in one model, report the shared proof count once.
+- Identify how the case first surfaced (solver counterexample, mutation, differential test, manual inspection, or existing report). Record upstream reproduction separately. If origin is unknown, say so.
+- Distinguish a documented contract violation, policy difference, numerical limitation, specification gap, and an inconclusive result. A surviving mutant is evidence to review the contract. A failed proof alone does not establish an upstream bug.
+- Include a concrete expected and actual result, practical input scale, controls, and limits. Separate model comparisons, direct upstream tests, and known examples. Report failed and unknown obligations and inconclusive mutations alongside successful counts.
+- Link relevant upstream reports and record the date checked. Distinguish open issues, maintainer acknowledgement, proposed fixes, merged changes and released fixes. Claim novelty or a released fix only with supporting evidence.
+- For the Axiom repository's published audit table, run `python3 benchmarks/check_audit_report.py` after building the compiler. It checks the model counts and the shortlist and state mutation totals. Run each upstream harness separately for comparison claims.

@@ -25,79 +25,132 @@
   </header>
 
   <main>
-    <div class="hero">
-      <span class="eyebrow">Open-source audits &bull; Axiom v0.9.1</span>
-      <h1>A payment split creates an extra cent</h1>
-      <p class="lead">The rule is simple. Both shares must add up to the original payment. We prove that rule in Axiom, compile the model to Rust and compare it with Dinero.js on the same inputs.</p>
-      <div class="audit-split">
-        <div>
-          <h2>20 to 19 split</h2>
-          <p>Payment in cents</p>
-          <strong>9,007,199,254,740,990</strong>
-        </div>
-        <dl>
-          <dt>Sum of shares</dt><dd>Amount in cents</dd>
-          <dt>Number <strong>+1</strong></dt><dd>9,007,199,254,740,991</dd>
-          <dt>BigInt</dt><dd>9,007,199,254,740,990</dd>
-          <dt>Axiom</dt><dd>9,007,199,254,740,990</dd>
-        </dl>
+    <section class="audit-intro" id="results">
+      <span class="eyebrow">Verification and upstream status checked 17 Dec 2026</span>
+      <h1>Open-source audits</h1>
+      <p class="lead">Axiom proves rules in a model. We run the same inputs through that model and a pinned library to see where they agree. We reproduced differences in five of ten library audits. The other five agree on the cases we tested.</p>
+      <div class="toc-bar">
+        <a href="#proofs">1,870 proof obligations verified &darr;</a>
+        <a href="#dinero">Payment example</a>
+        <a href="#replay">Reproduce</a>
       </div>
-      <div class="hero-actions">
-        <a class="btn btn-primary" href="#dinero">Inspect the split &darr;</a>
-        <a class="btn btn-ghost" href="#results">All seven audits</a>
-        <a class="btn btn-ghost" href="#replay">Reproduce</a>
-      </div>
-    </div>
-
-    <section id="dinero">
-      <h2>Safe inputs can still lose precision</h2>
-      <p>The payment fits in a safe JavaScript integer. Multiplying it by a weight before dividing can lose precision. At this extreme amount the number calculator gives the second recipient one extra cent. Dinero’s BigInt calculator agrees with Axiom on all 51 comparisons.</p>
+      <h2>Findings and upstream status</h2>
+      <p>Project links open the audit reports. The dates show when we ran the library comparisons. We found no maintainer approval or released fix for the linked findings. The table tracks correctness and policy checks. It makes no security assessment.</p>
       <div class="table-wrap">
-        <table>
-          <thead><tr><th>Recipient</th><th>Number calculator</th><th>BigInt and Axiom</th></tr></thead>
+        <table class="audits">
+          <thead><tr><th scope="col">Project</th><th scope="col">Audit date</th><th scope="col">What we observed</th><th scope="col">Upstream status</th></tr></thead>
           <tbody>
-            <tr><td>Weight 20</td><td>4,619,076,540,892,816</td><td>4,619,076,540,892,816</td></tr>
-            <tr><td>Weight 19</td><td><strong>4,388,122,713,848,175</strong></td><td>4,388,122,713,848,174</td></tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/dawalama/axiom-lang/tree/main/benchmarks/governor-audit">Governor</a></th>
+              <td><time datetime="2026-12-15">15 Dec 2026</time></td>
+              <td>A batch above capacity passes the rate limiter. Two other cases lose precision in time calculations.<small>Matches &middot; 112/112 ordinary cases</small></td>
+              <td><strong>Issue open</strong><a href="https://github.com/boinkor-net/governor/issues/306">#306</a> covers the batch case. No fix confirmed.</td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/dawalama/axiom-lang/tree/main/benchmarks/semver-audit">node-semver</a></th>
+              <td><time datetime="2026-12-15">15 Dec 2026</time></td>
+              <td>At numeric limits, increments produce invalid versions, distinct prereleases compare equal and some ranges reject their lower bound.<small>Matches &middot; 1,045/1,045 ordinary cases</small></td>
+              <td><strong>Issue open</strong><a href="https://github.com/npm/node-semver/issues/977">#977</a> · <a href="https://github.com/npm/node-semver/pull/978">PR #978</a> proposes documentation for ranges only.</td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/dawalama/axiom-lang/tree/main/benchmarks/dayjs-audit">Day.js</a></th>
+              <td><time datetime="2026-12-15">15 Dec 2026</time></td>
+              <td>Starting a month or year in year 50 jumps to 1950. February in year 0 loses its leap day.<small>Matches &middot; 520/520 ordinary cases</small></td>
+              <td><strong>Fix proposed</strong>Existing <a href="https://github.com/iamkun/dayjs/issues/2591">#2591</a> · <a href="https://github.com/iamkun/dayjs/pull/3275">PR #3275</a> is open for date boundaries.</td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/dawalama/axiom-lang/tree/main/benchmarks/shortlist-audit">Dinero.js</a></th>
+              <td><time datetime="2026-12-17">17 Dec 2026</time></td>
+              <td>One extreme split adds a cent. Another moves a cent between recipients. <a href="#dinero">When does this matter?</a><small>Matches &middot; 49/51 number · 51/51 BigInt</small></td>
+              <td><strong>Related fix proposed</strong><a href="https://github.com/dinerojs/dinero.js/issues/892">#892</a> uses different inputs. <a href="https://github.com/dinerojs/dinero.js/pull/896">PR #896</a> is open.</td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/dawalama/axiom-lang/tree/main/benchmarks/shortlist-audit">backoff</a></th>
+              <td><time datetime="2026-12-17">17 Dec 2026</time></td>
+              <td>Doubling near the duration limit rounds up by one nanosecond. The cap holds. Practical impact is negligible.<small>Matches &middot; 29/30 cases</small></td>
+              <td><strong>No report linked</strong>No upstream decision verified.</td>
+            </tr>
           </tbody>
         </table>
       </div>
-      <p>A second example shows why checking the sum alone can miss a mistake. Split 999,999,999 cents with weights 8,100,000,000 and 900,000,001. Both calculators conserve the total. The number calculator gives the smaller weight 100,000,000 cents. Exact division gives it 99,999,999, leaving the spare cent for the larger weight.</p>
-      <p><strong>Practical fix</strong> &middot; Use the BigInt calculator throughout the split when intermediate products can exceed the safe integer range.</p>
+      <p>The 15 Dec comparisons use Axiom v0.9.0 and check eight edge cases separately from the ordinary inputs. The four-project run on 17 Dec uses v0.9.1 and matches 758 of 761 comparisons. The two Dinero differences and one backoff difference come from running boundary inputs through the models and the libraries. Dinero’s BigInt cross-check is separate.</p>
+      <details class="audit-matches" id="matches">
+        <summary>No differences observed · 5 audits</summary>
+        <p>17 Dec 2026 · Axiom v0.9.1. Each comparison covers the inputs described below. Project links give the exact versions, exclusions and reproduction steps.</p>
+        <div class="table-wrap">
+          <table class="audits">
+            <thead><tr><th scope="col">Project</th><th scope="col">Cases matched</th><th scope="col">Scope</th></tr></thead>
+            <tbody>
+              <tr>
+                <th scope="row"><a href="https://github.com/dawalama/axiom-lang/tree/main/benchmarks/state-audit">XState</a></th>
+                <td>128/128 events</td>
+                <td>Two parallel regions, ordered guards and parent fallback in both declaration orders.</td>
+              </tr>
+              <tr>
+                <th scope="row"><a href="https://github.com/dawalama/axiom-lang/tree/main/benchmarks/state-audit">Python graphlib</a></th>
+                <td>3,072/3,072 traces</td>
+                <td>Every directed graph on three nodes under six completion priorities, including cycles and duplicate completion checks.</td>
+              </tr>
+              <tr>
+                <th scope="row"><a href="https://github.com/dawalama/axiom-lang/tree/main/benchmarks/state-audit">Go CSV</a></th>
+                <td>21,845/21,845 inputs</td>
+                <td>Every string up to seven characters over x, quote, comma and line feed. Includes 13,997 expected quote errors.</td>
+              </tr>
+              <tr>
+                <th scope="row"><a href="https://github.com/dawalama/axiom-lang/tree/main/benchmarks/shortlist-audit">cron</a></th>
+                <td>664/664 cases</td>
+                <td>600 annual UTC schedules and 64 minute ranges. Excludes daylight saving transitions.</td>
+              </tr>
+              <tr>
+                <th scope="row"><a href="https://github.com/dawalama/axiom-lang/tree/main/benchmarks/shortlist-audit">node-jsonwebtoken</a></th>
+                <td>16/16 cases</td>
+                <td>Routine integer timestamp decisions in the shared policy subset. The model tests the additional issuance rule separately.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
     </section>
 
-    <section id="results">
-      <span class="eyebrow">Audit register</span>
-      <h2>Seven libraries and their tested limits</h2>
-      <p>Each comparison runs a bounded Axiom model and a pinned library on the same input. A match means both produce the same decision or value for that case. The proofs apply to the model. The inputs sample a small part of each library.</p>
-      <h3>Axiom v0.9.1 &middot; 758 of 761 comparisons match</h3>
+    <section id="proofs">
+      <h2>What Axiom verifies</h2>
+      <p>On 17 Dec 2026, Axiom v0.9.1 with Z3 5.5.0 proves <strong>1,870 obligations with zero failed and zero unknown</strong> under <code>verified-release</code>. These counts cover the Axiom files. The original libraries run separately.</p>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Source</th><th>Matches</th><th>What the comparison covers</th></tr></thead>
+          <thead><tr><th>Model</th><th>Proved</th><th>Examples of rules</th></tr></thead>
           <tbody>
-            <tr><td><a href="https://github.com/dinerojs/dinero.js/tree/76b969e519dc44675d4af898d25629995d0b16f2/packages/dinero.js/src/core">Dinero.js</a></td><td>49/51</td><td>Two integer weights. The number calculator differs on the two splits above.</td></tr>
-            <tr><td><a href="https://github.com/cenkalti/backoff/tree/ce2ae81589e4316be0722e20928b2f9a6d28335a">backoff</a></td><td>29/30</td><td>Doubling, jitter and elapsed time. Near the duration limit, floating-point rounding adds one nanosecond to exact doubling. The cap still holds.</td></tr>
-            <tr><td><a href="https://github.com/robfig/cron/tree/bc59245fe10efaed9d51b56900192527ed733435">cron</a></td><td>664/664</td><td>600 annual UTC schedules from January 1 and 64 minute ranges. Includes leap days and impossible dates. Excludes daylight saving transitions.</td></tr>
-            <tr><td><a href="https://github.com/auth0/node-jsonwebtoken/blob/b924272f29192e12926b5414546f7c5bfcc9579d/verify.js">node-jsonwebtoken</a></td><td>16/16</td><td>Routine integer time claims, tolerance and maximum age. Future issuance rejection is an extra application rule tested only in the model.</td></tr>
+            <tr><td>node-semver</td><td data-model="semver-audit/semver.ax">713</td><td>Numeric precedence and checked increments</td></tr>
+            <tr><td>Day.js</td><td data-model="dayjs-audit/calendar.ax">490</td><td>Gregorian calendar boundaries and leap years</td></tr>
+            <tr><td>Governor</td><td data-model="governor-audit/gcra.ax">260</td><td>Capacity checks within the model’s duration limits</td></tr>
+            <tr><td>Money, retries, cron and JWT</td><td data-model="shortlist-audit/shortlist.ax">312</td><td>Cent conservation, annual schedule search, retry arithmetic and timestamp policy</td></tr>
+            <tr><td>XState, graphlib and Go CSV</td><td data-model="state-audit/states.ax">95</td><td>Transition priority, task readiness and CSV parser actions</td></tr>
           </tbody>
         </table>
       </div>
-      <p>The count uses Dinero’s number calculator once per input. The BigInt run provides a separate cross-check. Backoff limits the base interval before jitter. Retry termination depends on the caller’s limits.</p>
-      <h3>Axiom v0.9.0 &middot; Ordinary inputs and separate edge cases</h3>
-      <div class="cards">
-        <div class="card"><h3>Day.js &middot; 520/520</h3><p>Starting a month in year 50 can move the date to 1950.</p></div>
-        <div class="card"><h3>node-semver &middot; 1,045/1,045</h3><p>Distinct numeric prerelease identifiers can compare equal.</p></div>
-        <div class="card"><h3>Governor &middot; 112/112</h3><p>The limiter can admit a batch above capacity.</p></div>
-      </div>
-      <p><a href="benchmarks.html#audits">See all eight separate edge cases, pinned sources and upstream issues &rarr;</a></p>
+      <p><strong>Why test the rules themselves?</strong> A calendar rule that requires every returned date to be valid still allows a search to return nothing. Mutation testing exposes that gap. The cron model also requires the earliest available date through the next five years.</p>
+      <p>The four-project model catches 50 of 50 mutations generated by this run. The state model catches 19 of 19 mutations. Neither run has inconclusive mutations.</p>
+    </section>
+
+    <section id="dinero">
+      <h2>When does a cent matter?</h2>
+      <p class="lead">The extra-cent example uses <strong>$90,071,992,547,409.90</strong> split 20 to 19. That amount is far outside ordinary payments. The more practical question is how a system chooses its allocation weights.</p>
+      <ul class="readiness-list">
+        <li><strong>Whole percentages.</strong> Dinero’s number and BigInt calculators agree on all 1,287 sampled splits. We try each percentage from 1 to 99 on 13 amounts from one cent to $10 million.</li>
+        <li><strong>Very large weights.</strong> With 999,999,999 cents and weights 8,100,000,000 and 900,000,001, the number calculator gives the smaller recipient 100,000,000 cents. Axiom and BigInt give 99,999,999. Both totals balance.</li>
+        <li><strong>Small payment, extreme weights.</strong> We also reproduce <a href="https://github.com/dinerojs/dinero.js/issues/892">Dinero’s existing three-cent example</a>. With weights in the hundreds of trillions or higher, the number calculator gives all three cents to one recipient. BigInt splits them two, one and zero.</li>
+      </ul>
+      <p>The percentage checks and three-cent example compare the two calculators directly. The Axiom model covers two recipients. If your weights come from large balances or unit counts, check individual shares as well as the sum. Use BigInt when intermediate products can exceed JavaScript’s safe integer range.</p>
     </section>
 
     <section id="replay">
-      <h2>Reproduce the four v0.9.1 audits</h2>
-      <p>From the repository root, with Rust, Z3, Node.js, npm and Go 1.23 or later installed, run the following commands on a 64-bit host.</p>
-      <pre><code>cargo build -p axiom-cli
-benchmarks/shortlist-audit/run_audit.sh</code></pre>
-      <p>Z3 proves all 279 obligations under <code>verified-release</code>. The suite catches 47 of 48 mutations. The survivor changes the doubling comparison at equality, where both branches return the cap. The replay checks for the three known differences and fails on unexpected results.</p>
-      <p><a href="https://github.com/dawalama/axiom-lang/tree/main/benchmarks/shortlist-audit">Read the report and test harness &nearr;</a> &middot; <a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/shortlist-audit/shortlist.ax">Inspect the contracts &nearr;</a> &middot; <a href="guide.html#auditing">Audit your own code &rarr;</a></p>
+      <h2>Reproduce the checks</h2>
+      <p>From the repository root, use Rust, Z3 and Python 3.9+ to check all five models and compare their results with the published counts. The two scripts replay the 17 Dec comparisons. Use Node.js, npm, CPython 3.14.3 and Go 1.27.5 on a 64-bit host for both runs.</p>
+      <pre><code>set -e
+cargo build -p axiom-cli
+python3 benchmarks/check_audit_report.py
+benchmarks/shortlist-audit/run_audit.sh
+benchmarks/state-audit/run_audit.sh</code></pre>
+      <p><a href="benchmarks.html#audits">See the eight separate edge cases</a> &middot; <a href="https://github.com/dawalama/axiom-lang/tree/main/benchmarks/shortlist-audit">Inspect the four-project harness</a> &middot; <a href="https://github.com/dawalama/axiom-lang/tree/main/benchmarks/state-audit">Inspect the state model and comparisons</a> &middot; <a href="guide.html#auditing">Audit your own code</a></p>
     </section>
 
     <footer>
