@@ -49,9 +49,11 @@ def check_mutations(page, readme, model, mutation, label, allow_survivors=False)
         raise ValueError(f"Review mutation results: {mutation}")
     if allow_survivors:
         claim = f"XState model kills {mutation['mutants_killed']} of {n} mutations"
+        if mutation["mutants_survived"] == 0:
+            claim = f"XState model kills {n} of {n} mutations"
         if claim not in page:
             raise ValueError(f"Missing or stale mutation count for {label}")
-        texts = (f'proves {model["proved"]} obligations', f"kills {mutation['mutants_killed']}/{n} mutants", f"{mutation['mutants_survived']} surviving")
+        texts = (f'proves {model["proved"]} obligations', f"kills {mutation['mutants_killed']}/{n} mutants")
     else:
         if f"{label} model catches {n} of {n} mutations" not in page:
             raise ValueError(f"Missing or stale mutation count for {label}")

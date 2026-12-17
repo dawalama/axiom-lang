@@ -1,6 +1,6 @@
 # XState, Python graphlib and Go CSV
 
-**17 December 2026 · Axiom 0.9.1 · Z3 5.5.0.** The original single-event model proved 95 obligations and matched 128 XState cases. Its sequence extension, checked 17 Dec 2026, proves 110 obligations with zero failed or unknown and matches 1,024 three-event traces. Mutation testing kills 23/27 mutants, with 4 surviving transition-condition mutants and zero inconclusive. Review these survivors before treating the model as adequate. The initial-draft compatibility check is historical and does not cover this sequence extension.
+**17 December 2026 · Axiom 0.9.1 · Z3 5.5.0.** The original single-event model proved 95 obligations and matched 128 XState cases. Its sequence extension, checked 17 Dec 2026, proves 114 obligations with zero failed or unknown and matches 1,024 three-event traces. Mutation testing kills 27/27 mutants, with zero survivors and zero inconclusive. Review these survivors before treating the model as adequate. The initial-draft compatibility check is historical and does not cover this sequence extension.
 
 | Source | Comparison unit | Matches |
 | --- | --- | ---: |

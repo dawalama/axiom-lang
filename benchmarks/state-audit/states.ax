@@ -33,8 +33,10 @@ pub fn trace_step(cur: ParallelState, event: Bool,
     ensures (result.exited == (cur.exited or (event and parent and
         (cur.left != Choice::Idle or not left_first and not left_second) and
         (cur.right != Choice::Idle or not right_first and not right_second))))
-    ensures (result.left == Choice::First or result.left == Choice::Second or result.left == cur.left)
-    ensures (result.right == Choice::First or result.right == Choice::Second or result.right == cur.right)
+    ensures (cur.left != Choice::Idle or result.left == Choice::Idle or
+        (event and (result.left == Choice::First or result.left == Choice::Second)))
+    ensures (cur.left == Choice::Idle or result.left == cur.left)
+    ensures (cur.right == Choice::Idle or result.right == cur.right)
 {
     if (cur.exited) { return cur; }
     if (not event) { return cur; }
