@@ -1,0 +1,131 @@
+enum Status { Proposed, Pending, Running, Waiting, Verifying, Completed, Done, Failed, Cancelled }
+enum Event { Start, Instruct, StartFailure, Cancel, AgentSuccess, AgentFailure }
+
+struct State {
+    status: Status,
+    previous: Status,
+    claim_active: Bool,
+    monitor_active: Bool,
+    followup: Bool,
+    previous_followup: Bool,
+}
+
+fn can_start(status: Status, continue_review: Bool) -> Bool
+    ensures (result == ((status == Status::Proposed or status == Status::Pending or status == Status::Failed or status == Status::Cancelled) or (continue_review and (status == Status::Verifying or status == Status::Completed or status == Status::Done))))
+{
+    if (status == Status::Proposed or status == Status::Pending or status == Status::Failed or status == Status::Cancelled) { return true; }
+    if (continue_review and (status == Status::Verifying or status == Status::Completed or status == Status::Done)) { return true; }
+    return false;
+}
+
+fn can_instruct(status: Status) -> Bool
+    ensures (result == (status == Status::Verifying or status == Status::Completed or status == Status::Done or status == Status::Failed or status == Status::Cancelled))
+{
+    if (status == Status::Verifying or status == Status::Completed or status == Status::Done or status == Status::Failed or status == Status::Cancelled) { return true; }
+    return false;
+}
+
+fn can_cancel(status: Status) -> Bool
+    ensures (result == (status == Status::Proposed or status == Status::Pending or status == Status::Running or status == Status::Waiting))
+{
+    if (status == Status::Proposed or status == Status::Pending or status == Status::Running or status == Status::Waiting) { return true; }
+    return false;
+}
+
+fn is_review(status: Status) -> Bool
+    ensures (result == (status == Status::Verifying or status == Status::Completed or status == Status::Done))
+{
+    if (status == Status::Verifying or status == Status::Completed or status == Status::Done) { return true; }
+    return false;
+}
+
+pub fn start() -> State {
+    return State { status: Status::Pending, previous: Status::Pending, claim_active: false, monitor_active: false, followup: false, previous_followup: false };
+}
+
+pub fn transition(cur: State, event: Event) -> State
+    ensures (not (event == Event::Cancel and can_cancel(cur.status)) or (result.status == Status::Cancelled and not result.claim_active and not result.monitor_active))
+    ensures (not (event == Event::Cancel and not can_cancel(cur.status)) or result == cur)
+    ensures (not (event == Event::Start and can_start(cur.status, false)) or (result.status == Status::Running and result.previous == cur.status and result.claim_active and result.monitor_active))
+    ensures (not (event == Event::Start and not can_start(cur.status, false)) or result == cur)
+    ensures (not (event == Event::Instruct and can_instruct(cur.status)) or (result.status == Status::Running and result.previous == cur.status and result.claim_active and result.monitor_active and result.followup))
+    ensures (not (event == Event::Instruct and not can_instruct(cur.status)) or result == cur)
+    ensures (not (event == Event::StartFailure and cur.claim_active and is_review(cur.previous)) or (result.status == cur.previous and not result.claim_active and not result.monitor_active and result.followup == cur.previous_followup))
+    ensures (not (event == Event::StartFailure and cur.claim_active and not is_review(cur.previous)) or (result.status == Status::Failed and not result.claim_active and not result.monitor_active and result.followup == cur.previous_followup))
+    ensures (not (event == Event::AgentSuccess and cur.status == Status::Running and cur.monitor_active) or (result.status == Status::Verifying and not result.claim_active and not result.monitor_active))
+    ensures (not (event == Event::AgentFailure and cur.status == Status::Running and cur.monitor_active) or (result.status == Status::Failed and not result.claim_active and not result.monitor_active))
+{
+    match (event) {
+        Event::Start => {
+            if (can_start(cur.status, false)) {
+                return State { status: Status::Running, previous: cur.status, claim_active: true, monitor_active: true, followup: cur.followup, previous_followup: cur.followup };
+            }
+            return cur;
+        },
+        Event::Instruct => {
+            if (can_instruct(cur.status)) {
+                return State { status: Status::Running, previous: cur.status, claim_active: true, monitor_active: true, followup: true, previous_followup: cur.followup };
+            }
+            return cur;
+        },
+        Event::StartFailure => {
+            if (cur.claim_active) {
+                if (is_review(cur.previous)) {
+                    return State { status: cur.previous, previous: cur.previous, claim_active: false, monitor_active: false, followup: cur.previous_followup, previous_followup: cur.previous_followup };
+                }
+                return State { status: Status::Failed, previous: cur.previous, claim_active: false, monitor_active: false, followup: cur.previous_followup, previous_followup: cur.previous_followup };
+            }
+            return cur;
+        },
+        Event::Cancel => {
+            if (can_cancel(cur.status)) {
+                return State { status: Status::Cancelled, previous: cur.previous, claim_active: false, monitor_active: false, followup: cur.followup, previous_followup: cur.previous_followup };
+            }
+            return cur;
+        },
+        Event::AgentSuccess => {
+            if (cur.status == Status::Running and cur.monitor_active) {
+                return State { status: Status::Verifying, previous: cur.previous, claim_active: false, monitor_active: false, followup: cur.followup, previous_followup: cur.previous_followup };
+            }
+            return cur;
+        },
+        Event::AgentFailure => {
+            if (cur.status == Status::Running and cur.monitor_active) {
+                return State { status: Status::Failed, previous: cur.previous, claim_active: false, monitor_active: false, followup: cur.followup, previous_followup: cur.previous_followup };
+            }
+            return cur;
+        }
+    }
+}
+
+@test fn test_start_cancel_and_terminal_cancel_gate() -> Unit {
+    let initial: State = start();
+    let running: State = transition(initial, Event::Start);
+    assert(running.status == Status::Running and running.claim_active and running.monitor_active);
+    let cancelled: State = transition(running, Event::Cancel);
+    assert(cancelled.status == Status::Cancelled and not cancelled.claim_active and not cancelled.monitor_active);
+    assert(transition(cancelled, Event::Cancel) == cancelled);
+    return ();
+}
+
+@test fn test_review_followup_start_failure_restores_review() -> Unit {
+    let review: State = State { status: Status::Verifying, previous: Status::Proposed, claim_active: false, monitor_active: false, followup: false, previous_followup: false };
+    let running: State = transition(review, Event::Instruct);
+    assert(running.status == Status::Running and running.followup and running.previous == Status::Verifying);
+    let restored: State = transition(running, Event::StartFailure);
+    assert(restored.status == Status::Verifying and not restored.followup and not restored.claim_active and not restored.monitor_active);
+    assert(transition(review, Event::Start) == review);
+    return ();
+}
+
+@test fn test_agent_outcomes_and_resume_failure() -> Unit {
+    let initial: State = start();
+    let running: State = transition(initial, Event::Start);
+    let review: State = transition(running, Event::AgentSuccess);
+    assert(review.status == Status::Verifying and not review.monitor_active);
+    let failed_resume: State = transition(transition(review, Event::Instruct), Event::StartFailure);
+    assert(failed_resume.status == Status::Verifying);
+    let errored: State = transition(running, Event::AgentFailure);
+    assert(errored.status == Status::Failed and not errored.monitor_active);
+    return ();
+}

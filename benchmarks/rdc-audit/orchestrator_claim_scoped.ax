@@ -1,0 +1,55 @@
+enum Project { Alpha, Beta }
+enum TaskId { NoTask, First, Second }
+
+struct Queue {
+    first_pending: Bool,
+    second_pending: Bool,
+    first_project_busy: Bool,
+    second_project_busy: Bool,
+    running: U64,
+    max_concurrent: U64,
+}
+
+struct Assignment {
+    claimed: TaskId,
+    spawned: TaskId,
+    spawn_project: Project,
+}
+
+fn repository_claim_next(queue: Queue, assigned_to: Project) -> TaskId
+    ensures (result != TaskId::First or assigned_to == Project::Alpha)
+    ensures (result != TaskId::Second or assigned_to == Project::Beta)
+{
+    if (assigned_to == Project::Alpha and queue.first_pending) { return TaskId::First; }
+    if (assigned_to == Project::Beta and queue.second_pending) { return TaskId::Second; }
+    return TaskId::NoTask;
+}
+
+pub fn assign_one(queue: Queue) -> Assignment
+    ensures (queue.running < queue.max_concurrent or (result.claimed == TaskId::NoTask and result.spawned == TaskId::NoTask))
+    ensures (not (queue.first_pending and queue.second_pending and queue.first_project_busy and not queue.second_project_busy and queue.running < queue.max_concurrent) or (result.claimed == TaskId::Second and result.spawned == TaskId::Second and result.spawn_project == Project::Beta))
+{
+    if (queue.first_pending and not queue.first_project_busy and queue.running < queue.max_concurrent) {
+        let claimed: TaskId = repository_claim_next(queue, Project::Alpha);
+        return Assignment { claimed: claimed, spawned: TaskId::First, spawn_project: Project::Alpha };
+    }
+    if (queue.second_pending and not queue.second_project_busy and queue.running < queue.max_concurrent) {
+        let claimed: TaskId = repository_claim_next(queue, Project::Beta);
+        return Assignment { claimed: claimed, spawned: TaskId::Second, spawn_project: Project::Beta };
+    }
+    return Assignment { claimed: TaskId::NoTask, spawned: TaskId::NoTask, spawn_project: Project::Alpha };
+}
+
+@test fn test_busy_project_does_not_claim_its_pending_task() -> Unit {
+    let queue: Queue = Queue { first_pending: true, second_pending: true, first_project_busy: true, second_project_busy: false, running: 1, max_concurrent: 2 };
+    let result: Assignment = assign_one(queue);
+    assert(result.claimed == TaskId::Second and result.spawned == TaskId::Second and result.spawn_project == Project::Beta);
+    return ();
+}
+
+@test fn test_capacity_limit_blocks_assignment() -> Unit {
+    let queue: Queue = Queue { first_pending: true, second_pending: true, first_project_busy: false, second_project_busy: false, running: 2, max_concurrent: 2 };
+    let result: Assignment = assign_one(queue);
+    assert(result.claimed == TaskId::NoTask and result.spawned == TaskId::NoTask);
+    return ();
+}

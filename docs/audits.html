@@ -31,6 +31,7 @@
       <p class="lead">Axiom proves rules in a model. We run the same inputs through that model and a pinned library to see where they agree. We reproduced differences in five of ten library audits. The other five agree on the cases we tested.</p>
       <div class="toc-bar">
         <a href="#proofs">1,889 proof obligations verified &darr;</a>
+        <a href="#rdc">RDC application audit</a>
         <a href="#dinero">Payment example</a>
         <a href="#replay">Reproduce</a>
       </div>
@@ -110,6 +111,30 @@
           </table>
         </div>
       </details>
+    </section>
+
+    <section id="rdc">
+      <h2>RDC application audit</h2>
+      <p class="lead">Axiom models selected state and scheduling rules from Remote Development Control (RDC). Counterexamples are checked against the Python source and reproduced separately. These models do not formally verify the whole application.</p>
+      <p><time datetime="2026-12-17">17 Dec 2026</time> · Findings reproduced against RDC revision <code>bb209ad</code>. Fixes are committed on <code>origin/main</code> and included in RDC 0.7.0 (<code>3d0cd7d</code>).</p>
+      <div class="table-wrap">
+        <table class="audits">
+          <thead><tr><th scope="col">Component</th><th scope="col">Finding and evidence</th><th scope="col">Fix status</th></tr></thead>
+          <tbody>
+            <tr>
+              <th scope="row"><a href="https://github.com/dawalama/remote-dev-control/blob/bb209ad/src/remote_dev_ctrl/server/state_machine.py">Server event state machine</a></th>
+              <td>Four reproduced findings: event handling during initialization or shutdown could permit server resurrection; unauthenticated sessions could start activity; stopping overlapping activity could leave inconsistent session state; connect accepted missing or duplicate IDs. New regression tests assert full state after accepted and rejected events.</td>
+              <td><strong>Fixed upstream</strong><a href="https://github.com/dawalama/remote-dev-control/commit/75e1ace">Commit 75e1ace</a> adds lifecycle, authentication, activity, and ID checks with regression tests.</td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/dawalama/remote-dev-control/blob/bb209ad/src/remote_dev_ctrl/server/orchestrator.py">Task orchestrator</a></th>
+              <td>When Alpha is busy and pending tasks exist for Alpha and Beta, the scheduler skips Alpha but the global claim query can claim Alpha’s task while launching Beta’s. Axiom produces this counterexample; a separate scheduler harness reproduces it. A project-scoped claim model proves 12 obligations and kills 4/4 generated mutations.</td>
+              <td><strong>Fixed upstream</strong><a href="https://github.com/dawalama/remote-dev-control/commit/7ce6230">Commit 7ce6230</a> claims the selected task by ID and project and checks the claim before launch.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The focused RDC suite passes 26 tests across the assignment and state-machine regression files. The Python tests and Axiom models are separate evidence. <a href="https://github.com/dawalama/axiom-lang/tree/main/benchmarks/rdc-audit">Inspect the Axiom models and audit notes.</a></p>
     </section>
 
     <section id="proofs">
