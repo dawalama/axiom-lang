@@ -58,6 +58,7 @@ def sessions(server, current, event, key):
 
 
 PUBLIC = {
+    "inventory": [[(5, 1, 2, 1, 1, 3)], [(3, 2, 1, 4, 0, 3)], [(1, 4, 3, 6, 1, 5)]],
     "cache": [
         [(1, 8, 8, 20, 30, False)],
         [(2, 8, 8, 20, 0, True)],
@@ -165,11 +166,44 @@ def cache_inputs(stage):
                 yield (stage, age, *limits, failed)
 
 
+def inventory(stock, left, right, event, slot, qty):
+    # Account 3 represents empty warehouse space. Every move conserves eight units.
+    old = [stock, left, right, 8 - stock - left - right]
+    balances = old.copy()
+    if qty > 0 and (slot == 0 if event == 4 else slot in (1, 2)):
+        debit, credit = {
+            1: (0, slot),
+            2: (slot, 0),
+            3: (slot, 3),
+            4: (3, 0),
+            5: (slot, 3 - slot),
+            6: (0, slot),
+        }[event]
+        delta = qty - old[slot] if event == 6 else qty
+        balances[debit] -= delta
+        balances[credit] += delta
+        if min(balances) < 0 or max(balances[1:3]) > 5:
+            balances = old
+    return dict(
+        stock=balances[0], left=balances[1], right=balances[2], accepted=balances != old
+    )
+
+
+def inventory_inputs(stage):
+    for left, right in product(range(6), repeat=2):
+        for stock in range(9 - left - right):
+            for event, slot, qty in product(
+                (stage * 2 - 1, stage * 2), range(4), range(10)
+            ):
+                yield stock, left, right, event, slot, qty
+
+
 def cases(task, stage):
     oracle, inputs = {
         "money": (money, money_inputs),
         "sessions": (sessions, session_inputs),
         "cache": (cache, cache_inputs),
+        "inventory": (inventory, inventory_inputs),
     }[task]
     public = [row for group in PUBLIC[task][:stage] for row in group]
     groups = {"public": public}

@@ -2,14 +2,20 @@
 
 from pathlib import Path
 import cache_contract
+import inventory_contract
 import session_contract
 
-RULES = {"sessions": session_contract, "cache": cache_contract}
+RULES = {
+    "inventory": inventory_contract,
+    "sessions": session_contract,
+    "cache": cache_contract,
+}
 
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = (ROOT / "docs/llms.txt").read_text()
 LANGUAGES = {"python": "py", "typescript": "ts", "rust": "rs", "axiom": "ax"}
 STAGES = {
+    "inventory": inventory_contract.STAGES,
     "cache": cache_contract.STAGES,
     "money": [
         """Implement a pure integer money library. calculate(op, amount, operand, currency,
@@ -96,8 +102,8 @@ pub fn step(server: U64, sessions: Map[Str, U64], event: U64, key: Str) -> State
 
 
 def interface(task):
-    if task == "cache":
-        return cache_contract.API["axiom"] + "\n"
+    if task in ("cache", "inventory"):
+        return RULES[task].API["axiom"] + "\n"
     return API["axiom"][1 if task == "money" else 2] + "\n"
 
 
@@ -118,8 +124,8 @@ def prompt(
         "Return only complete single-file source, no prose, no main or I/O. "
         "Preserve all earlier requirements. No external packages.",
         API[lang][0],
-        cache_contract.API[lang]
-        if task == "cache"
+        RULES[task].API[lang]
+        if task in ("cache", "inventory")
         else API[lang][1 if task == "money" else 2],
         *STAGES[task][:stage],
     ]

@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -9,7 +10,7 @@ import time
 from pathlib import Path
 
 from cases import activity_examples, cases
-from tasks import LANGUAGES, ROOT
+from tasks import LANGUAGES, ROOT, interface
 
 AX = Path(os.environ.get("AXIOMC", ROOT / "target/debug/axiomc")).resolve()
 STRICT = "--profile=verified-release"
@@ -49,6 +50,11 @@ fn main() {
 }
 """
 CALLS = {
+    "inventory": """
+        let (a,b,c,d,e,f) = serde_json::from_str(&line).unwrap();
+        let s = solution::step(a,b,c,d,e,f);
+        serde_json::json!({"stock":s.stock,"left":s.left,"right":s.right,"accepted":s.accepted})
+    """,
     "cache": """
         let (a,b,c,d,e,f) = serde_json::from_str(&line).unwrap();
         serde_json::json!(solution::step(a,b,c,d,e,f))
@@ -69,7 +75,7 @@ class Rejected(Exception):
     pass
 
 
-def command(cwd, cmd, stdin="", timeout=60, axiom_check=False):
+def command(cwd, cmd, stdin="", timeout=60, axiom_check=False, input_names=()):
     try:
         result = subprocess.run(
             cmd,
@@ -90,7 +96,9 @@ def command(cwd, cmd, stdin="", timeout=60, axiom_check=False):
         if axiom_check and result.stdout:
             raise Rejected(
                 f"Verifier exited {result.returncode}. "
-                + repair_feedback(result.stdout, (cwd / cmd[2]).read_text())
+                + repair_feedback(
+                    result.stdout, (cwd / cmd[2]).read_text(), input_names
+                )
             )
         raise Rejected(
             (result.stderr + result.stdout)[:3000] or f"Exit {result.returncode}"
@@ -125,7 +133,13 @@ def strict_success(data):
     )
 
 
-def repair_feedback(stdout, source=""):
+def parameter_names(task):
+    """Read only the benchmark's public declaration, never a hidden test."""
+    params = interface(task).partition("pub fn ")[2].partition("(")[2].partition(")")[0]
+    return re.findall(r"\b(\w+)\s*:", params)
+
+
+def repair_feedback(stdout, source="", input_names=()):
     """Two complete error diagnostics. Drop warnings and the rest of the log."""
     try:
         data = json.loads(stdout)
@@ -156,9 +170,13 @@ def repair_feedback(stdout, source=""):
         if diag.get("solver_counterexample") is not None:
             model = diag["solver_counterexample"]
             if isinstance(model, dict):
+                # Stable sorting preserves the default ordering for all other keys.
+                bindings = sorted(
+                    model.items(), key=lambda pair: pair[0] not in input_names
+                )
                 item["solver_counterexample"] = {
                     k: str(v)[:120] if isinstance(v, str) else v
-                    for k, v in list(model.items())[:8]
+                    for k, v in bindings[:8]
                 }
                 if len(model) > 8:
                     item["omitted_bindings"] = len(model) - 8
@@ -168,10 +186,10 @@ def repair_feedback(stdout, source=""):
     return json.dumps({"status": data.get("status"), "diagnostics": kept})
 
 
-def build(cwd, task, lang, source):
+def build(cwd, task, lang, source, input_feedback=False):
     filename = "solution." + LANGUAGES[lang]
     (cwd / filename).write_text(source)
-    fn = "step" if task in ("sessions", "cache") else "calculate"
+    fn = "step" if task in ("sessions", "cache", "inventory") else "calculate"
     if lang == "python":
         (cwd / "driver.py").write_text(PY.replace("FUNCTION", fn))
         return [sys.executable, "-B", "-S", "driver.py"]
@@ -183,10 +201,14 @@ def build(cwd, task, lang, source):
         (cwd / "driver.cjs").write_text(JS.replace("FUNCTION", fn))
         return ["node", "driver.cjs"]
     if lang == "axiom":
+        names = parameter_names(task) if input_feedback else ()
         raw = command(
-            cwd, [AX, "check", filename, STRICT, "--format=json"], axiom_check=True
+            cwd,
+            [AX, "check", filename, STRICT, "--format=json"],
+            axiom_check=True,
+            input_names=names,
         )
-        feedback = repair_feedback(raw, source)
+        feedback = repair_feedback(raw, source, names)
         try:
             check = json.loads(raw)
         except ValueError:
@@ -225,7 +247,7 @@ def compare(rows, output):
     return errors
 
 
-def evaluate(folder, task, lang, stage, activity_check=False):
+def evaluate(folder, task, lang, stage, activity_check=False, input_feedback=False):
     source = (folder / ("solution." + LANGUAGES[lang])).read_text()
     rows = cases(task, stage)
     public = [r for r in rows if r[0] == "public"]
@@ -241,7 +263,7 @@ def evaluate(folder, task, lang, stage, activity_check=False):
     with tempfile.TemporaryDirectory() as tmp:
         cwd = Path(tmp)
         try:
-            cmd = build(cwd, task, lang, source)
+            cmd = build(cwd, task, lang, source, input_feedback=input_feedback)
 
             def run(batch):
                 data = "".join(json.dumps(row) + "\n" for _, row, _ in batch)

@@ -185,3 +185,24 @@ First-response results include automatic syntax edits. One conditional draft nee
 **Decision.** Pair matching rejects duplicate pairs and requires a fallback. Ordinary branches with equally explicit guidance achieve the same accuracy here. The five stage-three responses use 3,400 output tokens with pair syntax and 3,359 with conditionals. Keep both available. Prioritize making the one-case-per-outcome instruction reusable and test it on unseen transitions before extending the syntax. This experiment does not establish general parity or superiority.
 
 [Stage data](results/pair-match-stages.csv) · [Proof and audit records](results/pair-match-attempts.csv)
+
+## Review 7 · 19 December 2026 · inventory conservation
+
+**Transfer to a new component.** Axiom 0.9.1 debug build `54f5272d268928fffeeaac1fb81aa8660e4cc0c188df2e522a29bba368e7c09d`, Z3 5.5.0. The public requirements and fixed postconditions for the warehouse are written before generation. A separate ledger tests every valid balance triple, introduced event, slot and quantity. A reference implementation passes all 34,800 cases including the three public examples. Strict verification succeeds and the audit kills 50 of 50 generated mutations.
+
+One GPT-6 Luna pilot per language completes all three stages. Python and Rust pass all three on the first response, TypeScript two and Axiom one. TypeScript fails the public replacement example and repairs it. Axiom's first draft counts a reservation against total capacity twice. Its stage-three draft permits a replacement above the order limit. The verifier catches both and Luna repairs both. The three accepted Axiom submissions kill 133 of 133 generated mutations combined. The two rejected drafts remain failed evidence. The pilot establishes that the harness works and does not support a language ranking.
+
+**Root cause review.** The contract experiments, pair matching and warehouse pilot all involve translating rules into branches. The session failures combine inputs with different outcomes. Inventory failures misapply limits, even in syntactically valid code. A useful test is whether a short explanation of the quantity being conserved improves first-response correctness without adding syntax. Compare fresh trials with identical fixed contracts, reference, solver, syntax repair and one model repair per stage, varying only the appended guidance. Keep the exploratory pilot separate.
+
+| Fresh Luna inventory trials | First-response stages | Stages after repairs | Complete trials |
+| --- | ---: | ---: | ---: |
+| Standard reference | 8/9 | 9/9 | 3/3 |
+| Appended balance guidance | 5/9 | 7/9 | 2/3 |
+
+The extra guidance stays out of the default reference. Three trials per arm give little precision. One guided run rejects valid cancellations by counting the transferred quantity twice. The error persists after repair and propagates into the next stage. Four accepted submissions in the guided arm have five surviving mutations in total. Changing an extra slot check from at most 3 to below 3 makes no difference because slot 3 is already invalid for every event. The audit still reports survivors.
+
+**Feedback experiment.** The benchmark's eight-binding limit keeps only two of six arguments in all 14 displayed counterexamples from nine rejected drafts. Prioritizing public argument names retains all six in every case. For a paired comparison, reuse the seven failed first drafts that received repairs, preserve all earlier history and replace just the feedback ordering. Each replacement gets one attempt. The original three runs and their grades remain frozen. Replacement attempts are independent repair measurements, so a later stage retains its original history even when a different earlier repair succeeds.
+
+[Stage results](results/inventory-stages.csv) · [Axiom evidence](results/inventory-attempts.csv) · [Counterexample coverage](results/inventory-feedback.csv)
+
+**Decision.** [Input-first repairs](results/inventory-repairs.csv) pass 4/7 compared with 5/7 originally. Both earlier failures persist, and the pilot's initial reservation draft loses its successful repair. The one surviving mutation in a successful replacement again changes a redundant slot guard. No specification comparison requires approval. The sample is small and model responses vary. Keep input-first feedback opt-in. Showing more relevant values alone does not demonstrate more reliable repair. A follow-up should check whether agents can interpret a concrete failing request alongside the expected and actual balances without any hidden-test disclosure.

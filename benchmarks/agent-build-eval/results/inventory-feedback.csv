@@ -1,0 +1,15 @@
+run,trial,turn,line,original_inputs,prioritized_inputs
+inventory-balance,1,s2t0,8,2,6
+inventory-balance,1,s2t0,9,2,6
+inventory-balance,1,s2t1,8,2,6
+inventory-balance,1,s2t1,9,2,6
+inventory-balance,1,s3t0,8,2,6
+inventory-balance,1,s3t0,9,2,6
+inventory-balance,1,s3t1,19,2,6
+inventory-balance,1,s3t1,20,2,6
+inventory-balance,2,s3t0,21,2,6
+inventory-balance,3,s3t0,21,2,6
+inventory-control,2,s2t0,15,2,6
+inventory-pilot,1,s1t0,5,2,6
+inventory-pilot,1,s1t0,6,2,6
+inventory-pilot,1,s3t0,21,2,6

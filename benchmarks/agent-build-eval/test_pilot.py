@@ -560,14 +560,20 @@ class FixedRules(unittest.TestCase):
             target = TRANSITIONS[event][current[key] - 2]
             self.assertEqual(target is not None, expected["accepted"])
             self.assertEqual(target or current[key], expected["sessions"][key])
-        for task, counts in [("sessions", [12, 18, 30]), ("cache", [2, 5, 10])]:
+        for task, counts in [
+            ("sessions", [12, 18, 30]),
+            ("cache", [2, 5, 10]),
+            ("inventory", [6, 11, 17]),
+        ]:
             previous = ""
             for stage, count in enumerate(counts, 1):
                 policy = RULES[task]
                 declaration = policy.prefix(stage)
                 self.assertTrue(declaration.startswith(previous))
                 self.assertTrue(declaration.endswith("{\n"))
-                self.assertNotIn("requires", declaration)
+                self.assertEqual(
+                    declaration.count("requires ("), 2 if task == "inventory" else 0
+                )
                 self.assertEqual(count, declaration.count("ensures ("))
                 previous = declaration.removesuffix("{\n")
                 for lang in LANGUAGES:
@@ -639,3 +645,70 @@ class FixedRules(unittest.TestCase):
                         self.assertEqual(
                             "match (action, current)" in hinted, mode == "pair_match"
                         )
+
+    def test_inventory_conservation_and_atomicity(self):
+        rows = cases("inventory", 3)
+        self.assertEqual(len(rows), 145 * 6 * 4 * 10)
+        self.assertEqual(len({args for _, args, _ in rows}), len(rows))
+        for _, args, out in rows:
+            stock, left, right, event, slot, qty = args
+            balances = out["stock"], out["left"], out["right"]
+            self.assertEqual(out["accepted"], balances != args[:3])
+            self.assertGreaterEqual(min(balances), 0)
+            self.assertLessEqual(max(balances[1:]), 5)
+            self.assertLessEqual(sum(balances), 8)
+            if out["accepted"]:
+                self.assertGreater(qty, 0)
+                self.assertIn(slot, (0,) if event == 4 else (1, 2))
+                change = {3: -qty, 4: qty}.get(event, 0)
+                self.assertEqual(sum(balances), stock + left + right + change)
+                if event in (1, 2, 3, 6):
+                    self.assertEqual(balances[3 - slot], args[3 - slot])
+                if event == 6:
+                    self.assertEqual(balances[slot], qty)
+
+    def test_inventory_rejections_and_reversals(self):
+        from cases import inventory
+
+        state = (8, 0, 0)
+        for request, expected in [
+            ((1, 1, 5), (3, 5, 0, True)),
+            ((1, 2, 4), (3, 5, 0, False)),
+            ((5, 1, 3), (3, 2, 3, True)),
+            ((6, 2, 3), (3, 2, 3, False)),
+            ((6, 2, 1), (5, 2, 1, True)),
+            ((3, 1, 2), (5, 0, 1, True)),
+            ((4, 0, 3), (5, 0, 1, False)),
+            ((4, 0, 2), (7, 0, 1, True)),
+            ((2, 2, 1), (8, 0, 0, True)),
+        ]:
+            result = inventory(*state, *request)
+            state = result["stock"], result["left"], result["right"]
+            self.assertEqual((*state, result["accepted"]), expected)
+
+    def test_input_feedback_keeps_public_arguments_and_preserves_verdict(self):
+        from grade import parameter_names
+
+        names = parameter_names("inventory")
+        self.assertEqual(names, ["stock", "left", "right", "event", "slot", "qty"])
+        self.assertEqual(
+            parameter_names("sessions"), ["server", "sessions", "event", "key"]
+        )
+        model = {f"internal{i}": i for i in range(8)}
+        model.update(dict.fromkeys(names, 0))
+        raw = json.dumps(
+            {
+                "status": "error",
+                "diagnostics": [{"id": "AX-PROOF-001", "solver_counterexample": model}],
+            }
+        )
+        original = json.loads(repair_feedback(raw))
+        prioritized = json.loads(repair_feedback(raw, input_names=names))
+        self.assertEqual(original["status"], prioritized["status"])
+        self.assertNotIn("qty", original["diagnostics"][0]["solver_counterexample"])
+        diag = prioritized["diagnostics"][0]
+        self.assertEqual(diag["id"], "AX-PROOF-001")
+        self.assertEqual(diag["omitted_bindings"], 6)
+        self.assertEqual(len(diag["solver_counterexample"]), 8)
+        for name in names:
+            self.assertEqual(diag["solver_counterexample"][name], 0)

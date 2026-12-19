@@ -2,7 +2,7 @@
 
 Can a model deliver correct software more reliably in Axiom than in Python, strict TypeScript or Rust? The pilot scores working code against independent behavioral tests, then measures regressions, token use, time and source size. See [the pilot results](RESULTS.md).
 
-The [actual prompts](tasks.py) use two pure components. [TASK.md](TASK.md) is the original design sketch. The prompts resolve its ambiguous event rules and use native interfaces in every language.
+The [actual prompts](tasks.py) use two default components, with cache and inventory available separately. [TASK.md](TASK.md) is the original design sketch. The prompts resolve its ambiguous event rules and use native interfaces in every language.
 
 | Stage | Money | Sessions |
 | --- | --- | --- |
@@ -86,7 +86,7 @@ Add `--syntax-fix` to **generate** to try mechanical Axiom edits before grading.
 
 ### Fixed public rules
 
-Use `--fixed-rules` with one task, `--tasks sessions` or `--tasks cache`, on generation, grading and reporting. Cache is opt-in and keeps the default matrix unchanged. It adds strict freshness, background refresh and stale fallback after failure across three stages. Each language receives the same public rules. Axiom supplies a function body inside a fixed declaration with cumulative postconditions. The runner snapshots the public rules and checks that the fixed prefix survives edits. The independent oracle stays in `cases.py`.
+Use `--fixed-rules` with one of `--tasks sessions`, `--tasks cache` or `--tasks inventory` on generation, grading and reporting. Cache is opt-in and keeps the default matrix unchanged. It adds strict freshness, background refresh and stale fallback after failure across three stages. Each language receives the same public rules. Axiom supplies a function body inside a fixed declaration with cumulative postconditions. The runner snapshots the public rules and checks that the fixed prefix survives edits. The independent oracle stays in `cases.py`.
 
 For example, run generation and grading separately as above, then report and inspect proof evidence.
 
@@ -102,3 +102,27 @@ Add `--rule-feedback` to the sessions grading command in a separate run to rende
 ### Transition syntax comparison
 
 Use `--pair-match` or `--pair-if` on **generate** with `--tasks sessions --fixed-rules` and Axiom. Each adds a stage-three example with unrelated values and asks for one row or branch per accepted pair. The first two prompts are unchanged. The options are mutually exclusive. Use the same reference, activity checks and repair budget in separate directories. The agent instructions in the reference also matter. Use a reference without a pair example to isolate the extra hint.
+
+### Inventory pilot
+
+Use `--tasks inventory --fixed-rules` for the two-order warehouse. Stage one reserves and cancels quantities, stage two adds shipping and receipts, and stage three adds transfers and replacement quantities. The public [contracts](inventory_contract.py) describe the accepted and rejected outcomes separately. The [oracle](cases.py) moves units between four accounts, including unused capacity. The two implementations share no decision code.
+
+The final suite enumerates 145 valid balance triples, six events, four slot values and ten quantities. Three of the 34,800 cases are public. Each call starts from a supplied state. The suite checks atomic rejection, conservation and capacity across the bounded input domain. It does not exercise persistence, concurrency or an external warehouse service.
+
+For a single trial per language, run the following from this directory. Run generation and grading in separate environments as described above.
+
+```sh
+python3 -B run.py generate runs/warehouse --models gpt-6-luna --tasks inventory --trials 1 --fixed-rules --syntax-fix --jobs 4 --follow
+python3 -B run.py grade runs/warehouse --models gpt-6-luna --tasks inventory --trials 1 --fixed-rules --jobs 3 --follow
+python3 -B run.py report runs/warehouse --models gpt-6-luna --tasks inventory --trials 1 --fixed-rules
+python3 -B verify_artifacts.py runs/warehouse
+```
+
+To test [balance guidance](balance-guidance.txt), generate a separate Axiom run with the same fixed rules and a reference that appends the guidance. Use the saved control reference to avoid other prompt differences. Keep each run in its own directory, with the same model, repair budget and number of trials.
+
+```sh
+cat runs/warehouse/reference.txt balance-guidance.txt > runs/warehouse-balance.txt
+python3 -B run.py generate runs/warehouse-guided --models gpt-6-luna --tasks inventory --languages axiom --trials 3 --fixed-rules --syntax-fix --reference runs/warehouse-balance.txt --jobs 3 --follow
+```
+
+For a separate repair experiment, add `--input-feedback` to **grade** in a fresh Axiom run. It prioritizes public function parameters within the eight solver bindings shown per diagnostic. It changes neither the proof verdict nor the repair budget. Use either this option or `--rule-feedback` to keep the comparison interpretable.
