@@ -43,3 +43,12 @@ cargo test --workspace
 - All crates target MSRV **Rust 1.85** (`rust-version = "1.85"` in workspace `Cargo.toml`).
 - Keep `README.md`, `benchmarks/README.md` and `docs/` in the present tense. Describe supported behavior and limitations. Keep release history and comparisons with older Axiom revisions out of these pages.
 - Name the compiler version used for published benchmark results. Rerun the relevant checks with that build before updating the version label.
+
+## Agent benchmark reviews
+
+For work on agent reliability, use the frozen pilots and comparison instructions in
+[the benchmark guide](benchmarks/agent-build-eval/README.md). Record the change category,
+hypothesis, evidence and decision in [the experiment log](benchmarks/agent-build-eval/EXPERIMENTS.md).
+Review the last three changes together after every third experiment, or sooner when
+the same failure recurs. Check whether several symptoms share a cause in the language,
+compiler, guidance, or benchmark. Keep frozen-source replays separate from fresh model runs.

@@ -1,0 +1,28 @@
+Axiom 0.9.1 pure library subset
+Use the supplied public signature exactly. Example with a record and a total contract:
+
+struct Counter { value: U64, changed: Bool }
+pub fn bump(n: U64) -> Counter
+    ensures (result.changed == (n < 100) and
+             (not result.changed or result.value == n + 1) and
+             (result.changed or result.value == n))
+{
+    let next: U64 = n;
+    if (n < 100) { next = n + 1; }
+    return Counter { value: next, changed: n < 100 };
+}
+
+Use explicit types, semicolons and return. Conditions need parentheses. No shadowing, recursion, methods or ternaries. Use == or != for strings. utf8_len(s) returns U64.
+Use ensures on public results. Specify when success is required as well as what success produces. Callers see callee contracts. Never restrict valid inputs to simplify proofs.
+Collections are values. Assign the returned map or list. Type arguments always close with ].
+map_new() -> Map[K, V]
+map_insert(m, k, v), map_remove(m, k) -> Map[K, V]
+map_contains(m, k) -> Bool
+map_get(m, k) -> Option[V]
+map_len(m) -> U64
+list_new(), list_push(xs, v) -> List[T]
+list_len(xs) -> U64
+list_get(xs, i) -> Option[T]
+match (opt) { Some(v) => { return v; }, None => { return 0; } }
+Prove is_some(opt) before unwrap_some(opt). Prove unsigned bounds before arithmetic.
+while (i < n) invariant (i <= n) decreases (n - i) { i = i + 1; }

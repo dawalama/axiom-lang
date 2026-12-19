@@ -1263,6 +1263,15 @@ fn encoded_len(s: Str) -> U64 ensures (result == str_len(s)) {
 fn verify_matrix() -> Unit {
     assert(encoded_len("é🙂") == 6);
     assert(utf8_len(str_append("é", "a")) == 3);
+    let empty: List[U64] = list_new();
+    let first: List[U64] = list_push(empty, 7);
+    let pair: List[U64] = list_push(first, 9);
+    assert(list_len(empty) == 0 and list_len(pair) == 2);
+    assert(is_none(list_get(first, 1)));
+    assert(unwrap_some(list_get(pair, 0)) == 7);
+    assert(unwrap_some(list_get(pair, 1)) == 9);
+    assert(is_none(list_get(pair, 4294967296)));
+    assert(is_none(list_get(pair, 18446744073709551615)));
 "#,
     );
     let widths = [
@@ -1390,4 +1399,134 @@ fn diff_and_check_compat_require_approval_for_nested_refinement_and_spec_helper_
         .unwrap()
         .iter()
         .any(|d| d["id"] == "AX-COMPAT-006"));
+}
+
+#[test]
+fn agent_reports_preserve_exit_status_counts_and_verification_scope() {
+    let tmp = unique_temp_dir("agent_report");
+    let path = tmp.join("probe.ax");
+    for (code, expected) in [
+        ("fn f() -> U64 ensures (result == 7) { return 7; } pub fn api() -> U64 { return f(); }", 0),
+        ("fn f() -> U64 { let mut x: U64 = 0; return x; }", 1),
+        ("fn f(x: U64) -> U64 ensures (result > 5) ensures (result > 6) ensures (result > 7) { return x; }", 1),
+    ] {
+        fs::write(&path, code).unwrap();
+        let run = |format: &str| {
+            let out = Command::new(axiomc())
+                .arg("check").arg(&path).args(["--profile=verified-release",format])
+                .output().unwrap();
+            assert_eq!(out.status.code(), Some(expected), "{out:?}");
+            serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+        };
+        let full = run("--format=json");
+        let short = run("--format=agent");
+        for field in ["status","verification","verification_manifest"] {
+            assert_eq!(short[field],full[field]);
+        }
+        if expected == 0 {
+            assert_eq!(short["public_without_ensures"], serde_json::json!(["api"]));
+            assert_eq!(full["public_without_ensures"], short["public_without_ensures"]);
+        } else if code.contains("let mut") {
+            assert!(short.get("public_without_ensures").is_none());
+        }
+        let count = full["diagnostics"].as_array().unwrap().len();
+        assert_eq!(short["diagnostics"].as_array().unwrap().len(),count.min(2));
+        assert_eq!(short["omitted_diagnostics"],count.saturating_sub(2));
+        if code.contains("result > 5") {
+            assert_eq!(short["diagnostic_counts"]["AX-PROOF-001"],3);
+            assert!(short["diagnostics"][0]["solver_counterexample"].get("x").is_some());
+        }
+    }
+    fs::remove_dir_all(tmp).unwrap();
+}
+
+#[test]
+fn fix_previews_source_without_claiming_verification_and_refuses_partial_writes() {
+    let dir = std::env::temp_dir().join(format!("axiom_fix_{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("draft.ax");
+    let run = |args: &[&str]| {
+        Command::new(axiomc())
+            .arg("fix")
+            .arg(&path)
+            .arg("--format=json")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let draft = "fn f(xs: List[U64>) -> U64 ensures (result == 1) { return 0; }";
+    fs::write(&path, draft).unwrap();
+    let preview = run(&[]);
+    assert!(preview.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&preview.stdout).unwrap();
+    let fixed = draft.replace("U64>", "U64]");
+    assert_eq!(json["status"], "parsed");
+    assert_eq!(json["fixed_source"], fixed);
+    assert!(json.get("verification").is_none());
+    assert_eq!(fs::read_to_string(&path).unwrap(), draft);
+    assert!(run(&["--in-place"]).status.success());
+    assert_eq!(fs::read_to_string(&path).unwrap(), fixed);
+    let check = Command::new(axiomc())
+        .arg("check")
+        .arg(&path)
+        .args(["--profile=verified-release", "--format=json"])
+        .output()
+        .unwrap();
+    assert!(!check.status.success());
+    assert!(String::from_utf8_lossy(&check.stdout).contains("AX-PROOF-001"));
+    let broken = draft.replace("0;", "0");
+    fs::write(&path, &broken).unwrap();
+    let error = run(&["--in-place"]);
+    assert_eq!(error.status.code(), Some(1));
+    let json: serde_json::Value = serde_json::from_slice(&error.stdout).unwrap();
+    assert_eq!(json["status"], "error");
+    assert_eq!(json["in_place"], false);
+    assert_eq!(fs::read_to_string(&path).unwrap(), broken);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn patch_rejects_generated_pair_guards_but_accepts_row_literals() {
+    let dir = unique_temp_dir("pair_patch");
+    let source =
+        "fn f(a: U64, b: U64) -> U64 { match (a,b) { (7,2) => {return 1;} _ => {return 0;} } }";
+    let path = dir.join("pair.ax");
+    fs::write(&path, source).unwrap();
+    let parsed = axiom_parser::parse(source);
+    let axiom_ast::Item::Fn(f) = &parsed.program.items[0] else {
+        panic!()
+    };
+    let axiom_ast::StmtKind::If { cond, .. } = &f.body.stmts[0].kind else {
+        panic!()
+    };
+    let mut literal = None;
+    parsed.program.visit_exprs(&mut |e| {
+        if matches!(e.kind, axiom_ast::ExprKind::IntLit { value: 7 }) {
+            literal = Some(e.id);
+        }
+    });
+    for (id, ok) in [(cond.id, false), (literal.unwrap(), true)] {
+        let output = Command::new(axiomc())
+            .current_dir(&dir)
+            .args([
+                "patch",
+                "pair.ax",
+                "--node",
+                &id.to_string(),
+                "--expr",
+                "8",
+                "--in-place",
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.success(), ok);
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            if ok {
+                source.replace("(7,2)", "(8,2)")
+            } else {
+                source.to_owned()
+            }
+        );
+    }
 }

@@ -1,0 +1,409 @@
+"""Generate isolated submissions, then grade them in a separate invocation."""
+
+import argparse
+import json
+import re
+import subprocess
+import tempfile
+import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from pathlib import Path
+
+import tasks
+from tasks import LANGUAGES, STAGES, prompt
+
+
+def save(path, data):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2))
+    tmp.replace(path)
+
+
+def codex(folder, model, message):
+    cmd = [
+        "codex",
+        "exec",
+        "--ignore-user-config",
+        "--ephemeral",
+        "--skip-git-repo-check",
+        "-s",
+        "read-only",
+        "-m",
+        model,
+        "--json",
+        "-",
+    ]
+    with tempfile.TemporaryDirectory() as cwd:
+        result = subprocess.run(
+            cmd, cwd=cwd, input=message, capture_output=True, text=True, timeout=300
+        )
+    (folder / "events.jsonl").write_text(result.stdout)
+    (folder / "stderr.txt").write_text(result.stderr)
+    result.check_returncode()
+    events = [json.loads(line) for line in result.stdout.splitlines()]
+    items = [e["item"] for e in events if e["type"] == "item.completed"]
+    if any(i["type"] not in ("reasoning", "agent_message") for i in items):
+        raise ValueError("Unexpected tool use")
+    if events[-1]["type"] != "turn.completed":
+        raise ValueError("Incomplete model response")
+    usage = events[-1]["usage"]
+    answers = [i["text"] for i in items if i["type"] == "agent_message"]
+    return answers[-1], dict(
+        input=usage["input_tokens"],
+        cached=usage["cached_input_tokens"],
+        output=usage["output_tokens"],
+    )
+
+
+def fix_draft(folder, source):
+    """Keep the original draft. The normal grading path still checks the result."""
+    from grade import AX
+
+    draft = folder / "draft.txt"
+    draft.write_text(source)
+    proc = subprocess.run(
+        [AX, "fix", draft, "--format=json"], capture_output=True, text=True, timeout=15
+    )
+    report = json.loads(proc.stdout)
+    save(folder / "fix.json", report)
+    if (
+        proc.returncode == 1
+        and report.get("status") == "error"
+        and report.get("diagnostics")
+    ):
+        return source
+    if (
+        proc.returncode
+        or report.get("status") != "parsed"
+        or not isinstance(report.get("fixes_applied"), list)
+    ):
+        raise ValueError(f"Invalid syntax repair response at {folder}")
+    if not report["fixes_applied"]:
+        return source
+    fixed = report["fixed_source"]
+    if not isinstance(fixed, str) or not fixed.strip():
+        raise ValueError(f"Missing repaired source at {folder}")
+    return fixed
+
+
+def generate(
+    folder,
+    task,
+    lang,
+    stage,
+    model,
+    seed,
+    previous,
+    feedback,
+    syntax_card,
+    fixed=False,
+    optional_contracts=False,
+    syntax_fix=False,
+    fixed_rules=False,
+    pair_match=False,
+    pair_if=False,
+):
+    message = "Use no tools. " + prompt(
+        task,
+        lang,
+        stage,
+        previous,
+        feedback,
+        syntax_card,
+        fixed,
+        optional_contracts,
+        fixed_rules,
+        pair_match,
+        pair_if,
+    )
+    if folder.exists():
+        if (folder / "prompt.txt").read_text() != message:
+            raise ValueError(f"Prompt mismatch at {folder}")
+        # Retain failed provider responses separately from the successful attempt.
+        folder.rename(folder.with_name(f"failed-{folder.name}-{time.time_ns()}"))
+    folder.mkdir(parents=True)
+    (folder / "prompt.txt").write_text(message)
+    start = time.monotonic()
+    if model.startswith("ollama:"):
+        from generate import ollama
+
+        source, usage = ollama(folder, model[7:], message, seed)
+    elif model.startswith("grok:") or model.startswith("grok-"):
+        from generate import grok
+
+        name = model.split(":", 1)[1] if model.startswith("grok:") else model
+        source, usage = grok(folder, name, message)
+    else:
+        source, usage = codex(folder, model, message)
+    block = re.search(r"```[^\n]*\n(.*?)```", source, re.S)
+    if block:
+        source = block[1]
+    if fixed:
+        source = tasks.interface(task) + source
+    source += "\n"
+    if fixed_rules and lang == "axiom":
+        prefix = tasks.RULES[task].prefix
+
+        source = prefix(stage) + source + "}\n"
+    if syntax_fix and lang == "axiom":
+        source = fix_draft(folder, source)
+    usage.update(seconds=time.monotonic() - start, model=model)
+    (folder / ("solution." + LANGUAGES[lang])).write_text(source)
+    save(folder / "usage.json", usage)
+
+
+def work(args, job):
+    model, task, lang, trial = job
+    root = args.out / model / task / lang / str(trial)
+    filename = "solution." + LANGUAGES[lang]
+    previous = ""
+    for stage in range(1, args.stages + 1):
+        feedback = ""
+        for turn in range(args.turns):
+            folder = root / f"s{stage}t{turn}"
+            if not (folder / "usage.json").exists():
+                if args.action != "generate":
+                    return
+                print("Generating", folder, flush=True)
+                generate(
+                    folder,
+                    task,
+                    lang,
+                    stage,
+                    model,
+                    1000 * trial + 10 * stage + turn,
+                    previous,
+                    feedback,
+                    not args.no_syntax_card,
+                    args.fixed_interface,
+                    args.optional_contracts,
+                    args.syntax_fix,
+                    args.fixed_rules,
+                    args.pair_match,
+                    args.pair_if,
+                )
+            previous = (folder / filename).read_text()
+            if args.fixed_rules and lang == "axiom":
+                prefix = tasks.RULES[task].prefix
+
+                if not previous.startswith(prefix(stage)):
+                    raise ValueError(f"Missing fixed postconditions at {folder}")
+                previous = previous[len(prefix(stage)) :].removesuffix("}\n")
+            report = folder / "grade.json"
+            if not report.exists():
+                if args.action != "grade":
+                    return
+                from grade import evaluate
+
+                print("Grading", folder, flush=True)
+                scores = evaluate(
+                    folder, task, lang, stage, activity_check=args.activity_check
+                )
+                if args.rule_feedback and stage == 3 and lang == "axiom":
+                    scores["rule_feedback"] = True
+                    if scores["status"] == "build_or_public_error":
+                        from verify_artifacts import invoke, STRICT
+                        from session_contract import activity_feedback
+
+                        check = invoke(
+                            folder, "check", "check", folder / filename, STRICT
+                        )
+                        if check["exit_code"] == 1:
+                            feedback_text = activity_feedback(
+                                check["result"].get("diagnostics", [])
+                            )
+                            if feedback_text:
+                                scores["public_feedback"] = feedback_text
+                scores["activity_check"] = args.activity_check
+                save(report, scores)
+            scores = json.loads(report.read_text())
+            if (
+                args.action == "grade"
+                and scores.get("activity_check", False) != args.activity_check
+                and task == "sessions"
+                and stage == 3
+            ):
+                raise ValueError(
+                    "Use a fresh directory when changing public activity checks"
+                )
+            if (
+                args.action == "grade"
+                and lang == "axiom"
+                and stage == 3
+                and scores.get("rule_feedback", False) != args.rule_feedback
+            ):
+                raise ValueError("Use a fresh directory when changing rule feedback")
+            feedback = scores["public_feedback"]
+            if not feedback:
+                break
+    return True
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=["generate", "grade", "report"])
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--models", nargs="+", default=["gpt-6-luna", "gpt-6.3-astra"])
+    parser.add_argument(
+        "--tasks", nargs="+", choices=STAGES, default=["money", "sessions"]
+    )
+    parser.add_argument(
+        "--languages", nargs="+", choices=LANGUAGES, default=list(LANGUAGES)
+    )
+    parser.add_argument("--trials", type=int, default=5)
+    parser.add_argument("--stages", type=int, choices=[1, 2, 3], default=3)
+    parser.add_argument("--turns", type=int, default=2)
+    parser.add_argument("--fixed-interface", action="store_true")
+    parser.add_argument(
+        "--syntax-fix",
+        action="store_true",
+        help="Apply parser repairs during Axiom generation",
+    )
+    parser.add_argument("--fixed-rules", "--session-rules", action="store_true")
+    transitions = parser.add_mutually_exclusive_group()
+    transitions.add_argument("--pair-match", action="store_true")
+    transitions.add_argument("--pair-if", action="store_true")
+    parser.add_argument("--rule-feedback", action="store_true")
+    parser.add_argument("--optional-contracts", action="store_true")
+    parser.add_argument(
+        "--activity-check",
+        action="store_true",
+        help="Grade sessions with the extra public activity property",
+    )
+    parser.add_argument("--reference", type=Path)
+    parser.add_argument("--no-syntax-card", action="store_true")
+    parser.add_argument("--follow", action="store_true")
+    parser.add_argument("--jobs", type=int, default=1)
+    args = parser.parse_args()
+    if (
+        any(not re.fullmatch(r"[\w][\w.:-]*", m) for m in args.models)
+        or min(args.trials, args.turns) < 1
+    ):
+        parser.error("Invalid model name or counts")
+    jobs = [
+        (m, t, language, i)
+        for m in args.models
+        for t in args.tasks
+        for language in args.languages
+        for i in range(1, args.trials + 1)
+    ]
+    if args.rule_feedback and (
+        not args.fixed_rules or args.tasks != ["sessions"] or args.action != "grade"
+    ):
+        parser.error("--rule-feedback is for grading fixed session rules")
+    if (args.pair_match or args.pair_if) and (
+        args.action != "generate"
+        or args.tasks != ["sessions"]
+        or "axiom" not in args.languages
+    ):
+        parser.error("--pair-match and --pair-if are for generating Axiom sessions")
+    if args.fixed_rules and (
+        len(args.tasks) != 1
+        or args.tasks[0] not in tasks.RULES
+        or args.fixed_interface
+        or args.optional_contracts
+    ):
+        parser.error(
+            "--fixed-rules requires sessions or cache alone without other contract modes"
+        )
+    if args.optional_contracts and (
+        args.fixed_interface or "axiom" not in args.languages
+    ):
+        parser.error("--optional-contracts requires Axiom without --fixed-interface")
+    if args.fixed_interface and args.languages != ["axiom"]:
+        parser.error("--fixed-interface requires --languages axiom")
+    rules = args.out / (
+        "cache-rules.json" if args.tasks == ["cache"] else "session-rules.json"
+    )
+    if any(path != rules for path in args.out.glob("*-rules.json")):
+        parser.error("Use the task saved with the fixed rules")
+    if args.fixed_rules or rules.exists():
+        if not args.fixed_rules:
+            parser.error("Use --fixed-rules for this run")
+        policy = tasks.RULES[args.tasks[0]]
+
+        snapshot = [[policy.public_rules(i), policy.prefix(i)] for i in (1, 2, 3)]
+        if args.action == "generate" and not rules.exists():
+            if any(args.out.glob("*/*/*/*/s*t*/prompt.txt")):
+                parser.error("Use a fresh directory for session rules")
+            args.out.mkdir(parents=True, exist_ok=True)
+            save(rules, snapshot)
+        if not rules.exists() or json.loads(rules.read_text()) != snapshot:
+            parser.error("Missing or changed fixed rules")
+        if args.action == "report":
+            for path in args.out.glob("*/*/axiom/*/s*t*/solution.ax"):
+                stage = int(path.parent.name[1])
+                if not path.read_text().startswith(policy.prefix(stage)):
+                    parser.error(f"Missing fixed postconditions at {path}")
+    if args.action == "report":
+        from report import report
+
+        report(args, jobs)
+        return
+    if args.action == "generate" and "axiom" in args.languages:
+        # Reuse the exact reference for every request in a multi-hour run.
+        args.out.mkdir(parents=True, exist_ok=True)
+        ref = args.out / "reference.txt"
+        reference = args.reference.read_text() if args.reference else tasks.REFERENCE
+        if not reference.strip():
+            parser.error("Empty Axiom reference")
+        if not ref.exists():
+            ref.write_text(reference)
+        elif args.reference and ref.read_text() != reference:
+            parser.error("Reference differs from the saved run")
+        tasks.REFERENCE = ref.read_text()
+        mode = args.out / "generation.json"
+        settings = dict(
+            fixed_interface=args.fixed_interface, syntax_card=not args.no_syntax_card
+        )
+        if args.pair_if:
+            settings["pair_if"] = True
+        if args.pair_match:
+            settings["pair_match"] = True
+        if args.syntax_fix:
+            settings["syntax_fix"] = True
+        if args.optional_contracts:
+            settings["optional_contracts"] = True
+        if mode.exists() and json.loads(mode.read_text()) != settings:
+            parser.error("Generation options differ from the saved run")
+        if not mode.exists():
+            if (
+                args.fixed_interface
+                or args.optional_contracts
+                or args.syntax_fix
+                or args.pair_match
+                or args.pair_if
+            ) and any(args.out.glob("*/*/axiom/*/s*t*/prompt.txt")):
+                parser.error("Use a fresh directory for this prompt change")
+            save(mode, settings)
+    schedule(args, jobs)
+
+
+def schedule(args, jobs):
+    """Requeue unfinished trials independently so one slow request cannot stall a batch."""
+    deadline = time.monotonic() + 3600
+    with ThreadPoolExecutor(args.jobs) as executor:
+        pending = {executor.submit(work, args, job): job for job in jobs}
+        waiting = []
+        next_poll = time.monotonic() + 2
+        while pending or waiting:
+            timeout = max(0, next_poll - time.monotonic())
+            if not pending:
+                time.sleep(timeout)
+            completed, _ = wait(pending, timeout=timeout, return_when=FIRST_COMPLETED)
+            for future in completed:
+                job = pending.pop(future)
+                if not future.result() and args.follow:
+                    waiting.append(job)
+            if time.monotonic() >= next_poll:
+                if waiting and time.monotonic() > deadline:
+                    raise SystemExit("Timed out waiting for the other process")
+                pending.update(
+                    {executor.submit(work, args, job): job for job in waiting}
+                )
+                waiting.clear()
+                next_poll = time.monotonic() + 2
+
+
+if __name__ == "__main__":
+    main()

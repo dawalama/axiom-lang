@@ -33,7 +33,7 @@ const HELP: &str = "\
 axiomc - the Axiom compiler
 
 Usage:
-  axiomc check <file.ax> [--profile=dev|verified-release] [--compat-base <old.ax>] [--format=json] [--no-proofs] [--strict-termination] [--prove-overflow] [--timeout-ms N]
+  axiomc check <file.ax> [--profile=dev|verified-release] [--compat-base <old.ax>] [--format=json|agent] [--no-proofs] [--strict-termination] [--prove-overflow] [--timeout-ms N]
   axiomc check-compat <old.ax> <new.ax> [--format=json] [--timeout-ms N]
   axiomc diff <old.ax> <new.ax> [--format=json] [--timeout-ms N]
   axiomc query <summary|contract|callers|capabilities> <file.ax> [fn_name]
@@ -90,6 +90,7 @@ fn main() {
 struct Flags {
     file: Option<PathBuf>,
     format_json: bool,
+    agent: bool,
     no_proofs: bool,
     strict_termination: bool,
     prove_overflow: bool,
@@ -101,12 +102,12 @@ struct Flags {
     run: bool,
 }
 
-fn parse_flags(args: &[String], run: bool) -> Result<Flags, String> {
+fn parse_flags(args: &[String], command: &str) -> Result<Flags, String> {
     let mut flags = Flags {
         timeout_ms: 5_000,
         target: "native".to_string(),
         profile: "dev".to_string(),
-        run,
+        run: command == "run",
         ..Flags::default()
     };
     let mut index = 0;
@@ -128,10 +129,10 @@ fn parse_flags(args: &[String], run: bool) -> Result<Flags, String> {
         match key {
             "--format" => {
                 let value = take_value(&mut index)?;
-                if value == "json" {
-                    flags.format_json = true;
-                } else if value != "human" {
-                    return Err(format!("unknown format `{value}` (expected json or human)"));
+                flags.agent = command == "check" && value == "agent";
+                flags.format_json = value == "json" || flags.agent;
+                if !flags.format_json && value != "human" {
+                    return Err(format!("unknown format `{value}` for `{command}`"));
                 }
             }
             "--no-proofs" | "--skip-proofs" => flags.no_proofs = true,
@@ -346,6 +347,57 @@ fn check_program(
 }
 
 fn report(outcome: &CheckOutcome, file: &str, format_json: bool) {
+    emit(outcome, file, format_json, false, None);
+}
+
+// Rendering happens after checking. Never use a diagnostic sample to decide the verdict.
+fn compact_report(value: &mut serde_json::Value) {
+    let Some(items) = value["diagnostics"].as_array_mut() else {
+        return;
+    };
+    items.sort_by_key(|d| d["severity"] != "error");
+    let mut counts = std::collections::BTreeMap::new();
+    for d in items.iter() {
+        *counts
+            .entry(d["id"].as_str().unwrap_or("unknown").to_owned())
+            .or_insert(0usize) += 1;
+    }
+    let omitted = items.len().saturating_sub(2);
+    items.truncate(2);
+    for d in items {
+        if let Some(map) = d.as_object_mut() {
+            map.retain(|_, v| !v.is_null());
+        }
+        if let Some(model) = d["solver_counterexample"].as_object() {
+            // Keep concrete scalar inputs ahead of solver-generated function tables.
+            let mut bindings: Vec<_> = model.iter().collect();
+            bindings.sort_by_key(|(_, v)| !v.is_number() && !v.is_boolean());
+            let mut selected = serde_json::Map::new();
+            for (k, v) in bindings
+                .into_iter()
+                .filter(|(_, v)| v.to_string().len() <= 120)
+                .take(8)
+            {
+                selected.insert(k.clone(), v.clone());
+            }
+            let skipped = model.len() - selected.len();
+            if skipped > 0 {
+                d["omitted_bindings"] = skipped.into();
+                d["solver_counterexample"] = selected.into();
+            }
+        }
+    }
+    value["diagnostic_counts"] = serde_json::json!(counts);
+    value["omitted_diagnostics"] = omitted.into();
+}
+
+fn emit(
+    outcome: &CheckOutcome,
+    file: &str,
+    format_json: bool,
+    agent: bool,
+    program: Option<&Program>,
+) {
     if format_json {
         let items: Vec<serde_json::Value> = outcome
             .diagnostics
@@ -401,7 +453,7 @@ fn report(outcome: &CheckOutcome, file: &str, format_json: bool) {
         if outcome.has_errors() {
             proved_statically.clear();
         }
-        let value = serde_json::json!({
+        let mut value = serde_json::json!({
             "status": status,
             "diagnostics": items,
             "verification": {
@@ -416,10 +468,30 @@ fn report(outcome: &CheckOutcome, file: &str, format_json: bool) {
                 "not_checked": not_checked,
             },
         });
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&value).expect("serialize verification JSON")
-        );
+        if let Some(program) = program {
+            // The existence of a postcondition says nothing about its strength.
+            // A helper's proof does not cover a public wrapper's return value.
+            let missing: Vec<_> = program
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    axiom_ast::Item::Fn(f) if f.is_pub && !f.is_test && f.ensures.is_empty() => {
+                        Some(&f.name)
+                    }
+                    _ => None,
+                })
+                .collect();
+            value["public_without_ensures"] = serde_json::json!(missing);
+        }
+        if agent {
+            compact_report(&mut value);
+            println!("{value}");
+        } else {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&value).expect("serialize verification JSON")
+            );
+        }
     } else {
         for diagnostic in &outcome.diagnostics {
             println!("{diagnostic}");
@@ -449,7 +521,7 @@ fn report(outcome: &CheckOutcome, file: &str, format_json: bool) {
 // ---------------------------------------------------------------------------
 
 fn cmd_check(args: &[String]) -> i32 {
-    let flags = match parse_flags(args, false) {
+    let flags = match parse_flags(args, "check") {
         Ok(flags) => flags,
         Err(message) => {
             eprintln!("axiomc check: {message}");
@@ -473,7 +545,7 @@ fn cmd_check(args: &[String]) -> i32 {
                 checked: None,
                 expr_types: None,
             };
-            report(&outcome, &file, flags.format_json);
+            emit(&outcome, &file, flags.format_json, flags.agent, None);
             return 1;
         }
     };
@@ -486,7 +558,13 @@ fn cmd_check(args: &[String]) -> i32 {
         flags.prove_overflow,
     );
     compare_base(&flags, &program, &file, &mut outcome);
-    report(&outcome, &file, flags.format_json);
+    emit(
+        &outcome,
+        &file,
+        flags.format_json,
+        flags.agent,
+        Some(&program),
+    );
     if outcome.has_errors() {
         1
     } else {
@@ -495,7 +573,7 @@ fn cmd_check(args: &[String]) -> i32 {
 }
 
 fn cmd_ast(args: &[String]) -> i32 {
-    let flags = match parse_flags(args, false) {
+    let flags = match parse_flags(args, "ast") {
         Ok(flags) => flags,
         Err(message) => {
             eprintln!("axiomc ast: {message}");
@@ -575,7 +653,7 @@ fn compare_base(
 }
 
 fn cmd_build(args: &[String], run: bool) -> i32 {
-    let flags = match parse_flags(args, run) {
+    let flags = match parse_flags(args, if run { "run" } else { "build" }) {
         Ok(flags) => flags,
         Err(message) => {
             eprintln!("axiomc build: {message}");
@@ -795,7 +873,7 @@ fn cmd_build(args: &[String], run: bool) -> i32 {
 }
 
 fn cmd_test(args: &[String]) -> i32 {
-    let flags = match parse_flags(args, false) {
+    let flags = match parse_flags(args, "test") {
         Ok(f) => f,
         Err(msg) => {
             eprintln!("axiomc test: {msg}");
@@ -1404,7 +1482,7 @@ fn cmd_patch(args: &[String]) -> i32 {
     };
     let start = span.start as usize;
     let end = span.end as usize;
-    if start > end || end > source.len() {
+    if start >= end || end > source.len() {
         eprintln!("axiomc patch: invalid span [{start}..{end}] for node `{target_id}`");
         return 1;
     }
@@ -1476,28 +1554,33 @@ fn cmd_fix(args: &[String]) -> i32 {
         }
     };
 
-    let mut fixed = source.clone();
-    let mut fixes_applied: Vec<String> = Vec::new();
-
-    // Mechanical fix 1: rewrite `ident++;` -> `ident = ident + 1;`
-    let mut out_lines = Vec::new();
-    for line in fixed.lines() {
-        let trimmed = line.trim();
-        if let Some(prefix) = trimmed.strip_suffix("++;") {
-            let ident = prefix.trim();
-            if !ident.is_empty() && ident.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-                let indent = &line[..line.len() - line.trim_start().len()];
-                out_lines.push(format!("{indent}{ident} = {ident} + 1;"));
-                fixes_applied.push(format!("rewrote `{ident}++;` to `{ident} = {ident} + 1;`"));
-                continue;
+    let (fixed, fixes_applied) = match axiom_parser::fix_syntax(&source) {
+        Ok(result) => result,
+        Err(diagnostics) => {
+            if format_json {
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "file": path.display().to_string(),
+                        "status": "error",
+                        "fixes_applied": [],
+                        "diagnostics": diagnostics,
+                        "in_place": false
+                    })
+                );
+            } else {
+                for diagnostic in diagnostics {
+                    eprintln!(
+                        "{}: {}: {}",
+                        path.display(),
+                        diagnostic.id,
+                        diagnostic.message
+                    );
+                }
             }
+            return 1;
         }
-        out_lines.push(line.to_string());
-    }
-    fixed = out_lines.join("\n");
-    if source.ends_with('\n') {
-        fixed.push('\n');
-    }
+    };
 
     if in_place && !fixes_applied.is_empty() {
         if let Err(e) = fs::write(&path, &fixed) {
@@ -1510,6 +1593,8 @@ fn cmd_fix(args: &[String]) -> i32 {
             "{}",
             serde_json::to_string_pretty(&serde_json::json!({
                 "file": path.display().to_string(),
+                "status": "parsed",
+                "fixed_source": (!in_place && !fixes_applied.is_empty()).then_some(&fixed),
                 "fixes_applied": fixes_applied,
                 "in_place": in_place,
             }))

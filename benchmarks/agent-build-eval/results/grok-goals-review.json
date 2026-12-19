@@ -1,0 +1,1039 @@
+[
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `calculate` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "bytes_len": 0,
+          "compat_p0_op": 4,
+          "compat_p1_amount": 0,
+          "compat_p2_operand": 0,
+          "compat_p3_currency": 1,
+          "compat_p4_other": 1,
+          "compat_p5_weights": "List!val!1",
+          "compat_result": "List!val!0",
+          "list_get": 12,
+          "list_items_Int": "((as const (Array Int Int)) 0)",
+          "list_len": "(ite (= x!0 List!val!1) 2 1)",
+          "map_len": 0,
+          "utf8_len": 0
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "calculate"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/grok-goals/grok-4.7-build-fast/money/axiom/1/s2t0/solution.ax",
+    "new_sha256": "f401bdb484d384b778b771ddb003c74f947568260c8d97ed93dd786d8ba2acd2",
+    "old_file": "runs/grok-goals/grok-4.7-build-fast/money/axiom/1/s1t0/solution.ax",
+    "old_sha256": "3d81dc74776322f97b5412eafde249daef61ca1c7901716167c794e475c14da4",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `calculate` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "bytes_len": 0,
+          "compat_p0_op": 4,
+          "compat_p1_amount": 0,
+          "compat_p2_operand": 0,
+          "compat_p3_currency": 1,
+          "compat_p4_other": 1,
+          "compat_p5_weights": "List!val!1",
+          "compat_result": "List!val!0",
+          "list_get": 12,
+          "list_items_Int": "((as const (Array Int Int)) 0)",
+          "list_len": "(ite (= x!0 List!val!1) 2 1)",
+          "map_len": 0,
+          "utf8_len": 0
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "calculate"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/grok-goals/grok-4.7-build-fast/money/axiom/1/s2t1/solution.ax",
+    "new_sha256": "e3423b47fec7a664bbf70fcf0748269ca0765b863d8cbdf70dc91cae4d14c7e0",
+    "old_file": "runs/grok-goals/grok-4.7-build-fast/money/axiom/1/s1t0/solution.ax",
+    "old_sha256": "3d81dc74776322f97b5412eafde249daef61ca1c7901716167c794e475c14da4",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `calculate` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "bytes_len": 0,
+          "compat_p0_op": 5,
+          "compat_p1_amount": 2,
+          "compat_p2_operand": 7500,
+          "compat_p3_currency": 2,
+          "compat_p4_other": 2,
+          "compat_p5_weights": "List!val!1",
+          "compat_result": "List!val!0",
+          "div0": 0,
+          "list_get": 24,
+          "list_items_Int": "((as const (Array Int Int)) 0)",
+          "list_len": 2,
+          "map_len": 0,
+          "utf8_len": 0
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "calculate"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/grok-goals/grok-4.7-build-fast/money/axiom/1/s3t0/solution.ax",
+    "new_sha256": "f890e139f268b69019824578182cc0708120b7236798f4df2b915e0919f1b9f7",
+    "old_file": "runs/grok-goals/grok-4.7-build-fast/money/axiom/1/s2t1/solution.ax",
+    "old_sha256": "e3423b47fec7a664bbf70fcf0748269ca0765b863d8cbdf70dc91cae4d14c7e0",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `calculate` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "bytes_len": 0,
+          "compat_p0_op": 3,
+          "compat_p1_amount": 0,
+          "compat_p2_operand": 0,
+          "compat_p3_currency": 1,
+          "compat_p4_other": 1,
+          "compat_p5_weights": "List!val!1",
+          "compat_result": "List!val!0",
+          "list_get": 9,
+          "list_items_Int": "((as const (Array Int Int)) 0)",
+          "list_len": "(ite (= x!0 List!val!1) 0 1)",
+          "map_len": 0,
+          "utf8_len": 0
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "calculate"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/grok-goals/grok-4.7-build-fast/money/axiom/2/s2t0/solution.ax",
+    "new_sha256": "e7dd7f9a15d61c8dad59ace568c3d9807bb78504370cedbc78a2692480d205ae",
+    "old_file": "runs/grok-goals/grok-4.7-build-fast/money/axiom/2/s1t0/solution.ax",
+    "old_sha256": "241c8ec7af8d1367c596522c51dbf1fa9e9ee6632373ae61d4d95f2a48386187",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `calculate` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "bytes_len": 0,
+          "compat_p0_op": 5,
+          "compat_p1_amount": 4,
+          "compat_p2_operand": 3750,
+          "compat_p3_currency": 1,
+          "compat_p4_other": 1,
+          "compat_p5_weights": "List!val!1",
+          "compat_result": "List!val!0",
+          "div0": "(ite (and (= x!0 0) (= x!1 (- 1))) 0 (- 1))",
+          "list_get": 16,
+          "list_items_Int": "((as const (Array Int Int)) 0)",
+          "list_len": 2,
+          "map_len": 0,
+          "utf8_len": 0
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "calculate"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/grok-goals/grok-4.7-build-fast/money/axiom/2/s3t0/solution.ax",
+    "new_sha256": "e21817febac8d06e5e1574ce61f087867f7124fad2149f7f2ea0706ac1b3b95a",
+    "old_file": "runs/grok-goals/grok-4.7-build-fast/money/axiom/2/s2t0/solution.ax",
+    "old_sha256": "e7dd7f9a15d61c8dad59ace568c3d9807bb78504370cedbc78a2692480d205ae",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `calculate` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "bytes_len": 0,
+          "compat_p0_op": 5,
+          "compat_p1_amount": 1,
+          "compat_p2_operand": 2,
+          "compat_p3_currency": 1,
+          "compat_p4_other": 1,
+          "compat_p5_weights": "List!val!1",
+          "compat_result": "List!val!0",
+          "div0": "(ite (and (= x!0 0) (= x!1 1)) 0 (- 1))",
+          "list_get": 17,
+          "list_items_Int": "((as const (Array Int Int)) 0)",
+          "list_len": 2,
+          "map_len": 0,
+          "mod0": 2,
+          "utf8_len": 0
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [
+      "alloc2",
+      "alloc3",
+      "alloc_n",
+      "fee_parts"
+    ],
+    "functions_modified": [
+      "calculate"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/grok-goals/grok-4.7-build-fast/money/axiom/2/s3t1/solution.ax",
+    "new_sha256": "eb355bc4e56333c9367f85ce4dab589080e40a6dff8dfad0ea22ff924d7d9356",
+    "old_file": "runs/grok-goals/grok-4.7-build-fast/money/axiom/2/s2t0/solution.ax",
+    "old_sha256": "e7dd7f9a15d61c8dad59ace568c3d9807bb78504370cedbc78a2692480d205ae",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `calculate` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "bytes_len": 0,
+          "compat_p0_op": 4,
+          "compat_p1_amount": 1000000000,
+          "compat_p2_operand": 1000000000000,
+          "compat_p3_currency": 1,
+          "compat_p4_other": 1,
+          "compat_p5_weights": "List!val!1",
+          "compat_result": "List!val!0",
+          "div0": 0,
+          "list_get": 15,
+          "list_items_Int": "((as const (Array Int Int)) 0)",
+          "list_len": 2,
+          "map_len": 0,
+          "mod0": "(ite (and (= x!0 1000000000) (= x!1 0)) 999999999 1)",
+          "utf8_len": 0
+        }
+      }
+    ],
+    "contracts_checked": 12,
+    "contracts_preserved": 11,
+    "functions_added": [
+      "allocate",
+      "pair"
+    ],
+    "functions_modified": [
+      "calculate"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 5,
+    "new_file": "runs/grok-goals/grok-4.7-build-fast/money/axiom/3/s2t0/solution.ax",
+    "new_sha256": "8cac02d5c8f4fda11bcf71aee6c8a8b9ca5f27553061c70f84400e8a5b0e94a1",
+    "old_file": "runs/grok-goals/grok-4.7-build-fast/money/axiom/3/s1t0/solution.ax",
+    "old_sha256": "15f478f596283df43b4beb7cef7934cf064dc93af55c4225374c8dc1df557afb",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `calculate` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "bytes_len": 0,
+          "compat_p0_op": 3,
+          "compat_p1_amount": 1142,
+          "compat_p2_operand": 8945,
+          "compat_p3_currency": 1,
+          "compat_p4_other": 1,
+          "compat_p5_weights": "List!val!1",
+          "compat_result": "List!val!0",
+          "list_get": 14,
+          "list_items_Int": "((as const (Array Int Int)) 0)",
+          "list_len": "(ite (= x!0 List!val!0) 1 (ite (= x!0 List!val!1) 2 0))",
+          "list_new": "List!val!4",
+          "list_push": "List!val!4",
+          "map_len": 0,
+          "utf8_len": 0
+        }
+      }
+    ],
+    "contracts_checked": 8,
+    "contracts_preserved": 7,
+    "functions_added": [
+      "allocate_two",
+      "floor_share",
+      "pair_amounts"
+    ],
+    "functions_modified": [
+      "calculate"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 3,
+    "new_file": "runs/grok-goals/grok-4.7-build-fast/money/axiom/4/s2t0/solution.ax",
+    "new_sha256": "59561e8000f0c55ec54a7d90ffa2219cfe41fdff5cbd69b4940520b6c0d00c3e",
+    "old_file": "runs/grok-goals/grok-4.7-build-fast/money/axiom/4/s1t0/solution.ax",
+    "old_sha256": "e34af6a50cc1f42854bd6d3c093182835b778633c124b5374b5309266cf00dbf",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `calculate` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "bytes_len": 0,
+          "compat_p0_op": 4,
+          "compat_p1_amount": 2997,
+          "compat_p2_operand": 1,
+          "compat_p3_currency": 1,
+          "compat_p4_other": 1,
+          "compat_p5_weights": "List!val!1",
+          "compat_result": "List!val!0",
+          "list_get": 20,
+          "list_items_Int": "((as const (Array Int Int)) 0)",
+          "list_len": "(ite (= x!0 List!val!0) 1 (ite (= x!0 List!val!1) 2 0))",
+          "list_new": "List!val!1",
+          "list_push": "List!val!1",
+          "map_len": 0,
+          "utf8_len": 0
+        }
+      }
+    ],
+    "contracts_checked": 14,
+    "contracts_preserved": 13,
+    "functions_added": [
+      "allocate_many",
+      "fee_split",
+      "materialize",
+      "pick16",
+      "prefix_sum",
+      "round_fee",
+      "shares_accounted",
+      "weight_total",
+      "wide_floor"
+    ],
+    "functions_modified": [
+      "calculate"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 6,
+    "new_file": "runs/grok-goals/grok-4.7-build-fast/money/axiom/4/s3t0/solution.ax",
+    "new_sha256": "75478c91c111bdefd22b936fd884124782f96fdcebf171c714a60f8c6d9052db",
+    "old_file": "runs/grok-goals/grok-4.7-build-fast/money/axiom/4/s2t0/solution.ax",
+    "old_sha256": "59561e8000f0c55ec54a7d90ffa2219cfe41fdff5cbd69b4940520b6c0d00c3e",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `calculate` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "bytes_len": 0,
+          "compat_p0_op": 4,
+          "compat_p1_amount": 2997,
+          "compat_p2_operand": 1,
+          "compat_p3_currency": 1,
+          "compat_p4_other": 1,
+          "compat_p5_weights": "List!val!1",
+          "compat_result": "List!val!0",
+          "list_get": 20,
+          "list_items_Int": "((as const (Array Int Int)) 0)",
+          "list_len": "(ite (= x!0 List!val!0) 1 (ite (= x!0 List!val!1) 2 0))",
+          "list_new": "List!val!1",
+          "list_push": "List!val!1",
+          "map_len": 0,
+          "utf8_len": 0
+        }
+      }
+    ],
+    "contracts_checked": 14,
+    "contracts_preserved": 13,
+    "functions_added": [
+      "add_rem",
+      "allocate_many",
+      "fee_split",
+      "gap_le",
+      "materialize",
+      "pick16",
+      "prefix_sum",
+      "round_fee",
+      "shares_accounted",
+      "slot",
+      "weight_total",
+      "wide_floor"
+    ],
+    "functions_modified": [
+      "calculate"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 6,
+    "new_file": "runs/grok-goals/grok-4.7-build-fast/money/axiom/4/s3t1/solution.ax",
+    "new_sha256": "300be9701ce83175fc8c8aa8ad22e2faeaa8affd84982eb0d2fa0220cc776d2c",
+    "old_file": "runs/grok-goals/grok-4.7-build-fast/money/axiom/4/s2t0/solution.ax",
+    "old_sha256": "59561e8000f0c55ec54a7d90ffa2219cfe41fdff5cbd69b4940520b6c0d00c3e",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `calculate` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "bytes_len": 0,
+          "compat_p0_op": 4,
+          "compat_p1_amount": 0,
+          "compat_p2_operand": 30612,
+          "compat_p3_currency": 1,
+          "compat_p4_other": 1,
+          "compat_p5_weights": "List!val!1",
+          "compat_result": "List!val!0",
+          "list_get": 5,
+          "list_items_Int": "((as const (Array Int Int)) 0)",
+          "list_len": "(ite (= x!0 List!val!1) 2 1)",
+          "map_len": 0,
+          "utf8_len": 0
+        }
+      }
+    ],
+    "contracts_checked": 8,
+    "contracts_preserved": 7,
+    "functions_added": [
+      "add_small",
+      "alloc_pair",
+      "exact_quota",
+      "floor_share",
+      "mid_quota",
+      "pair_money",
+      "weight_product",
+      "zero_quota"
+    ],
+    "functions_modified": [
+      "calculate"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 3,
+    "new_file": "runs/grok-goals/grok-4.7-build-fast/money/axiom/5/s2t0/solution.ax",
+    "new_sha256": "0f90794faaea472a18e0e0a83829cfc4792e07454637a7c1a98a13a0dc67621f",
+    "old_file": "runs/grok-goals/grok-4.7-build-fast/money/axiom/5/s1t0/solution.ax",
+    "old_sha256": "e7f00736cfc883d6e02b34567ef788cf73d093bbfc780cd10405698417c34cb2",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "spec_dependency_changed",
+        "id": "AX-COMPAT-006",
+        "message": "function `zero_quota` depends on specification helper `weight_product`, whose definition changed; human specification approval is required",
+        "solver_counterexample": null
+      },
+      {
+        "category": "spec_dependency_changed",
+        "id": "AX-COMPAT-006",
+        "message": "function `exact_quota` depends on specification helper `weight_product`, whose definition changed; human specification approval is required",
+        "solver_counterexample": null
+      },
+      {
+        "category": "spec_dependency_changed",
+        "id": "AX-COMPAT-006",
+        "message": "function `mid_quota` depends on specification helper `weight_product`, whose definition changed; human specification approval is required",
+        "solver_counterexample": null
+      },
+      {
+        "category": "spec_dependency_changed",
+        "id": "AX-COMPAT-006",
+        "message": "function `floor_share` depends on specification helper `weight_product`, whose definition changed; human specification approval is required",
+        "solver_counterexample": null
+      },
+      {
+        "category": "spec_dependency_changed",
+        "id": "AX-COMPAT-006",
+        "message": "function `alloc_pair` depends on specification helper `weight_product`, whose definition changed; human specification approval is required",
+        "solver_counterexample": null
+      },
+      {
+        "category": "spec_dependency_changed",
+        "id": "AX-COMPAT-006",
+        "message": "function `calculate` depends on specification helper `weight_product`, whose definition changed; human specification approval is required",
+        "solver_counterexample": null
+      }
+    ],
+    "contracts_checked": 18,
+    "contracts_preserved": 12,
+    "functions_added": [
+      "add_acc",
+      "add_bounded",
+      "add_pos",
+      "add_r_bound",
+      "add_share",
+      "alloc_many",
+      "bit",
+      "bps_mul",
+      "count_pos_until",
+      "count_step",
+      "dist_mul",
+      "elem_money",
+      "extra_bit",
+      "fee_amount",
+      "fee_bump",
+      "fee_q_bound",
+      "fee_quot",
+      "fee_rem",
+      "fold_step",
+      "grow_seen_bound",
+      "left_le_pos",
+      "money_list",
+      "pick",
+      "pos_nonzero",
+      "positive_total",
+      "prefix_step",
+      "prefix_sum",
+      "q_of",
+      "r_of",
+      "rem_to_left",
+      "rsum_entry",
+      "shares_sum",
+      "sub_left",
+      "sub_q",
+      "total_of",
+      "weight_loose",
+      "weights_ok"
+    ],
+    "functions_modified": [
+      "calculate",
+      "weight_product"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 10,
+    "new_file": "runs/grok-goals/grok-4.7-build-fast/money/axiom/5/s3t1/solution.ax",
+    "new_sha256": "929fa6dc05f0e32c9daf0fbde4784ddc6e07f6152ffb113bf89819408fa77887",
+    "old_file": "runs/grok-goals/grok-4.7-build-fast/money/axiom/5/s2t0/solution.ax",
+    "old_sha256": "0f90794faaea472a18e0e0a83829cfc4792e07454637a7c1a98a13a0dc67621f",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 1,
+          "State.sessions": "Map!val!2",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!0",
+          "compat_p2_event": 8,
+          "compat_p3_key": "Str!val!0",
+          "ctor_Some": 0,
+          "list_len": 0,
+          "map_get": 10,
+          "map_ins_f_Str_Int": "(ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 2)) Map!val!3 Map!val!1)",
+          "map_len": "(ite (= x!0 Map!val!2) 11797 11798)",
+          "map_rem_f_Str": "Map!val!2",
+          "utf8_len": 0
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [
+      "is_status"
+    ],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/grok-goals/grok-4.7-build-fast/sessions/axiom/1/s2t0/solution.ax",
+    "new_sha256": "f81eceac734538b470e2ed88360851e05ff9f7ebe466d56f86111c9a27e563fd",
+    "old_file": "runs/grok-goals/grok-4.7-build-fast/sessions/axiom/1/s1t0/solution.ax",
+    "old_sha256": "2ee597c97af23b37ca3ce294eff660b6c13689284e72190e693c03bb9fa20eff",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 1,
+          "State.sessions": "Map!val!3",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!0",
+          "compat_p2_event": 11,
+          "compat_p3_key": "Str!val!0",
+          "ctor_Some": 0,
+          "list_len": 0,
+          "map_get": 23,
+          "map_ins_f_Str_Int": "(ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 2)) Map!val!3 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 3)) Map!val!4 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 5)) Map!val!5 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 4)) Map!val!6 Map!val!1))))",
+          "map_len": "(ite (= x!0 Map!val!2) (- 1) 0)",
+          "map_rem_f_Str": "Map!val!2",
+          "utf8_len": 0
+        }
+      }
+    ],
+    "contracts_checked": 4,
+    "contracts_preserved": 3,
+    "functions_added": [],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 1,
+    "new_file": "runs/grok-goals/grok-4.7-build-fast/sessions/axiom/1/s3t0/solution.ax",
+    "new_sha256": "34d038bfbc25a7aa1d3e7b1ea25ef04393d775761c0be783a101f56948c415fe",
+    "old_file": "runs/grok-goals/grok-4.7-build-fast/sessions/axiom/1/s2t0/solution.ax",
+    "old_sha256": "f81eceac734538b470e2ed88360851e05ff9f7ebe466d56f86111c9a27e563fd",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 1,
+          "State.sessions": "Map!val!2",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!0",
+          "compat_p2_event": 8,
+          "compat_p3_key": "Str!val!0",
+          "list_len": 0,
+          "map_get": 17,
+          "map_ins_f_Str_Int": "(ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 2)) Map!val!3 Map!val!1)",
+          "map_len": "(ite (= x!0 Map!val!2) 8855 8856)",
+          "map_rem_f_Str": "Map!val!2",
+          "utf8_len": 0
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/grok-goals/grok-4.7-build-fast/sessions/axiom/2/s2t0/solution.ax",
+    "new_sha256": "a28706555e341af97c602ad7f0cc45f7fdef14792b2ce110acfab9a416063ea1",
+    "old_file": "runs/grok-goals/grok-4.7-build-fast/sessions/axiom/2/s1t0/solution.ax",
+    "old_sha256": "49aa314aa13a7ae26f2945a78bea892afa352664896c9ab1a0cfe43f9912ef46",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 1,
+          "State.sessions": "Map!val!3",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!0",
+          "compat_p2_event": 8,
+          "compat_p3_key": "Str!val!0",
+          "ctor_None": 23,
+          "ctor_Some": 0,
+          "list_len": 0,
+          "map_get": 10,
+          "map_ins_f_Str_Int": "(ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 2)) Map!val!2 Map!val!1)",
+          "map_len": "(ite (= x!0 Map!val!3) 28100 28101)",
+          "map_rem_f_Str": "Map!val!3",
+          "utf8_len": 0
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/grok-goals/grok-4.7-build-fast/sessions/axiom/3/s2t0/solution.ax",
+    "new_sha256": "93476fa230297dabce26e403747c0b060d0e4e21f12880d6f925fd7acd38ef49",
+    "old_file": "runs/grok-goals/grok-4.7-build-fast/sessions/axiom/3/s1t0/solution.ax",
+    "old_sha256": "3d97e9d97c92e34d9bae5c0f75711ebc45d2ce3eb8d1ab1019c89b36f0d43cd1",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 1,
+          "State.sessions": "Map!val!4",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!0",
+          "compat_p2_event": 13,
+          "compat_p3_key": "Str!val!0",
+          "ctor_None": 0,
+          "ctor_Some": 51,
+          "list_len": 0,
+          "map_get": 23,
+          "map_ins_f_Str_Int": "(ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 2)) Map!val!2 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 3)) Map!val!4 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 4)) Map!val!5 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 5)) Map!val!6 Map!val!1))))",
+          "map_len": "(ite (= x!0 Map!val!3) (- 1) 0)",
+          "map_rem_f_Str": "Map!val!3",
+          "utf8_len": 0
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/grok-goals/grok-4.7-build-fast/sessions/axiom/3/s3t0/solution.ax",
+    "new_sha256": "2906747f34d74d5eebbdd01b3d31ec0570a3b8a6f36c0b4c5227ab1e81e583c9",
+    "old_file": "runs/grok-goals/grok-4.7-build-fast/sessions/axiom/3/s2t0/solution.ax",
+    "old_sha256": "93476fa230297dabce26e403747c0b060d0e4e21f12880d6f925fd7acd38ef49",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 1,
+          "State.sessions": "Map!val!3",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!0",
+          "compat_p2_event": 9,
+          "compat_p3_key": "Str!val!0",
+          "list_len": 0,
+          "map_get": 16,
+          "map_ins_f_Str_Int": "(ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 2)) Map!val!3 Map!val!1)",
+          "map_len": "(ite (= x!0 Map!val!2) (- 1) 0)",
+          "map_rem_f_Str": "Map!val!2",
+          "utf8_len": 0
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/grok-goals/grok-4.7-build-fast/sessions/axiom/4/s2t0/solution.ax",
+    "new_sha256": "e1b40a7ff2995cf11c061c8d6bcbcc9eab661fde15d2b83c6e6264ce31477aa2",
+    "old_file": "runs/grok-goals/grok-4.7-build-fast/sessions/axiom/4/s1t0/solution.ax",
+    "old_sha256": "74362ab3a62bdb80da1ab675af7cdb98b208f3c38d515f51315ad7d356e2389e",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 1,
+          "State.sessions": "Map!val!3",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!0",
+          "compat_p2_event": 9,
+          "compat_p3_key": "Str!val!0",
+          "list_len": 0,
+          "map_get": 16,
+          "map_ins_f_Str_Int": "(ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 2)) Map!val!3 Map!val!1)",
+          "map_len": "(ite (= x!0 Map!val!2) (- 1) 0)",
+          "map_rem_f_Str": "Map!val!2",
+          "utf8_len": 0
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [
+      "is_connected"
+    ],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/grok-goals/grok-4.7-build-fast/sessions/axiom/4/s2t1/solution.ax",
+    "new_sha256": "58231f4081b1ad216831754a67ad9c625a000ca4a7c7f52f12507aa302c7e480",
+    "old_file": "runs/grok-goals/grok-4.7-build-fast/sessions/axiom/4/s1t0/solution.ax",
+    "old_sha256": "74362ab3a62bdb80da1ab675af7cdb98b208f3c38d515f51315ad7d356e2389e",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 1,
+          "State.sessions": "Map!val!1",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!0",
+          "compat_p2_event": 7,
+          "compat_p3_key": "Str!val!0",
+          "list_len": 0,
+          "map_get": 30,
+          "map_ins_f_Str_Int": "(ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 2)) Map!val!3 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 3)) Map!val!4 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 5)) Map!val!5 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 4)) Map!val!6 Map!val!1))))",
+          "map_len": "(ite (= x!0 Map!val!0) 11797 (ite (= x!0 Map!val!2) 11797 11798))",
+          "map_rem_f_Str": "Map!val!2",
+          "utf8_len": 1
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [
+      "has_status",
+      "is_connected"
+    ],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/grok-goals/grok-4.7-build-fast/sessions/axiom/4/s3t0/solution.ax",
+    "new_sha256": "36e7c7665d69dcbf940491b06496983ca408bc7fe1fb70c5c8333a51c3166f05",
+    "old_file": "runs/grok-goals/grok-4.7-build-fast/sessions/axiom/4/s1t0/solution.ax",
+    "old_sha256": "74362ab3a62bdb80da1ab675af7cdb98b208f3c38d515f51315ad7d356e2389e",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 1,
+          "State.sessions": "Map!val!1",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!0",
+          "compat_p2_event": 7,
+          "compat_p3_key": "Str!val!0",
+          "list_len": 0,
+          "map_get": 30,
+          "map_ins_f_Str_Int": "(ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 2)) Map!val!3 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 3)) Map!val!4 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 5)) Map!val!5 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 4)) Map!val!6 Map!val!1))))",
+          "map_len": "(ite (= x!0 Map!val!0) 11797 (ite (= x!0 Map!val!2) 11797 11798))",
+          "map_rem_f_Str": "Map!val!2",
+          "utf8_len": 1
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [
+      "has_status",
+      "is_connected"
+    ],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/grok-goals/grok-4.7-build-fast/sessions/axiom/4/s3t1/solution.ax",
+    "new_sha256": "a7e66acabe89318775bbd6be34fd6458fc9474b4fe0c40f04e01496afe38eef3",
+    "old_file": "runs/grok-goals/grok-4.7-build-fast/sessions/axiom/4/s1t0/solution.ax",
+    "old_sha256": "74362ab3a62bdb80da1ab675af7cdb98b208f3c38d515f51315ad7d356e2389e",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 1,
+          "State.sessions": "Map!val!1",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!0",
+          "compat_p2_event": 7,
+          "compat_p3_key": "Str!val!0",
+          "ctor_Some": 18,
+          "list_len": 0,
+          "map_get": 15,
+          "map_ins_f_Str_Int": "(ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 2)) Map!val!3 Map!val!1)",
+          "map_len": "(ite (= x!0 Map!val!1) 8856 (ite (= x!0 Map!val!3) 8856 8855))",
+          "map_rem_f_Str": "Map!val!2",
+          "utf8_len": 1
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/grok-goals/grok-4.7-build-fast/sessions/axiom/5/s2t0/solution.ax",
+    "new_sha256": "09e83f118ceb1e80faf17d054131fd614c768ddd3bf1cfa77111c488950ba8cb",
+    "old_file": "runs/grok-goals/grok-4.7-build-fast/sessions/axiom/5/s1t0/solution.ax",
+    "old_sha256": "6ea8244d162a9df306a46d410347ee59bab1e62f80e7f1ac3a160c442f73ba5b",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": false,
+          "State.server": 1,
+          "State.sessions": "Map!val!0",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!0",
+          "compat_p2_event": 9,
+          "compat_p3_key": "Str!val!0",
+          "ctor_Some": 46,
+          "list_len": 0,
+          "map_get": 23,
+          "map_ins_f_Str_Int": "(ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 2)) Map!val!3 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 3)) Map!val!4 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 5)) Map!val!5 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 4)) Map!val!6 Map!val!1))))",
+          "map_len": "(ite (= x!0 Map!val!0) 30612 (ite (= x!0 Map!val!2) 30612 30613))",
+          "map_rem_f_Str": "Map!val!2",
+          "utf8_len": 1
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/grok-goals/grok-4.7-build-fast/sessions/axiom/5/s3t0/solution.ax",
+    "new_sha256": "9f92be33493b2ef69fbef46f859bf0cf63b41f27596b9abddaeecae3113069a6",
+    "old_file": "runs/grok-goals/grok-4.7-build-fast/sessions/axiom/5/s2t0/solution.ax",
+    "old_sha256": "09e83f118ceb1e80faf17d054131fd614c768ddd3bf1cfa77111c488950ba8cb",
+    "spec_approval_required": true
+  }
+]

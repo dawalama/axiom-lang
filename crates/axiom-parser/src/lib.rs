@@ -359,12 +359,53 @@ pub fn parse_with_offset(source: &str, file: Option<&str>, start_id: NodeId) -> 
     }
 }
 
+/// Only `axiomc fix` requests recovery. Never expose the temporary AST to checking.
+/// The resulting source must pass the ordinary parser before any edit is returned.
+pub fn fix_syntax(source: &str) -> Result<(String, Vec<String>), Vec<Diagnostic>> {
+    let (tokens, diagnostics) = lex(source);
+    if !diagnostics.is_empty() {
+        return Err(diagnostics);
+    }
+    let mut parser = Parser::new(tokens, None);
+    parser.edits = Some(Vec::new());
+    parser.parse_program();
+    if !parser.diagnostics.is_empty() {
+        return Err(parser.diagnostics);
+    }
+    let edits = parser.edits.unwrap();
+    let mut fixed = String::with_capacity(source.len());
+    let mut descriptions = Vec::new();
+    let mut cursor = 0;
+    for (span, replacement) in edits {
+        let (start, end) = (span.start as usize, span.end as usize);
+        fixed.push_str(&source[cursor..start]);
+        fixed.push_str(&replacement);
+        descriptions.push(format!(
+            "{}:{} replace `{}` with `{}`",
+            span.line,
+            span.column,
+            &source[start..end],
+            replacement
+        ));
+        cursor = end;
+    }
+    fixed.push_str(&source[cursor..]);
+    if !descriptions.is_empty() {
+        let output = parse(&fixed);
+        if !output.diagnostics.is_empty() {
+            return Err(output.diagnostics);
+        }
+    }
+    Ok((fixed, descriptions))
+}
+
 struct Parser {
     tokens: Vec<Token>,
     pos: usize,
     next_id: NodeId,
     file: Option<String>,
     diagnostics: Vec<Diagnostic>,
+    edits: Option<Vec<(Span, String)>>,
 }
 
 impl Parser {
@@ -375,6 +416,7 @@ impl Parser {
             next_id: 1,
             file,
             diagnostics: Vec::new(),
+            edits: None,
         }
     }
 
@@ -432,13 +474,39 @@ impl Parser {
         }
     }
 
+    fn prev_kw(&self) -> Option<&str> {
+        if self.pos == 0 {
+            return None;
+        }
+        match &self.tokens[self.pos - 1].tok {
+            Tok::Kw(name) => Some(name),
+            _ => None,
+        }
+    }
+
     fn expect_punct(&mut self, p: &str) -> Option<Token> {
         if let Some(token) = self.eat_punct(p) {
             return Some(token);
         }
+        let hint = match self.peek_tok() {
+            Tok::Punct(">") if p == "]" => ". Close type arguments with `]`, as in `Map[Str, U64]`",
+            Tok::Ident(op) if op == "implies" && p == ")" => {
+                ". Write `not (A) or (B)` for `A implies B`"
+            }
+            Tok::Ident(_) | Tok::Kw(_) if p == "(" && self.prev_kw() == Some("match") => {
+                ". Write `match (value) { ... }`"
+            }
+            Tok::Ident(_) | Tok::Kw(_) if p == "(" && self.prev_kw() == Some("if") => {
+                ". Write `if (cond) { ... }`"
+            }
+            Tok::Ident(_) | Tok::Kw(_) if p == "(" && self.prev_kw() == Some("while") => {
+                ". Write `while (cond) { ... }`"
+            }
+            _ => "",
+        };
         self.error(
             "AX-PARSE-001",
-            format!("expected '{p}', found {}", describe(self.peek_tok())),
+            format!("expected '{p}', found {}{hint}", describe(self.peek_tok())),
             self.peek().span,
         );
         None
@@ -802,6 +870,17 @@ impl Parser {
         })
     }
 
+    fn type_close(&mut self) -> Option<Token> {
+        if self.check_punct(">") {
+            let span = self.peek().span;
+            if let Some(edits) = &mut self.edits {
+                edits.push((span, "]".into()));
+                return Some(self.bump());
+            }
+        }
+        self.expect_punct("]")
+    }
+
     fn parse_type(&mut self) -> Option<TypeExpr> {
         let start = self.peek().span;
         let id = self.next_id();
@@ -833,7 +912,7 @@ impl Parser {
                     "List" | "Option" => {
                         self.expect_punct("[")?;
                         let elem = self.parse_type()?;
-                        let end = self.expect_punct("]")?;
+                        let end = self.type_close()?;
                         let kind = if name == "List" {
                             TypeKind::List {
                                 elem: Box::new(elem),
@@ -854,7 +933,7 @@ impl Parser {
                         let ok = self.parse_type()?;
                         self.expect_punct(",")?;
                         let err = self.parse_type()?;
-                        let end = self.expect_punct("]")?;
+                        let end = self.type_close()?;
                         return Some(TypeExpr {
                             id,
                             span: start.merge(end.span),
@@ -869,7 +948,7 @@ impl Parser {
                         let key = self.parse_type()?;
                         self.expect_punct(",")?;
                         let value = self.parse_type()?;
-                        let end = self.expect_punct("]")?;
+                        let end = self.type_close()?;
                         return Some(TypeExpr {
                             id,
                             span: start.merge(end.span),
@@ -912,7 +991,26 @@ impl Parser {
             }
             let before = self.pos;
             match self.parse_stmt() {
-                Some(stmt) => stmts.push(stmt),
+                Some(stmt) => {
+                    if self.edits.is_some()
+                        && matches!(
+                            stmt.kind,
+                            StmtKind::If { .. }
+                                | StmtKind::While { .. }
+                                | StmtKind::For { .. }
+                                | StmtKind::Match { .. }
+                                | StmtKind::Region { .. }
+                        )
+                    {
+                        if let Some(semi) = self.eat_punct(";") {
+                            self.edits
+                                .as_mut()
+                                .unwrap()
+                                .push((semi.span, String::new()));
+                        }
+                    }
+                    stmts.push(stmt);
+                }
                 None => self.recover_in_block(),
             }
             if self.pos == before {
@@ -949,7 +1047,20 @@ impl Parser {
         let id = self.next_id();
 
         if self.eat_kw("let").is_some() {
-            let (name, _) = self.expect_ident()?;
+            let (mut name, name_span) = self.expect_ident()?;
+            if name == "mut" && matches!(self.peek_tok(), Tok::Ident(_)) {
+                if let Some(edits) = &mut self.edits {
+                    edits.push((name_span, String::new()));
+                    name = self.expect_ident()?.0;
+                } else {
+                    self.error(
+                        "AX-PARSE-010",
+                        "remove `mut` from `let mut`. A typed binding supports reassignment, e.g. `let x: U64 = 0; x = 1;`",
+                        start,
+                    );
+                    return None;
+                }
+            }
             if !self.check_punct(":") {
                 self.error(
                     "AX-PARSE-010",
@@ -1055,6 +1166,9 @@ impl Parser {
         if self.eat_kw("match").is_some() {
             self.expect_punct("(")?;
             let subject = self.parse_expr();
+            if self.eat_punct(",").is_some() {
+                return self.parse_pair_match(start, id, subject);
+            }
             self.expect_punct(")")?;
             self.expect_punct("{")?;
             let mut arms = Vec::new();
@@ -1103,11 +1217,16 @@ impl Parser {
         // Expression statement.
         let expr = self.parse_expr();
         if self.check_punct("++") {
-            self.error(
-                "AX-PARSE-011",
-                "postfix `++` is not part of Axiom; write `x = x + 1;`",
-                self.peek().span,
-            );
+            let span = self.peek().span;
+            if let (Some(edits), ExprKind::Ident { name }) = (&mut self.edits, &expr.kind) {
+                edits.push((span, format!(" = {name} + 1")));
+            } else {
+                self.error(
+                    "AX-PARSE-011",
+                    "postfix `++` is not part of Axiom; write `x = x + 1;`",
+                    self.peek().span,
+                );
+            }
             self.bump();
         }
         let semi = self.expect_punct(";")?;
@@ -1153,6 +1272,135 @@ impl Parser {
                 else_block,
             },
         })
+    }
+
+    // Lower disjoint integer rows to ordinary checked branches. Only identifiers
+    // can be repeated in guards, so calls and other effects are never duplicated.
+    fn parse_pair_match(&mut self, start: Span, id: NodeId, first: Expr) -> Option<Stmt> {
+        let ExprKind::Ident { name } = first.kind else {
+            self.error(
+                "AX-PARSE-001",
+                "pair match needs two variable names",
+                first.span,
+            );
+            return None;
+        };
+        let second = self.expect_ident()?;
+        if name == second.0 {
+            self.error(
+                "AX-PARSE-001",
+                "pair match needs distinct variables",
+                second.1,
+            );
+            return None;
+        }
+        self.expect_punct(")")?;
+        self.expect_punct("{")?;
+        let mut seen = std::collections::HashSet::new();
+        let mut rows = Vec::new();
+        while self.check_punct("(") {
+            let row = self.bump().span;
+            // Each row adds one level to the lowered branch tree.
+            if rows.len() == 32 {
+                self.error("AX-PARSE-001", "pair match supports up to 32 rows", row);
+                return None;
+            }
+            let (a, left) = self.pair_key(&name, first.span)?;
+            self.expect_punct(",")?;
+            let (b, right) = self.pair_key(&second.0, second.1)?;
+            self.expect_punct(")")?;
+            if !seen.insert((a, b)) {
+                self.error(
+                    "AX-PARSE-001",
+                    format!("duplicate transition ({a}, {b})"),
+                    row,
+                );
+                return None;
+            }
+            self.expect_punct("=>")?;
+            let body = self.parse_block()?;
+            self.eat_punct(",");
+            let cond = self.pair_binary(BinOp::And, left, right, row);
+            rows.push((row, cond, body));
+        }
+        if rows.is_empty() || !matches!(self.peek_tok(), Tok::Ident(s) if s == "_") {
+            self.error(
+                "AX-PARSE-001",
+                "pair match needs integer rows and a final `_ => { ... }`",
+                self.peek().span,
+            );
+            return None;
+        }
+        self.bump();
+        self.expect_punct("=>")?;
+        let mut fallback = self.parse_block()?;
+        self.eat_punct(",");
+        let end = self.expect_punct("}")?.span;
+        while let Some((row, cond, then_block)) = rows.pop() {
+            let outer = rows.is_empty();
+            let stmt = Stmt {
+                id: if outer { id } else { self.next_id() },
+                span: if outer { start } else { row }.merge(end),
+                kind: StmtKind::If {
+                    cond,
+                    then_block,
+                    else_block: Some(fallback),
+                },
+            };
+            if outer {
+                return Some(stmt);
+            }
+            fallback = Block {
+                id: self.next_id(),
+                span: stmt.span,
+                stmts: vec![stmt],
+            };
+        }
+        None
+    }
+
+    fn pair_key(&mut self, name: &str, origin: Span) -> Option<(u64, Expr)> {
+        let Tok::Int(value) = *self.peek_tok() else {
+            self.error(
+                "AX-PARSE-001",
+                "expected a nonnegative integer in a transition pair",
+                self.peek().span,
+            );
+            return None;
+        };
+        let span = self.bump().span;
+        let var = Expr {
+            id: self.next_id(),
+            span: Span {
+                end: origin.start,
+                ..origin
+            },
+            kind: ExprKind::Ident {
+                name: name.to_owned(),
+            },
+        };
+        let key = Expr {
+            id: self.next_id(),
+            span,
+            kind: ExprKind::IntLit { value },
+        };
+        Some((value, self.pair_binary(BinOp::Eq, var, key, span)))
+    }
+
+    fn pair_binary(&mut self, op: BinOp, left: Expr, right: Expr, at: Span) -> Expr {
+        // A generated guard has a diagnostic location but no patchable source text.
+        Expr {
+            id: self.next_id(),
+            span: Span {
+                end: at.start,
+                ..at
+            },
+            kind: ExprKind::Binary {
+                op,
+                left: Box::new(left),
+                right: Box::new(right),
+            },
+        }
     }
 
     fn parse_match_arm(&mut self) -> Option<MatchArm> {
@@ -1650,6 +1898,51 @@ fn describe(tok: &Tok) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn repairs_only_recognized_tokens_and_preserves_trivia() {
+        let source = concat!(
+            "// π Map[Str, U64>\r\n",
+            "fn bump(xs: Map[Str, List[U64>>, n: U64) -> Str\r\n",
+            "    requires (n > 0) {\r\n",
+            "    let mut i: U64 = 0;\r\n",
+            "    if (n > i) { i++; }; // keep this\r\n",
+            "    return \"let mut i++; };\";\r\n",
+            "}"
+        );
+        assert!(!parse(source).diagnostics.is_empty());
+        let (fixed, edits) = fix_syntax(source).unwrap();
+        assert_eq!(edits.len(), 5);
+        assert_eq!(
+            fixed,
+            source
+                .replace("List[U64>>", "List[U64]]")
+                .replace("let mut i:", "let  i:")
+                .replace("{ i++; };", "{ i = i + 1; }")
+        );
+        assert!(parse(&fixed).diagnostics.is_empty());
+        assert_eq!(fix_syntax(&fixed).unwrap(), (fixed, Vec::new()));
+    }
+
+    #[test]
+    fn fixes_leave_valid_bindings_and_required_semicolons_intact() {
+        let source = "struct S { x: U64 } fn f() -> S { let mut: U64 = 0; return S { x: mut }; }";
+        assert_eq!(fix_syntax(source).unwrap(), (source.to_owned(), Vec::new()));
+    }
+
+    #[test]
+    fn unresolved_errors_prevent_partial_fixes() {
+        for source in [
+            "fn f(xs: List[U64>) -> U64 { return 1 }",
+            "fn f(xs: List[U64>) -> U64 { return $; }",
+            "fn f() -> U64 { let mut x = 1; return x; }",
+            "fn f(x: U64) -> U64 { return x++; }",
+            "fn f(x: U64) -> U64 { if (x > 0) { return 1; };; return 0; }",
+            "fn f(x: U64) -> U64 { x + x++; return x; }",
+        ] {
+            assert!(fix_syntax(source).is_err(), "{source}");
+        }
+    }
+
     fn ok(source: &str) -> Program {
         let out = parse(source);
         assert!(
@@ -1671,6 +1964,45 @@ mod tests {
             }
             other => panic!("expected fn, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn explains_mixed_language_syntax_without_accepting_it() {
+        for (src, hint) in [
+            (
+                "fn f(xs: Map[Str, U64>) -> Unit { return (); }",
+                "Map[Str, U64]",
+            ),
+            (
+                "fn f(a: Bool) -> Bool ensures (a implies result) { return a; }",
+                "not (A) or (B)",
+            ),
+            (
+                "fn f() -> U64 { let mut x: U64 = 0; return x; }",
+                "remove `mut`",
+            ),
+            (
+                "fn f(v: Option[U64]) -> U64 { match v { Some(x) => { return x; }, None => { return 0; } } }",
+                "match (value)",
+            ),
+            (
+                "fn f(c: Bool) -> U64 { if c { return 1; } else { return 0; } }",
+                "if (cond)",
+            ),
+            (
+                "fn f(n: U64) -> U64 { let i: U64 = 0; while i < n { i = i + 1; } return i; }",
+                "while (cond)",
+            ),
+        ] {
+            let out = parse(src);
+            assert!(
+                out.diagnostics.iter().any(|d| d.message.contains(hint)),
+                "{:?}",
+                out.diagnostics
+            );
+        }
+        let valid = parse("fn f() -> U64 { let mut: U64 = 0; mut = 1; return mut; }");
+        assert!(valid.diagnostics.is_empty());
     }
 
     #[test]
@@ -1829,5 +2161,51 @@ fn max_u64(x: U64) -> Bool {
     return x < 18446744073709551615;
 }
 "#);
+    }
+}
+
+#[cfg(test)]
+mod pair_tests {
+    use super::*;
+
+    fn table(names: &str, rows: &str) -> String {
+        format!("fn f(a: U64, b: U64) -> U64 {{ match ({names}) {{ {rows} }} return 0; }}")
+    }
+
+    #[test]
+    fn pair_rows_are_disjoint_and_require_a_default() {
+        for (names, rows) in [
+            ("a,b", "(1,2) => {} (1,2) => {} _ => {}"),
+            ("a,b", "(1,2) => {}"),
+            ("a,b", "_ => {}"),
+            ("a,b", "(1,_) => {} _ => {}"),
+            ("a,b", "(1,2) => {} _ => {} (3,4) => {}"),
+            ("a,a", "(1,2) => {} _ => {}"),
+            ("read(),b", "(1,2) => {} _ => {}"),
+            ("a,read()", "(1,2) => {} _ => {}"),
+        ] {
+            let src = table(names, rows);
+            assert!(!parse(&src).diagnostics.is_empty(), "{src}");
+            assert!(fix_syntax(&src).is_err(), "{src}");
+        }
+    }
+
+    #[test]
+    fn lowered_rows_have_distinct_expression_ids_and_bounded_depth() {
+        let mut rows = String::new();
+        for n in 0..32 {
+            rows.push_str(&format!("(1,{n}) => {{return {n};}},"));
+        }
+        let parsed = parse(&table("a,b", &format!("{rows} _ => {{}}, ")));
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let mut seen = std::collections::HashSet::new();
+        parsed
+            .program
+            .visit_exprs(&mut |expr| assert!(seen.insert(expr.id)));
+        let extra = table("a,b", &format!("{rows} (1,32) => {{}} _ => {{}}"));
+        assert!(parse(&extra)
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("32 rows")));
     }
 }

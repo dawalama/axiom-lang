@@ -1358,7 +1358,7 @@ impl<'a> BodyChecker<'a> {
                     None => {
                         self.error(
                             "AX-TYPE-010",
-                            "integer literal requires a type context; annotate the binding",
+                            "integer literal requires a type context; annotate the binding, for example `let name: U64 = 0`",
                             expr.id,
                             expr.span,
                         );
@@ -2604,6 +2604,42 @@ mod tests {
     }
 
     #[test]
+    fn documented_builtin_signatures_typecheck() {
+        let reference = include_str!("../../../docs/llms.txt");
+        let section = reference
+            .split_once("## 4. Builtin Functions")
+            .unwrap()
+            .1
+            .split_once("## 5.")
+            .unwrap()
+            .0;
+        let mut checked = 0;
+        for example in section.split('`').skip(1).step_by(2) {
+            let Some((call, result)) = example.split_once(" -> ") else {
+                continue;
+            };
+            let (name, params) = call.strip_suffix(')').unwrap().split_once('(').unwrap();
+            let builtin = Builtin::lookup(name).expect("unknown builtin in docs/llms.txt");
+            // Exercise the generic signatures with distinct key and value types.
+            let instantiate = |s: &str| s.replace('K', "Str").replace(['T', 'V'], "U64");
+            let args: Vec<_> = params
+                .split(", ")
+                .filter_map(|arg| arg.split_once(": ").map(|(n, _)| n))
+                .collect();
+            assert_eq!(args.len(), builtin.arity(), "{example}");
+            assert_ok(&format!(
+                "fn probe({}) -> {} {{ return {name}({}); }}",
+                instantiate(params),
+                instantiate(result),
+                args.join(", ")
+            ));
+            checked += 1;
+        }
+        assert!(checked >= 18, "missing typed signatures in docs/llms.txt");
+        assert_ok("fn equal(a: Str, b: Str) -> Bool { return a == b; }");
+    }
+
+    #[test]
     fn accepts_well_typed_program() {
         assert_ok(
             r#"
@@ -2665,6 +2701,19 @@ fn area(s: Shape) -> F64 {
     #[test]
     fn rejects_ok_without_context() {
         assert_err("fn f() -> Unit { Ok(1); return (); }", "AX-TYPE-010");
+    }
+
+    #[test]
+    fn names_a_typed_binding_for_a_bare_integer() {
+        let result = run("fn f() -> Unit { 1; return (); }");
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .any(|d| d.message.contains("let name: U64 = 0")),
+            "{:?}",
+            result.diagnostics
+        );
     }
 
     #[test]

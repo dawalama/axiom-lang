@@ -192,7 +192,7 @@ struct Term {
 enum ObligationKind {
     Assertion,
     Variant,
-    Ensures,
+    Ensures(Span),
     Precondition,
     DivisionByZero,
     Refinement,
@@ -210,7 +210,7 @@ impl ObligationKind {
         match self {
             ObligationKind::Assertion => "assertion_failure",
             ObligationKind::Variant => "invalid_extraction",
-            ObligationKind::Ensures => "postcondition_violation",
+            ObligationKind::Ensures(_) => "postcondition_violation",
             ObligationKind::Precondition => "precondition_violation",
             ObligationKind::DivisionByZero => "division_by_zero",
             ObligationKind::Refinement => "refinement_violation",
@@ -236,6 +236,18 @@ struct Obligation {
     span: Span,
     expected: String,
     fix: String,
+    /// Top-level `and` parts. The obligation itself is still one query so a
+    /// proof that succeeds does not become several solver calls. On failure,
+    /// report the first false part in the same counterexample.
+    conjuncts: Vec<Conjunct>,
+}
+
+#[derive(Clone, Debug)]
+struct Conjunct {
+    goal: String,
+    node: NodeId,
+    span: Span,
+    expected: String,
 }
 
 enum Outcome {
@@ -639,6 +651,7 @@ impl<'a> Builder<'a> {
             span,
             expected,
             fix: fix.to_string(),
+            conjuncts: Vec::new(),
         });
     }
 
@@ -784,13 +797,9 @@ impl<'a> Builder<'a> {
                 let prev_spec = self.in_spec;
                 self.in_spec = true;
                 for inv in invariants {
-                    let goal = self.translate(inv);
-                    self.obligation(
-                        goal.smt,
+                    self.prove_predicate(
+                        inv,
                         ObligationKind::LoopInvariantEntry,
-                        inv.id,
-                        inv.span,
-                        inv.to_source(),
                         "initialize_loop_variables_to_satisfy_invariant",
                     );
                 }
@@ -878,13 +887,9 @@ impl<'a> Builder<'a> {
                 if !body_diverges {
                     self.in_spec = true;
                     for inv in invariants {
-                        let goal = self.translate(inv);
-                        self.obligation(
-                            goal.smt,
+                        self.prove_predicate(
+                            inv,
                             ObligationKind::LoopInvariantPreservation,
-                            inv.id,
-                            inv.span,
-                            inv.to_source(),
                             "preserve_loop_invariant_in_body",
                         );
                     }
@@ -895,13 +900,18 @@ impl<'a> Builder<'a> {
                             self.in_spec = true;
                             let after = self.translate(metric_expr).smt;
                             self.in_spec = prev_spec;
+                            // The condition runs in the program. Preserve its runtime
+                            // arithmetic checks and conservative treatment of floats.
+                            let still_running = self.translate(cond).smt;
+                            // A path that makes the condition false has left the loop.
+                            // Continue and a still-true condition must still decrease.
                             self.obligation(
-                                format!("(< {after} {before})"),
+                                format!("(=> {still_running} (< {after} {before}))"),
                                 ObligationKind::TerminationDecrease,
                                 *node,
                                 *span,
                                 source.clone(),
-                                "adjust_decreases_metric",
+                                "decrease_metric_or_make_condition_false",
                             );
                         }
                     }
@@ -967,6 +977,7 @@ impl<'a> Builder<'a> {
                 let mut all_return = !arms.is_empty();
                 let mut assigned: HashSet<String> = HashSet::new();
                 let mut fallthrough_arms: Vec<(Option<String>, HashMap<String, Term>)> = Vec::new();
+                let mut continuations = Vec::new();
                 let env_before = self.env.clone();
                 for arm in arms {
                     let env_mark = self.env.clone();
@@ -978,12 +989,25 @@ impl<'a> Builder<'a> {
                     collect_assigned(&arm.body, &mut assigned);
                     if !returns {
                         fallthrough_arms.push((cond, self.env.clone()));
+                        // bind_pattern includes the arm test. Nested early exits
+                        // add further conditions on reaching the end of this arm.
+                        // A wildcard can overlap other patterns, so retain the
+                        // union of these paths, never their intersection.
+                        let facts = &self.assumptions[amark..];
+                        continuations.push(if facts.is_empty() {
+                            "true".to_string()
+                        } else {
+                            format!("(and {})", facts.join(" "))
+                        });
                     }
                     self.assumptions.truncate(amark);
                     self.env = env_mark;
                 }
                 if all_return {
                     return true;
+                }
+                if !continuations.is_empty() && !continuations.iter().any(|s| s == "true") {
+                    self.assume(&format!("(or {})", continuations.join(" ")));
                 }
                 if fallthrough_arms.len() == 1 {
                     let (cond, arm_env) = fallthrough_arms.pop().unwrap();
@@ -1046,13 +1070,9 @@ impl<'a> Builder<'a> {
                     let prev_spec = self.in_spec;
                     self.in_spec = true;
                     for inv in &invariants {
-                        let goal = self.translate(inv);
-                        self.obligation(
-                            goal.smt,
+                        self.prove_predicate(
+                            inv,
                             ObligationKind::LoopInvariantPreservation,
-                            inv.id,
-                            inv.span,
-                            inv.to_source(),
                             "preserve_loop_invariant_before_break",
                         );
                     }
@@ -1065,13 +1085,9 @@ impl<'a> Builder<'a> {
                     let prev_spec = self.in_spec;
                     self.in_spec = true;
                     for inv in &ctx.invariants {
-                        let goal = self.translate(inv);
-                        self.obligation(
-                            goal.smt,
+                        self.prove_predicate(
+                            inv,
                             ObligationKind::LoopInvariantPreservation,
-                            inv.id,
-                            inv.span,
-                            inv.to_source(),
                             "preserve_loop_invariant_before_continue",
                         );
                     }
@@ -1095,21 +1111,36 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// Preserve short-circuit assumptions and keep one proof obligation.
+    fn prove_predicate(&mut self, expr: &Expr, kind: ObligationKind, fix: &str) {
+        let mut conjuncts = Vec::new();
+        let goal = self.translate_recording(expr, Some(&mut conjuncts)).smt;
+        self.obligations.push(Obligation {
+            assumptions: self.assumptions.clone(),
+            goal,
+            kind,
+            node: expr.id,
+            span: expr.span,
+            expected: expr.to_source(),
+            fix: fix.to_string(),
+            conjuncts: if conjuncts.len() > 1 {
+                conjuncts
+            } else {
+                Vec::new()
+            },
+        });
+    }
+
     fn check_return(&mut self, term: &Term, node: NodeId, span: Span) {
         let prev_spec = self.in_spec;
         self.in_spec = true;
         let ensures = self.sig.ensures.clone();
         let saved = self.env.insert("result".to_string(), term.clone());
         for ens in &ensures {
-            let goal = self.translate(ens);
-            let report_span = if span.line > 0 { span } else { ens.span };
-            self.obligation(
-                goal.smt,
-                ObligationKind::Ensures,
-                ens.id,
-                report_span,
-                ens.to_source(),
-                "strengthen_requires_or_add_guard",
+            self.prove_predicate(
+                ens,
+                ObligationKind::Ensures(span),
+                "fix_body_or_strengthen_callee_ensures",
             );
         }
         match saved {
@@ -1196,9 +1227,9 @@ impl<'a> Builder<'a> {
                             .ctor_payload_ty(&subject_ty, variant)
                             .unwrap_or(Type::Error);
                         let sort = self.sort_of(&payload_ty);
-                        let sym = self.fresh(&format!("m_{name}"));
-                        self.declare_const(&sym, &sort);
-                        if is_opt_or_res && matches!(variant.as_str(), "Ok" | "Some") {
+                        // Values assigned in an arm survive the join, but arm-local
+                        // assumptions do not. Keep the projection in the term itself.
+                        let sym = if is_opt_or_res && matches!(variant.as_str(), "Ok" | "Some") {
                             let proj = format!(
                                 "{}_{}",
                                 if variant == "Ok" {
@@ -1209,8 +1240,12 @@ impl<'a> Builder<'a> {
                                 sanitize(&sort)
                             );
                             self.declare_fun(&proj, &["Int"], &sort);
-                            self.assume(&format!("(= {sym} ({proj} {}))", subject.smt));
-                        }
+                            format!("({proj} {})", subject.smt)
+                        } else {
+                            let fresh = self.fresh(&format!("m_{name}"));
+                            self.declare_const(&fresh, &sort);
+                            fresh
+                        };
                         let term = Term {
                             smt: sym,
                             ty: payload_ty,
@@ -1311,6 +1346,12 @@ impl<'a> Builder<'a> {
     // -- expression translation ---------------------------------------------
 
     fn translate(&mut self, expr: &Expr) -> Term {
+        self.translate_recording(expr, None)
+    }
+
+    // Only pass the collector down the top-level conjunction. Reuse typed
+    // translation so nested guards and missing semantic data behave identically.
+    fn translate_recording(&mut self, expr: &Expr, parts: Option<&mut Vec<Conjunct>>) -> Term {
         let Some((ty, op)) = self
             .expr_types
             .get(&expr.id)
@@ -1340,7 +1381,7 @@ impl<'a> Builder<'a> {
             diag.file = self.options.file.clone();
             self.pending.push(diag);
         }
-        match op {
+        let term = match op {
             Op::Int(value, _) => Term {
                 smt: term::numeral(value),
                 ty,
@@ -1421,8 +1462,11 @@ impl<'a> Builder<'a> {
             }
             Op::Struct(name, fields) => self.translate_struct_lit(name, fields, &ty),
             Op::Constructor(_, variant, payload) => self.translate_ctor(variant, payload, &ty),
+            Op::Binary(BinOp::And, width, left, right) => {
+                return self.translate_binary(BinOp::And, width, left, right, &ty, parts)
+            }
             Op::Binary(op, width, left, right) => {
-                self.translate_binary(op, width, left, right, &ty)
+                self.translate_binary(op, width, left, right, &ty, None)
             }
             Op::Unary(op, inner) => {
                 let term = self.translate(inner);
@@ -1496,8 +1540,17 @@ impl<'a> Builder<'a> {
                 self.assume_refinement(&ok_term);
                 ok_term
             }
-            Op::Paren(inner) => self.translate(inner),
+            Op::Paren(inner) => return self.translate_recording(inner, parts),
+        };
+        if let Some(parts) = parts {
+            parts.push(Conjunct {
+                goal: term.smt.clone(),
+                node: expr.id,
+                span: expr.span,
+                expected: expr.to_source(),
+            });
         }
+        term
     }
 
     fn opaque(&mut self, ty: &Type, base: &str) -> Term {
@@ -1547,9 +1600,10 @@ impl<'a> Builder<'a> {
         left: &Expr,
         right: &Expr,
         ty: &Type,
+        mut parts: Option<&mut Vec<Conjunct>>,
     ) -> Term {
         if matches!(op, BinOp::And | BinOp::Or) {
-            let l = self.translate(left).smt;
+            let l = self.translate_recording(left, parts.as_deref_mut()).smt;
             let guard = match op {
                 BinOp::And => l.clone(),
                 BinOp::Or => format!("(not {l})"),
@@ -1557,7 +1611,7 @@ impl<'a> Builder<'a> {
             };
             let mark = self.assumptions.len();
             self.assume(&guard);
-            let r = self.translate(right).smt;
+            let r = self.translate_recording(right, parts).smt;
             // Keep any assumptions produced while translating `right` (such as
             // pure callee postconditions), but strictly guard them by `guard` so
             // they never leak into paths where `right` is not evaluated.
@@ -1585,6 +1639,40 @@ impl<'a> Builder<'a> {
             // F64 is uninterpreted in SMT so IEEE-754 rounding differences can
             // never be unsoundly proved equal to exact real arithmetic.
             return self.opaque(ty, "f64_op");
+        }
+        // Option constructors and lookups get fresh SMT handles. Rust compares
+        // their variants and, only for two Some values, their payloads.
+        if matches!(op, BinOp::Eq | BinOp::Ne) {
+            if let Type::Option(inner) = self.checked.resolve_named(&l_term.ty) {
+                if matches!(
+                    self.checked.resolve_named(&inner),
+                    Type::Bool
+                        | Type::U8
+                        | Type::U32
+                        | Type::U64
+                        | Type::I64
+                        | Type::Str
+                        | Type::Bytes
+                ) {
+                    let sort = self.sort_of(&inner);
+                    let proj = format!("some_val_{}", sanitize(&sort));
+                    self.declare_fun("tag_of", &["Int"], "Int");
+                    self.declare_fun(&proj, &["Int"], &sort);
+                    let (l, r) = (l_term.smt, r_term.smt);
+                    let equal = format!(
+                        "(and (= (tag_of {l}) (tag_of {r})) \
+                         (or (= (tag_of {l}) 0) (= ({proj} {l}) ({proj} {r}))))"
+                    );
+                    return Term {
+                        smt: if op == BinOp::Eq {
+                            equal
+                        } else {
+                            format!("(not {equal})")
+                        },
+                        ty: Type::Bool,
+                    };
+                }
+            }
         }
         let l = l_term.smt;
         let r = r_term.smt;
@@ -1815,16 +1903,12 @@ impl<'a> Builder<'a> {
             self.in_spec = true;
             for req in &sig.requires {
                 let saved = self.override_callee_params(&sig, &arg_terms);
-                let goal = self.translate(req);
-                self.restore_env(saved);
-                self.obligation(
-                    goal.smt,
+                self.prove_predicate(
+                    req,
                     ObligationKind::Precondition,
-                    req.id,
-                    req.span,
-                    req.to_source(),
                     "add_guard_or_narrow_input_type",
                 );
+                self.restore_env(saved);
             }
             self.in_spec = prev_spec;
             let is_pure = sig
@@ -2167,7 +2251,13 @@ impl<'a> Builder<'a> {
                 previous,
                 &obligation.assumptions,
                 &obligation.goal,
+                &obligation.conjuncts,
             );
+            let mut part = None;
+            let output = output.map(|(output, index)| {
+                part = index.map(|i| &obligation.conjuncts[i]);
+                output
+            });
             previous = &obligation.assumptions;
             match Self::interpret_query(output) {
                 Outcome::Proved => proved += 1,
@@ -2176,6 +2266,7 @@ impl<'a> Builder<'a> {
                     decode_enum_tags(&mut model, &self.sig, self.checked);
                     diagnostics.push(make_diagnostic(
                         obligation,
+                        part,
                         model,
                         self.options.file.clone(),
                     ));
@@ -2286,93 +2377,101 @@ fn decode_enum_tags(model: &mut serde_json::Value, sig: &FnSig, checked: &Checke
 
 fn make_diagnostic(
     obligation: &Obligation,
+    part: Option<&Conjunct>,
     model: serde_json::Value,
     file: Option<String>,
 ) -> Diagnostic {
+    let (node, span, expected) = match part {
+        Some(p) => (p.node, p.span, &p.expected),
+        None => (obligation.node, obligation.span, &obligation.expected),
+    };
     let (id, message) = match obligation.kind {
-        ObligationKind::Ensures => (
+        ObligationKind::Ensures(exit) => (
             "AX-PROOF-001",
-            format!("Cannot prove postcondition `{}`.", obligation.expected),
+            format!(
+                "Cannot prove postcondition `{expected}` for the return at line {}, column {}.",
+                exit.line, exit.column
+            ),
         ),
         ObligationKind::Precondition => (
             "AX-PROOF-002",
             format!(
                 "Cannot prove precondition `{}` required by the callee.",
-                obligation.expected
+                expected
             ),
         ),
         ObligationKind::DivisionByZero => (
             "AX-PROOF-003",
             format!(
                 "Cannot prove divisor is non-zero: `{}`.",
-                obligation.expected
+                expected
             ),
         ),
         ObligationKind::Refinement => (
             "AX-PROOF-004",
             format!(
                 "Cannot prove refinement predicate `{}`.",
-                obligation.expected
+                expected
             ),
         ),
         ObligationKind::TerminationBound => (
             "AX-TERM-002",
             format!(
                 "Cannot prove termination metric `{}` is non-negative.",
-                obligation.expected
+                expected
             ),
         ),
         ObligationKind::TerminationDecrease => (
             "AX-TERM-003",
             format!(
-                "Cannot prove termination metric `{}` strictly decreases.",
-                obligation.expected
+                "Cannot prove termination metric `{}` strictly decreases while the loop condition remains true.",
+                expected
             ),
         ),
         ObligationKind::IndexBounds => (
             "AX-PROOF-005",
             format!(
                 "Cannot prove index is in bounds: `{}`.",
-                obligation.expected
+                expected
             ),
         ),
         ObligationKind::ArithmeticOverflow => (
             "AX-PROOF-006",
             format!(
                 "Cannot prove arithmetic does not overflow: `{}`.",
-                obligation.expected
+                expected
             ),
         ),
         ObligationKind::LoopInvariantEntry => (
             "AX-PROOF-007",
             format!(
                 "Cannot prove loop invariant `{}` holds on loop entry.",
-                obligation.expected
+                expected
             ),
         ),
         ObligationKind::LoopInvariantPreservation => (
             "AX-PROOF-008",
             format!(
                 "Cannot prove loop invariant `{}` is preserved by the loop body.",
-                obligation.expected
+                expected
             ),
         ),
         ObligationKind::Assertion => (
             "AX-PROOF-011",
-            format!("Cannot prove assertion `{}`.", obligation.expected),
+            format!("Cannot prove assertion `{}`.", expected),
         ),
         ObligationKind::Variant => (
             "AX-PROOF-012",
-            format!("Cannot prove `{}` before extraction.", obligation.expected),
+            format!("Cannot prove `{}` before extraction.", expected),
         ),
         ObligationKind::StructInvariant => (
             "AX-PROOF-009",
-            format!("Cannot prove struct invariant `{}`.", obligation.expected),
+            format!("Cannot prove struct invariant `{}`.", expected),
         ),
     };
     let mut diagnostic = Diagnostic::error(id, obligation.kind.category(), message)
-        .at(obligation.node, obligation.span)
-        .with_predicate(obligation.expected.clone())
+        .at(node, span)
+        .with_predicate(expected.clone())
         .with_counterexample(model)
         .with_fix_kind(obligation.fix.clone());
     diagnostic.file = file;

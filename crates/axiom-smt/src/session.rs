@@ -66,21 +66,38 @@ impl Z3Session {
         Ok(output)
     }
 
-    fn solve(&mut self, script: &str) -> Result<String, String> {
+    fn solve(
+        &mut self,
+        script: &str,
+        parts: &[super::Conjunct],
+    ) -> Result<(String, Option<usize>), String> {
         let mut output = self.exchange(script)?;
-        let result = match output.trim() {
+        let result = (|| match output.trim() {
             "sat" => {
                 let model = self.exchange("(get-model)\n")?;
                 if !model.trim().starts_with('(') || model.trim().starts_with("(error") {
                     Err(format!("invalid Z3 model: {model}"))
                 } else {
                     output.push_str(&model);
-                    Ok(output)
+                    // Read the same counterexample before popping the goal. A second
+                    // check-sat could choose different inputs or an unreachable clause.
+                    let index = if parts.is_empty() {
+                        None
+                    } else {
+                        let goals = parts
+                            .iter()
+                            .map(|p| p.goal.as_str())
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        let values = self.exchange(&format!("(get-value ({goals}))"))?;
+                        Some(super::model::first_false(&values, parts.len())?)
+                    };
+                    Ok((output, index))
                 }
             }
-            "unsat" | "unknown" => Ok(output),
+            "unsat" | "unknown" => Ok((output, None)),
             _ => Err(format!("unexpected Z3 response: {output}")),
-        };
+        })();
         self.stdin
             .write_all(b"(pop 1)\n")
             .map_err(|e| e.to_string())?;
@@ -93,10 +110,14 @@ impl Z3Session {
         assumptions: &str,
         goal: &str,
     ) -> Result<String, String> {
-        self.solve(&format!(
-            "(push 1)\n{}\n(assert (not (=> {assumptions} {goal})))\n(check-sat)\n",
-            decls.join("\n")
-        ))
+        self.solve(
+            &format!(
+                "(push 1)\n{}\n(assert (not (=> {assumptions} {goal})))\n(check-sat)\n",
+                decls.join("\n")
+            ),
+            &[],
+        )
+        .map(|(output, _)| output)
     }
 
     // Scope declarations once per function. Each path assumption owns a frame,
@@ -108,7 +129,8 @@ impl Z3Session {
         previous: &[Rc<str>],
         current: &[Rc<str>],
         goal: &str,
-    ) -> Result<String, String> {
+        parts: &[super::Conjunct],
+    ) -> Result<(String, Option<usize>), String> {
         let mut script = String::new();
         if let Some(decls) = decls {
             script.push_str("(push 1)\n");
@@ -127,7 +149,7 @@ impl Z3Session {
             script.push_str(&format!("(push 1)\n(assert {assumption})\n"));
         }
         script.push_str(&format!("(push 1)\n(assert (not {goal}))\n(check-sat)\n"));
-        self.solve(&script)
+        self.solve(&script, parts)
     }
 
     pub(super) fn end_paths(&mut self, depth: usize) -> Result<(), String> {
@@ -195,9 +217,10 @@ mod tests {
                             previous,
                             path,
                             goal,
+                            &[],
                         )
                         .unwrap();
-                    assert_eq!(independent.lines().next(), shared.lines().next());
+                    assert_eq!(independent.lines().next(), shared.0.lines().next());
                     previous = path;
                 }
             }

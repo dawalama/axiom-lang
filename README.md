@@ -15,7 +15,7 @@ When AI agents generate code at scale, **correctness debt** — the growing set 
 - **SMT-verified contracts, refinements, struct invariants & loop invariants** — `where` refinement types, `struct ... invariant (...)`, `requires`/`ensures` contracts (including `is_ok`/`is_err`/`unwrap_ok` and `is_some`/`is_none`/`unwrap_some` payload specs), division-by-zero, index bounds, `while ... invariant(...) decreases(...)` loops, and opt-in `--prove-overflow` are discharged by a persistent Z3 session (`(push 1)`/`(pop 1)`) with `(ite ...)` branch joins.
 - **`@boundary(json)` round-trip trust edges** — annotate a struct with `@boundary(json)` and Axiom generates both `<Struct>_parse_json(raw: Bytes) -> Result[Struct, Str]` (validating JSON shape, nested structs, `List[T]`, `Option[T]`, refinements, and struct invariants) and `<Struct>_to_json(val: Struct) -> Str`.
 - **Protected specifications & anti-gaming** — `AX-SPEC-001` rejects contradictory/vacuous preconditions, `AX-SPEC-002` warns on trivial/tautological postconditions, `AX-SPEC-003` rejects contradictory/unsatisfiable postconditions, and `axiomc check-compat <old.ax> <new.ax>` uses Z3 to prove that an edit did not tighten `requires`, weaken `ensures`, or escalate `cap` permissions.
-- **Semantic agent API (read, patch, fix)** — `axiomc query <summary|contract|callers|capabilities>`, `axiomc patch --node <id> --expr <expr>`, and deterministic `axiomc fix` let agents operate on the checked program graph instead of brittle text diffs.
+- **Agent tools** — `axiomc query <summary|contract|callers|capabilities>` reads the checked program graph and `axiomc patch --node <id> --expr <expr>` targets a node. `axiomc fix` previews mechanical syntax repairs. Run `axiomc check` under `verified-release` after applying edits.
 - **Multi-file modules and host libraries** — `import "relative/file.ax";` composes projects. Only `pub fn` declarations export Axiom functions. The Rust library validates nested values and preconditions at entry, with fallible `*_checked` wrappers for guarded functions. The `wasm-pkg` target adds TypeScript declarations to a Rust scaffold. Producing browser bindings requires a separate build step.
 - **Verified-release profiles & artifact manifests** — `--profile=verified-release` fails hard if Z3 is missing (`AX-SMT-001`), forbids skipping proofs, mandates overflow (including `I64::MIN / -1`, `I64::MIN % -1`, `-I64::MIN`) & termination verification, supports `--compat-base <old.ax>`, and writes `axiom.manifest.json` with SHA-256 hashes of all sources and compiler/solver versions.
 - **Semantic PR diffs & staleness-safe patching** — `axiomc diff <old.ax> <new.ax>` reports added/modified/removed functions, Z3 contract preservation, capability deltas, and spec-approval requirements; `axiomc patch --expected-sha256` prevents stale edits.
@@ -25,6 +25,10 @@ When AI agents generate code at scale, **correctness debt** — the growing set 
 ---
 
 ## Benchmarks
+
+The [agent build pilot](benchmarks/agent-build-eval/RESULTS.md) measures correctness, repairs, time and tokens on two evolving components. Across 20 Codex trials per language, all three stages pass in 6 Axiom 0.9.1 trials, 17 Python trials, 14 TypeScript trials and 20 Rust trials. A separate Grok pilot with an experimental Axiom 0.9.1 build records 6/10 for Axiom, 10/10 for Python, 5/10 for TypeScript and 9/10 for Rust. The report separates compiler replays from model runs.
+
+### Curated regression tests
 
 All three implementations pass 72 checkout cases and 30 workflow cases. We then introduce one regression at a time. The table shows where each implementation catches the changes.
 
@@ -64,7 +68,7 @@ examples/01_safe_math.ax: ok
 ## CLI
 
 ```text
-axiomc check <file.ax> [--profile=dev|verified-release] [--compat-base <old.ax>] [--format=json] [--no-proofs] [--strict-termination] [--prove-overflow] [--timeout-ms N]
+axiomc check <file.ax> [--profile=dev|verified-release] [--compat-base <old.ax>] [--format=json|agent] [--no-proofs] [--strict-termination] [--prove-overflow] [--timeout-ms N]
 axiomc check-compat <old.ax> <new.ax> [--format=json] [--timeout-ms N]
 axiomc diff <old.ax> <new.ax> [--format=json] [--timeout-ms N]
 axiomc query <summary|contract|callers|capabilities> <file.ax> [fn_name]
@@ -76,6 +80,8 @@ axiomc run   <file>
 axiomc test  <file> [--profile=dev|verified-release] [--format=json] [--no-proofs]
 axiomc audit --mutations <file.ax> [--profile=dev|verified-release] [--limit N] [--min-coverage=PCT] [--fail-on-survivors] [--format=json]
 ```
+
+For an agent repair loop, use `axiomc check file.ax --profile=verified-release --format=agent`. Compact JSON keeps the verdict, proof totals and verification manifest, lists public functions lacking postconditions, and shows up to two diagnostics with counts of omissions. Use `--format=json` for full evidence.
 
 All compilation inputs and imports are `.ax` source. Use `axiomc ast` to inspect JSON. Verification and compatibility require Z3. Use `--no-proofs` in dev for explicit type and effect checks only.
 
@@ -138,6 +144,7 @@ fn main(cap log: Logger, cap clk: Clock) -> Unit {
 - **Types**: `U8`, `U32`, `U64`, `I64`, `F64`, `Bool`, `Str`, `Bytes`, `Unit`, `List[T]`, `Map[K, V]`, `Option[T]`, `Result[T, E]`, `struct`, `enum`, and refined `type Alias = Base where (predicate);`.
 - **Maps & quantifier-free specs**: `map_new()`, `map_insert(m, k, v)`, `map_remove(m, k)`, `map_contains(m, k) -> Bool`, `map_get(m, k) -> Option[V]` (unwrap with `is_some(x)` / `unwrap_some(x)`), and `map_len(m) -> U64`. Express exact Map frame conditions with quantifier-free equality (`updated == map_insert(m, k, v)`) rather than `forall`.
 - **Control flow**: `if (cond) { ... } else if (cond) { ... } else { ... }`, `while (cond) invariant (pred) decreases (metric) { ... }`, `for item in (items) { ... }`, `break`/`continue`, exhaustive `match (value) { Pat => { ... } }` (trailing comma optional), `?` error propagation, explicit `return`.
+- **Transition tables** use `match (event, state) { (7, 1) => { next = 2; }, _ => {} }`. Use two integer variables, up to 32 distinct literal pairs and a required fallback. See [pair matching](docs/llms.txt).
 - **Capabilities**: `Logger` (`log`, `log_warn`), `Clock` (`clock_now`), `FsRead` (`fs_read`), `FsWrite` (`fs_write`), `Random` (`random_u64`), plus capability tokens for `DbRead`, `DbWrite`, `NetHttp`, `NetListen`.
 - **Regions**: `region r` parameters, `region r { ... }` blocks, `own[r] T` / `borrow[r] T` with static escape checks on returns and outer-variable assignments (`AX-REGION-002`).
 

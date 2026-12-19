@@ -1,0 +1,484 @@
+[
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 1,
+          "State.sessions": "Map!val!1",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!0",
+          "compat_p2_event": 7,
+          "compat_p3_key": "Str!val!0",
+          "list_len": 0,
+          "map_get": 10,
+          "map_ins_f_Str_Int": "(ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 2)) Map!val!3 Map!val!1)",
+          "map_len": "(ite (= x!0 Map!val!1) 32286 (ite (= x!0 Map!val!3) 32286 32285))",
+          "map_rem_f_Str": "Map!val!2",
+          "utf8_len": 1
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/pilot/gpt-6.3-astra/sessions/axiom/1/s2t0/solution.ax",
+    "new_sha256": "fb1e9c8f149d370045f7958f1012f50acdb12a8ce082d2388ffaac33eb4a7adf",
+    "old_file": "runs/pilot/gpt-6.3-astra/sessions/axiom/1/s1t0/solution.ax",
+    "old_sha256": "a3f79cd2510bc45c413c164f18cc8beb8039fbd040708cbaa25068ad9d9b085c",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 1,
+          "State.sessions": "Map!val!4",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!0",
+          "compat_p2_event": 13,
+          "compat_p3_key": "Str!val!0",
+          "list_len": 0,
+          "map_get": 40,
+          "map_ins_f_Str_Int": "(ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 2)) Map!val!3 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 3)) Map!val!4 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 5)) Map!val!5 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 4)) Map!val!6 Map!val!1))))",
+          "map_len": "(ite (= x!0 Map!val!2) (- 1) 0)",
+          "map_rem_f_Str": "Map!val!2",
+          "utf8_len": 1
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/pilot/gpt-6.3-astra/sessions/axiom/1/s3t0/solution.ax",
+    "new_sha256": "7876b38ffb75a40b529e79067a9c2e5806a5827df62e98ac8b959688b1dc90b3",
+    "old_file": "runs/pilot/gpt-6.3-astra/sessions/axiom/1/s2t0/solution.ax",
+    "old_sha256": "fb1e9c8f149d370045f7958f1012f50acdb12a8ce082d2388ffaac33eb4a7adf",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 1,
+          "State.sessions": "Map!val!3",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!0",
+          "compat_p2_event": 9,
+          "compat_p3_key": "Str!val!0",
+          "list_len": 0,
+          "map_get": 10,
+          "map_ins_f_Str_Int": "(ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 2)) Map!val!3 Map!val!1)",
+          "map_len": "(ite (= x!0 Map!val!2) (- 1) 0)",
+          "map_rem_f_Str": "Map!val!2",
+          "utf8_len": 1
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/pilot/gpt-6.3-astra/sessions/axiom/2/s2t0/solution.ax",
+    "new_sha256": "c6556ba19fe06619e4aef53e899343195e5fd6b83d944c2feea89d139606b20d",
+    "old_file": "runs/pilot/gpt-6.3-astra/sessions/axiom/2/s1t0/solution.ax",
+    "old_sha256": "d4fa12ee2e204d29e6c511b720f8663627b3c803fb95b872a6f3849878faffaf",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 1,
+          "State.sessions": "Map!val!4",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!0",
+          "compat_p2_event": 13,
+          "compat_p3_key": "Str!val!0",
+          "list_len": 0,
+          "map_get": 29,
+          "map_ins_f_Str_Int": "(ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 2)) Map!val!3 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 3)) Map!val!4 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 5)) Map!val!5 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 4)) Map!val!6 Map!val!1))))",
+          "map_len": "(ite (= x!0 Map!val!2) (- 1) 0)",
+          "map_rem_f_Str": "Map!val!2",
+          "utf8_len": 1
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/pilot/gpt-6.3-astra/sessions/axiom/2/s3t0/solution.ax",
+    "new_sha256": "765360b7da6df63797adf4f1cc28c379c2a64132c7deb01281314140fa0813d4",
+    "old_file": "runs/pilot/gpt-6.3-astra/sessions/axiom/2/s2t0/solution.ax",
+    "old_sha256": "c6556ba19fe06619e4aef53e899343195e5fd6b83d944c2feea89d139606b20d",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 1,
+          "State.sessions": "Map!val!1",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!0",
+          "compat_p2_event": 7,
+          "compat_p3_key": "Str!val!0",
+          "list_len": 0,
+          "map_get": 10,
+          "map_ins_f_Str_Int": "(ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 2)) Map!val!3 Map!val!1)",
+          "map_len": "(ite (= x!0 Map!val!1) 32286 (ite (= x!0 Map!val!3) 32286 32285))",
+          "map_rem_f_Str": "Map!val!2",
+          "utf8_len": 1
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/pilot/gpt-6.3-astra/sessions/axiom/3/s2t0/solution.ax",
+    "new_sha256": "a8088039ac4519477031cf306ecfb8499d75874069ffe250758125e3983b4e1b",
+    "old_file": "runs/pilot/gpt-6.3-astra/sessions/axiom/3/s1t0/solution.ax",
+    "old_sha256": "0b99ef401daf78a444a67d864bdcfc4325db00a79932ee1e39643c01ab994cf9",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 1,
+          "State.sessions": "Map!val!4",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!0",
+          "compat_p2_event": 13,
+          "compat_p3_key": "Str!val!0",
+          "list_len": 0,
+          "map_get": 29,
+          "map_ins_f_Str_Int": "(ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 2)) Map!val!3 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 3)) Map!val!4 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 5)) Map!val!5 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 4)) Map!val!6 Map!val!1))))",
+          "map_len": "(ite (= x!0 Map!val!2) (- 1) 0)",
+          "map_rem_f_Str": "Map!val!2",
+          "utf8_len": 1
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/pilot/gpt-6.3-astra/sessions/axiom/3/s3t0/solution.ax",
+    "new_sha256": "ea8c3031f256d04b222243b9b1cccf7fba3799e1aa1a3e86a34cab780c08fdff",
+    "old_file": "runs/pilot/gpt-6.3-astra/sessions/axiom/3/s2t0/solution.ax",
+    "old_sha256": "a8088039ac4519477031cf306ecfb8499d75874069ffe250758125e3983b4e1b",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 1,
+          "State.sessions": "Map!val!1",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!0",
+          "compat_p2_event": 7,
+          "compat_p3_key": "Str!val!0",
+          "ctor_Some": 0,
+          "list_len": 0,
+          "map_get": 10,
+          "map_ins_f_Str_Int": "(ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 2)) Map!val!3 Map!val!1)",
+          "map_len": "(ite (= x!0 Map!val!1) 32286 (ite (= x!0 Map!val!3) 32286 32285))",
+          "map_rem_f_Str": "Map!val!2",
+          "utf8_len": 1
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/pilot/gpt-6.3-astra/sessions/axiom/4/s2t0/solution.ax",
+    "new_sha256": "9a00044a2656c8f626cccb7b42ab501ac1c2f7ab5a6185fe0675f4b8cd9e6c6e",
+    "old_file": "runs/pilot/gpt-6.3-astra/sessions/axiom/4/s1t0/solution.ax",
+    "old_sha256": "335b34fb858146bd95f4baa0d0c1660352c4cd54331679ba5b856db49afa265f",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 1,
+          "State.sessions": "Map!val!1",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!0",
+          "compat_p2_event": 7,
+          "compat_p3_key": "Str!val!0",
+          "list_len": 0,
+          "map_get": 10,
+          "map_ins_f_Str_Int": "(ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 2)) Map!val!3 Map!val!1)",
+          "map_len": "(ite (= x!0 Map!val!1) 32286 (ite (= x!0 Map!val!3) 32286 32285))",
+          "map_rem_f_Str": "Map!val!2",
+          "utf8_len": 1
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/pilot/gpt-6.3-astra/sessions/axiom/4/s2t1/solution.ax",
+    "new_sha256": "ba56553afa1e43783ce0caedaaaa00bdd9379e1384ba545fef1da4048d4ecce2",
+    "old_file": "runs/pilot/gpt-6.3-astra/sessions/axiom/4/s1t0/solution.ax",
+    "old_sha256": "335b34fb858146bd95f4baa0d0c1660352c4cd54331679ba5b856db49afa265f",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 1,
+          "State.sessions": "Map!val!4",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!0",
+          "compat_p2_event": 13,
+          "compat_p3_key": "Str!val!0",
+          "list_len": 0,
+          "map_get": 29,
+          "map_ins_f_Str_Int": "(ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 2)) Map!val!3 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 3)) Map!val!4 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 5)) Map!val!5 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 4)) Map!val!6 Map!val!1))))",
+          "map_len": "(ite (= x!0 Map!val!2) (- 1) 0)",
+          "map_rem_f_Str": "Map!val!2",
+          "utf8_len": 1
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/pilot/gpt-6.3-astra/sessions/axiom/4/s3t0/solution.ax",
+    "new_sha256": "456fa1e11d3b53d2ae3313bcc3dc1a65e1fbfd7b2ac1aa04e7d79c2feaa774a8",
+    "old_file": "runs/pilot/gpt-6.3-astra/sessions/axiom/4/s2t1/solution.ax",
+    "old_sha256": "ba56553afa1e43783ce0caedaaaa00bdd9379e1384ba545fef1da4048d4ecce2",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 1,
+          "State.sessions": "Map!val!1",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!0",
+          "compat_p2_event": 7,
+          "compat_p3_key": "Str!val!0",
+          "ctor_Some": 0,
+          "list_len": 0,
+          "map_get": 10,
+          "map_ins_f_Str_Int": "(ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 2)) Map!val!3 Map!val!1)",
+          "map_len": "(ite (= x!0 Map!val!1) 32286 (ite (= x!0 Map!val!3) 32286 32285))",
+          "map_rem_f_Str": "Map!val!2",
+          "utf8_len": 1
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/pilot/gpt-6.3-astra/sessions/axiom/5/s2t0/solution.ax",
+    "new_sha256": "f545ba6d15cb1461a56f5427841e0840b2425a7e0e735bddcc51814d32c459c0",
+    "old_file": "runs/pilot/gpt-6.3-astra/sessions/axiom/5/s1t0/solution.ax",
+    "old_sha256": "1966b2c8af7ab5e61767f0550ccff28ecb588958efb03b957c33f8b4804dfb19",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 1,
+          "State.sessions": "Map!val!3",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!0",
+          "compat_p2_event": 9,
+          "compat_p3_key": "Str!val!0",
+          "list_len": 0,
+          "map_get": 10,
+          "map_ins_f_Str_Int": "(ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 2)) Map!val!3 Map!val!1)",
+          "map_len": "(ite (= x!0 Map!val!2) (- 1) 0)",
+          "map_rem_f_Str": "Map!val!2",
+          "utf8_len": 1
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/pilot/gpt-6.3-astra/sessions/axiom/5/s2t1/solution.ax",
+    "new_sha256": "d41816224568b54e2e5d03f5d2e05e8cd936a76f253e6bcc91ddfcb910e241d8",
+    "old_file": "runs/pilot/gpt-6.3-astra/sessions/axiom/5/s1t0/solution.ax",
+    "old_sha256": "1966b2c8af7ab5e61767f0550ccff28ecb588958efb03b957c33f8b4804dfb19",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 1,
+          "State.sessions": "Map!val!4",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!0",
+          "compat_p2_event": 13,
+          "compat_p3_key": "Str!val!0",
+          "list_len": 0,
+          "map_get": 29,
+          "map_ins_f_Str_Int": "(ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 2)) Map!val!3 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 3)) Map!val!4 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 5)) Map!val!5 (ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 4)) Map!val!6 Map!val!1))))",
+          "map_len": "(ite (= x!0 Map!val!2) (- 1) 0)",
+          "map_rem_f_Str": "Map!val!2",
+          "utf8_len": 1
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/pilot/gpt-6.3-astra/sessions/axiom/5/s3t0/solution.ax",
+    "new_sha256": "bcef920ff0e17de9e9f872b9558d8a2491fe97927db7428f3628c63df44d8913",
+    "old_file": "runs/pilot/gpt-6.3-astra/sessions/axiom/5/s2t1/solution.ax",
+    "old_sha256": "d41816224568b54e2e5d03f5d2e05e8cd936a76f253e6bcc91ddfcb910e241d8",
+    "spec_approval_required": true
+  }
+]

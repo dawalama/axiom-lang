@@ -1,5 +1,7 @@
 # Axiom v0.9.0 benchmarks
 
+The separate [agent build pilot](agent-build-eval/RESULTS.md) compares model-generated Axiom 0.9.1, Python, Rust and TypeScript implementations across three rounds of feature changes.
+
 ## Run the verification benchmarks
 
 The comparison uses Axiom v0.9.0, Z3 5.5.0, Rust 1.94.1, TypeScript 5.9.3 and Node.js 22.20.0. Run these commands from the repository root with Z3, Node.js and `tsc` on `PATH`. The Rust runners use Cargo offline, so fetch the dependencies first.

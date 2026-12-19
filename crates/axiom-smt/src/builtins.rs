@@ -207,6 +207,52 @@ impl Builder<'_> {
                 }
                 None => self.opaque(&ty, "unwrap"),
             },
+            Builtin::ListNew => {
+                let out = self.opaque(&ty, "list_new");
+                self.declare_fun("list_len", &["List"], "Int");
+                self.assume(&format!("(= (list_len {}) 0)", out.smt));
+                out
+            }
+            Builtin::ListPush => {
+                let list = self.translate(&args[0]);
+                let item = self.translate(&args[1]);
+                let out = self.opaque(&ty, "list_push");
+                self.assume_bounds(&out);
+                let items = self.list_items(&item.ty);
+                let len = format!("(list_len {})", list.smt);
+                // Leave growth at u64::MAX unconstrained. An impossible length
+                // must not contradict the U64 bounds and prove arbitrary goals.
+                self.assume(&format!(
+                    "(=> (< {len} {}) (and (= (list_len {}) (+ {len} 1)) \
+                     (= ({items} {}) (store ({items} {}) {len} {}))))",
+                    u64::MAX,
+                    out.smt,
+                    out.smt,
+                    list.smt,
+                    item.smt
+                ));
+                out
+            }
+            Builtin::ListGet => {
+                let list = self.translate(&args[0]);
+                let index = self.translate(&args[1]);
+                let out = self.opaque(&ty, "list_get");
+                self.assume_bounds(&out);
+                self.declare_fun("list_len", &["List"], "Int");
+                let present = format!("(< {} (list_len {}))", index.smt, list.smt);
+                self.assume(&format!("(= (tag_of {}) (ite {present} 1 0))", out.smt));
+                if let Type::Option(inner) = self.checked.resolve_named(&ty) {
+                    let sort = self.sort_of(&inner);
+                    let items = self.list_items(&inner);
+                    let proj = format!("some_val_{}", sanitize(&sort));
+                    self.declare_fun(&proj, &["Int"], &sort);
+                    self.assume(&format!(
+                        "(=> {present} (= ({proj} {}) (select ({items} {}) {})))",
+                        out.smt, list.smt, index.smt
+                    ));
+                }
+                out
+            }
             Builtin::MapNew => {
                 let term = self.opaque(&ty, "map_new");
                 self.assume_bounds(&term);
@@ -344,9 +390,6 @@ impl Builder<'_> {
             | Builtin::BytesGet
             | Builtin::BytesSlice
             | Builtin::BytesToStr
-            | Builtin::ListNew
-            | Builtin::ListPush
-            | Builtin::ListGet
             | Builtin::StrContains
             | Builtin::StrSplit
             | Builtin::FsRead
@@ -360,5 +403,12 @@ impl Builder<'_> {
                 term
             }
         }
+    }
+
+    fn list_items(&mut self, element: &Type) -> String {
+        let sort = self.sort_of(element);
+        let name = format!("list_items_{}", sanitize(&sort));
+        self.declare_fun(&name, &["List"], &format!("(Array Int {sort})"));
+        name
     }
 }

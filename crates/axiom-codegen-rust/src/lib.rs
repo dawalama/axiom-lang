@@ -1073,7 +1073,11 @@ impl<'a> Generator<'a> {
             Builtin::BytesToStr => format!("axiom_rt::bytes_to_str({a})"),
             Builtin::ListNew => "Vec::new()".to_string(),
             Builtin::ListPush => format!("{{ let mut __v = {a}; __v.push({}); __v }}", rendered[1]),
-            Builtin::ListGet => format!("{a}.get({} as usize).cloned()", rendered[1]),
+            // A U64 index can exceed usize on Wasm32. Never wrap to an earlier item.
+            Builtin::ListGet => format!(
+                "(match ({a}, usize::try_from({})) {{ (xs, Ok(i)) => xs.get(i).cloned(), _ => None }})",
+                rendered[1]
+            ),
             Builtin::MapNew => "std::collections::BTreeMap::new()".to_string(),
             Builtin::MapInsert => format!(
                 "{{ let mut __m = {a}; __m.insert({}, {}); __m }}",
@@ -1386,6 +1390,16 @@ fn parse_both(a: Bytes, b: Bytes, cap clk: Clock) -> Result[U64, Str] {
         );
         assert!(code.contains("axiom_rt::parse_u64_bytes(&a.clone())?"));
         assert!(code.contains("clk.now_unix_secs()"));
+    }
+
+    #[test]
+    fn list_get_does_not_truncate_u64_indices_on_wasm32() {
+        let code = generate_source(
+            "fn at(xs: List[U64], i: U64) -> Option[U64] { return list_get(xs, i); }",
+        );
+        assert!(code.contains("usize::try_from("));
+        assert!(code.contains("_ => None"));
+        assert!(!code.contains("as usize"));
     }
 
     #[test]

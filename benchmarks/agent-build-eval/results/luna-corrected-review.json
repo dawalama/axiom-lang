@@ -1,0 +1,319 @@
+[
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 1,
+          "State.sessions": "Map!val!0",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!1",
+          "compat_p2_event": 8,
+          "compat_p3_key": "Str!val!0",
+          "ctor_Some": 0,
+          "list_len": 0,
+          "map_get": 10,
+          "map_len": "(ite (= x!0 Map!val!1) 1 0)",
+          "utf8_len": 0
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/luna-corrected/gpt-6-luna/sessions/axiom/1/s2t1/solution.ax",
+    "new_sha256": "717d43c41a6f374f1e0d05ac431e7554e60e77b01c803ab23a292de905d2d42c",
+    "old_file": "runs/luna-corrected/gpt-6-luna/sessions/axiom/1/s1t1/solution.ax",
+    "old_sha256": "b0dd45097c1b71d108ae7f0dce2d7e68cd43616e99235da5e3b650c4f7d3ff65",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 1,
+          "State.sessions": "Map!val!0",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!1",
+          "compat_p2_event": 13,
+          "compat_p3_key": "Str!val!0",
+          "ctor_Some": 36,
+          "list_len": 0,
+          "map_get": 23,
+          "map_len": 0,
+          "utf8_len": 0
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/luna-corrected/gpt-6-luna/sessions/axiom/1/s3t0/solution.ax",
+    "new_sha256": "62651ca63b312ecc7175073d94e51dc6abef901088ebb9dc179ee966f317c3a5",
+    "old_file": "runs/luna-corrected/gpt-6-luna/sessions/axiom/1/s2t1/solution.ax",
+    "old_sha256": "717d43c41a6f374f1e0d05ac431e7554e60e77b01c803ab23a292de905d2d42c",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 2,
+          "State.sessions": "Map!val!0",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!1",
+          "compat_p2_event": 7,
+          "compat_p3_key": "Str!val!0",
+          "ctor_Some": 13,
+          "list_len": 0,
+          "map_get": 10,
+          "map_len": 0,
+          "utf8_len": 1
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/luna-corrected/gpt-6-luna/sessions/axiom/3/s2t0/solution.ax",
+    "new_sha256": "de902f787420b1ad9d07177c255e00fc5df9ad62f8425f3b04d9798485723569",
+    "old_file": "runs/luna-corrected/gpt-6-luna/sessions/axiom/3/s1t1/solution.ax",
+    "old_sha256": "c8d034f83a46926234a69b72d9344775be8d5eb54e17781c92ddba1e3160e4b1",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 2,
+          "State.sessions": "Map!val!0",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!1",
+          "compat_p2_event": 9,
+          "compat_p3_key": "Str!val!0",
+          "ctor_Some": 15,
+          "list_len": 0,
+          "map_get": 10,
+          "map_len": 0,
+          "utf8_len": 0
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/luna-corrected/gpt-6-luna/sessions/axiom/3/s2t1/solution.ax",
+    "new_sha256": "9fc3ad1e6eecebe59aba451180b5162fe99f6f50eab1d429ee33eeec8cec2fc3",
+    "old_file": "runs/luna-corrected/gpt-6-luna/sessions/axiom/3/s1t1/solution.ax",
+    "old_sha256": "c8d034f83a46926234a69b72d9344775be8d5eb54e17781c92ddba1e3160e4b1",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 2,
+          "State.sessions": "Map!val!0",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!1",
+          "compat_p2_event": 9,
+          "compat_p3_key": "Str!val!0",
+          "ctor_Some": 19,
+          "list_len": 0,
+          "map_get": 17,
+          "map_len": 0,
+          "utf8_len": 0
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/luna-corrected/gpt-6-luna/sessions/axiom/3/s3t0/solution.ax",
+    "new_sha256": "583e765422bb195d728bef8b154b6d9fb0ca59139b2b141d9ff310ff17e866a7",
+    "old_file": "runs/luna-corrected/gpt-6-luna/sessions/axiom/3/s2t1/solution.ax",
+    "old_sha256": "9fc3ad1e6eecebe59aba451180b5162fe99f6f50eab1d429ee33eeec8cec2fc3",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 1,
+          "State.sessions": "Map!val!0",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!0",
+          "compat_p2_event": 11,
+          "compat_p3_key": "Str!val!0",
+          "ctor_Some": 32,
+          "list_len": 0,
+          "map_get": 22,
+          "map_ins_f_Str_Int": "(ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 2)) Map!val!3 Map!val!1)",
+          "map_len": "(ite (= x!0 Map!val!1) 1 (ite (= x!0 Map!val!3) 1 0))",
+          "map_rem_f_Str": "Map!val!2",
+          "utf8_len": 0
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/luna-corrected/gpt-6-luna/sessions/axiom/4/s3t0/solution.ax",
+    "new_sha256": "57e50e9802e46cf3dd0d03badbecbe818919802e8d2a23acc2bdd9565884e0d1",
+    "old_file": "runs/luna-corrected/gpt-6-luna/sessions/axiom/4/s2t1/solution.ax",
+    "old_sha256": "50efa16e6f6c6ec9108c846a25757f7fde950e9e5b03584716090b7f40466b0c",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 1,
+          "State.sessions": "Map!val!4",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!0",
+          "compat_p2_event": 12,
+          "compat_p3_key": "Str!val!0",
+          "ctor_Some": 32,
+          "list_len": 0,
+          "map_get": 22,
+          "map_ins_f_Str_Int": "(ite (and (= x!0 Map!val!0) (= x!1 Str!val!0) (= x!2 2)) Map!val!3 Map!val!1)",
+          "map_len": "(ite (= x!0 Map!val!1) 10451 (ite (= x!0 Map!val!3) 10451 (ite (= x!0 Map!val!4) 0 10450)))",
+          "map_rem_f_Str": "Map!val!2",
+          "utf8_len": 0
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/luna-corrected/gpt-6-luna/sessions/axiom/4/s3t1/solution.ax",
+    "new_sha256": "2cf4dab2d2698de685c9c63fca20ee88f9c32a81dc101433eb8ac6e1aca4197b",
+    "old_file": "runs/luna-corrected/gpt-6-luna/sessions/axiom/4/s2t1/solution.ax",
+    "old_sha256": "50efa16e6f6c6ec9108c846a25757f7fde950e9e5b03584716090b7f40466b0c",
+    "spec_approval_required": true
+  },
+  {
+    "capability_changes": [],
+    "comparison_complete": true,
+    "contracts_broken": [
+      {
+        "category": "postcondition_weakened",
+        "id": "AX-COMPAT-005",
+        "message": "function `step` weakened its postconditions; outputs forbidden by the previous contract are now allowed",
+        "solver_counterexample": {
+          "State.accepted": true,
+          "State.server": 0,
+          "State.sessions": "Map!val!1",
+          "bytes_len": 0,
+          "compat_p0_server": 1,
+          "compat_p1_sessions": "Map!val!0",
+          "compat_p2_event": 9,
+          "compat_p3_key": "Str!val!1",
+          "ctor_Some": 45,
+          "list_len": 0,
+          "map_get": 38,
+          "map_len": 0,
+          "s": "Str!val!0",
+          "utf8_len": 0
+        }
+      }
+    ],
+    "contracts_checked": 2,
+    "contracts_preserved": 1,
+    "functions_added": [],
+    "functions_modified": [
+      "step"
+    ],
+    "functions_removed": [],
+    "functions_unchanged": 0,
+    "new_file": "runs/luna-corrected/gpt-6-luna/sessions/axiom/5/s3t1/solution.ax",
+    "new_sha256": "93be39d2cd47b6e1e82723262840fb7defbe0b70ef5b245af4418fa7d4c1743c",
+    "old_file": "runs/luna-corrected/gpt-6-luna/sessions/axiom/5/s1t1/solution.ax",
+    "old_sha256": "8efe15d6e6966ef18dcc9e0edf1a1beaf1fa0b61ada018f8c201d820fa6b4b30",
+    "spec_approval_required": true
+  }
+]

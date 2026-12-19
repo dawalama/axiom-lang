@@ -44,6 +44,30 @@ fn parse_sexprs(input: &str) -> Vec<Sexpr> {
     top
 }
 
+pub(super) fn first_false(output: &str, count: usize) -> Result<usize, String> {
+    let exprs = parse_sexprs(output);
+    let [Sexpr::List(pairs)] = exprs.as_slice() else {
+        return Err("invalid Z3 goal values".into());
+    };
+    if pairs.len() != count {
+        return Err("incomplete Z3 goal values".into());
+    }
+    let mut index = None;
+    for (i, pair) in pairs.iter().enumerate() {
+        let Sexpr::List(pair) = pair else {
+            return Err("invalid Z3 goal pair".into());
+        };
+        match pair.as_slice() {
+            [_, Sexpr::Atom(v)] if v == "true" => {}
+            [_, Sexpr::Atom(v)] if v == "false" => {
+                index.get_or_insert(i);
+            }
+            _ => return Err("non-Boolean Z3 goal value".into()),
+        }
+    }
+    index.ok_or_else(|| "counterexample has no false conjunct".into())
+}
+
 fn render_sexpr(sexpr: &Sexpr) -> String {
     match sexpr {
         Sexpr::Atom(atom) => atom.clone(),

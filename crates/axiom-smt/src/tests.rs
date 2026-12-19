@@ -119,8 +119,26 @@ fn catches_failed_postcondition_with_counterexample() {
         .iter()
         .find(|d| d.id == "AX-PROOF-001")
         .expect("expected AX-PROOF-001");
+    assert_eq!(
+        diag.suggested_fix_kind.as_deref(),
+        Some("fix_body_or_strengthen_callee_ensures")
+    );
     let model = diag.solver_counterexample.as_ref().expect("counterexample");
     assert!(model.get("x").is_some(), "model: {model}");
+}
+
+#[test]
+fn verified_release_proves_empty_list_length() {
+    let options = VerifyOptions {
+        prove_overflow: true,
+        strict_termination: true,
+        ..VerifyOptions::default()
+    };
+    let result = verify_source_with(
+        "fn f() -> List[U64] ensures (list_len(result) == 0) { let empty: List[U64] = list_new(); return empty; }",
+        options,
+    );
+    assert!(!result.has_errors(), "{:?}", result.diagnostics);
 }
 
 #[test]
@@ -284,6 +302,106 @@ fn spin(n: U64) -> U64 {
         "{:?}",
         result.diagnostics
     );
+}
+
+#[test]
+fn flag_exit_may_leave_the_metric_unchanged() {
+    if skip_without_z3() {
+        return;
+    }
+    let source = r#"
+fn scan(n: U64, halt: Bool) -> U64 {
+    let i: U64 = 0;
+    let stop: Bool = false;
+    while (i < n and not stop) invariant (i <= n) decreases (n - i) {
+        if (halt) {
+            stop = true;
+        } else {
+            i = i + 1;
+        }
+    }
+    return i;
+}
+"#;
+    let options = VerifyOptions {
+        prove_overflow: true,
+        strict_termination: true,
+        ..VerifyOptions::default()
+    };
+    let result = verify_source_with(source, options);
+    assert!(!result.has_errors(), "{:?}", result.diagnostics);
+}
+
+#[test]
+fn stalled_body_still_fails_termination() {
+    if skip_without_z3() {
+        return;
+    }
+    let result = verify_source(
+        r#"
+fn spin(n: U64) -> U64 {
+    let i: U64 = 0;
+    let stop: Bool = false;
+    while (i < n) invariant (i <= n) decreases (n - i) {
+        if (stop) {
+            i = i + 1;
+        } else {
+            stop = true;
+        }
+    }
+    return i;
+}
+"#,
+    );
+    assert!(
+        result.diagnostics.iter().any(|d| d.id == "AX-TERM-003"),
+        "{:?}",
+        result.diagnostics
+    );
+}
+
+#[test]
+fn reports_the_failed_conjunct_on_its_own() {
+    if skip_without_z3() {
+        return;
+    }
+    let failed =
+        verify_source("fn f(x: U64) -> U64 ensures (result == x and result == 0) { return x; }");
+    let posts: Vec<_> = failed
+        .diagnostics
+        .iter()
+        .filter(|d| d.id == "AX-PROOF-001")
+        .collect();
+    assert_eq!(posts.len(), 1, "{:?}", failed.diagnostics);
+    assert!(
+        posts[0].message.contains("result == 0"),
+        "{:?}",
+        posts[0].message
+    );
+    assert!(
+        !posts[0].message.contains(" and "),
+        "{:?}",
+        posts[0].message
+    );
+
+    let proved =
+        verify_source("fn g(x: U64) -> U64 ensures (result == x and result >= 0) { return x; }");
+    assert!(!proved.has_errors(), "{:?}", proved.diagnostics);
+
+    let caller = verify_source(
+        r#"
+fn need(x: U64) -> U64 requires (x > 1 and x < 3) { return x; }
+fn caller() -> U64 { return need(1); }
+"#,
+    );
+    let pres: Vec<_> = caller
+        .diagnostics
+        .iter()
+        .filter(|d| d.id == "AX-PROOF-002")
+        .collect();
+    assert_eq!(pres.len(), 1, "{:?}", caller.diagnostics);
+    assert!(pres[0].message.contains("x > 1"), "{:?}", pres[0].message);
+    assert!(!pres[0].message.contains(" and "), "{:?}", pres[0].message);
 }
 
 #[test]
@@ -1865,4 +1983,318 @@ fn fold_flags(cur: Rec, inject: Bool) -> Rec
         "buggy unfolded helper must still fail postcondition: {:?}",
         buggy.diagnostics
     );
+}
+
+#[test]
+fn list_construction_and_indexing_preserve_values_and_bounds() {
+    let result = verify_source(
+        "fn pair(x: U64, y: U64) -> List[U64]
+            ensures (list_len(result) == 2)
+            ensures (is_some(list_get(result, 0)) and unwrap_some(list_get(result, 0)) == x)
+            ensures (is_some(list_get(result, 1)) and unwrap_some(list_get(result, 1)) == y)
+            ensures (is_none(list_get(result, 2)))
+        {
+            let empty: List[U64] = list_new();
+            assert(list_len(empty) == 0);
+            let first: List[U64] = list_push(empty, x);
+            let both: List[U64] = list_push(first, y);
+            assert(is_none(list_get(first, 1)));
+            return both;
+        }
+        fn append(xs: List[Bool], bit: Bool) -> List[Bool]
+            requires (list_len(xs) < 1000)
+            ensures (list_len(result) == list_len(xs) + 1)
+            ensures (unwrap_some(list_get(result, list_len(xs))) == bit)
+        { return list_push(xs, bit); }",
+    );
+    assert!(!result.has_errors(), "{:?}", result.diagnostics);
+}
+
+#[test]
+fn list_facts_do_not_prove_false_contracts_or_unguarded_access() {
+    for (src, id) in [
+        (
+            "fn f() -> List[U64] ensures (list_len(result) == 1) { return list_new(); }",
+            "AX-PROOF-001",
+        ),
+        (
+            "fn f() -> List[U64] ensures (unwrap_some(list_get(result, 0)) == 9) {
+            let xs: List[U64] = list_new(); return list_push(xs, 8);
+        }",
+            "AX-PROOF-001",
+        ),
+        (
+            "fn f(xs: List[Bool]) -> Bool { return unwrap_some(list_get(xs, list_len(xs))); }",
+            "AX-PROOF-012",
+        ),
+        (
+            "fn f(xs: List[U64]) -> List[U64] requires (list_len(xs) == 18446744073709551615)
+            ensures (list_len(result) == 7) { return list_push(xs, 3); }",
+            "AX-PROOF-001",
+        ),
+    ] {
+        let result = verify_source(src);
+        assert!(
+            result.diagnostics.iter().any(|d| d.id == id),
+            "{src}: {:?}",
+            result.diagnostics
+        );
+    }
+}
+
+#[test]
+fn scalar_option_equality_uses_tags_and_present_values() {
+    for src in [
+        "fn f(x: U64) -> Option[U64] ensures (result == Some(x)) { return Some(x); }",
+        "fn f(x: Option[Bool]) -> Bool ensures (result == is_none(x)) { return x == None; }",
+        "fn f(m: Map[Str, U64], k: Str) -> Bool ensures (result == (map_get(m,k) == Some(1))) { return not (map_get(m,k) != Some(1)); }",
+        "fn f(xs: List[U64]) -> Bool ensures (result == (list_get(xs,0) == Some(2))) { return list_get(xs,0) == Some(2); }",
+    ] {
+        let r = verify_source(src);
+        assert!(!r.has_errors(), "{src}: {:?}", r.diagnostics);
+    }
+    for src in [
+        "fn f(x: U64) -> Option[U64] ensures (result == Some(1)) { return Some(x); }",
+        "fn f(x: U64) -> Option[U64] ensures (result != Some(x)) { return Some(x); }",
+        "fn f(x: Bool) -> Option[Bool] ensures (result == None) { return Some(x); }",
+        "fn f(m: Map[Str, U64], k: Str) -> Bool ensures (result == (map_get(m,k) == Some(1))) { return map_contains(m,k); }",
+    ] {
+        let r = verify_source(src);
+        assert!(r.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"), "{src}: {:?}",r.diagnostics);
+    }
+}
+
+#[test]
+fn failed_conjunction_reports_one_reachable_goal() {
+    let result =
+        verify_source("fn f(x: U64) -> U64 ensures (result == 1 and result != 0) { return 0; }");
+    let posts: Vec<_> = result
+        .diagnostics
+        .iter()
+        .filter(|d| d.id == "AX-PROOF-001")
+        .collect();
+    assert_eq!(result.failed, 1);
+    assert_eq!(posts.len(), 1, "{:?}", result.diagnostics);
+    assert_eq!(posts[0].expected_predicate.as_deref(), Some("result == 1"));
+}
+
+#[test]
+fn narrowing_keeps_guards_and_the_failing_input_together() {
+    let result = verify_source(
+        "fn f(x: U64) -> U64 ensures (result != 0 and (10 / result > 0 and result == x)) { return 0; }",
+    );
+    assert_eq!(result.failed, 1, "{:?}", result.diagnostics);
+    assert_eq!(result.unknown, 0);
+    let post = result
+        .diagnostics
+        .iter()
+        .find(|d| d.id == "AX-PROOF-001")
+        .unwrap();
+    assert_eq!(post.expected_predicate.as_deref(), Some("result != 0"));
+    let result =
+        verify_source("fn f(x: U64) -> U64 ensures (result == x and result != 7) { return x; }");
+    let post = result
+        .diagnostics
+        .iter()
+        .find(|d| d.id == "AX-PROOF-001")
+        .unwrap();
+    assert_eq!(post.expected_predicate.as_deref(), Some("result != 7"));
+    assert_eq!(post.solver_counterexample.as_ref().unwrap()["x"], 7);
+}
+
+#[test]
+fn goal_values_require_a_complete_boolean_answer() {
+    for bad in [
+        "",
+        "unknown",
+        "((a false))",
+        "((a true) (b true))",
+        "((a false) (b 0))",
+        "(error invalid)",
+    ] {
+        assert!(model::first_false(bad, 2).is_err(), "{bad}");
+    }
+    assert_eq!(model::first_false("(((= a b) true) (c false))", 2), Ok(1));
+}
+
+#[test]
+fn fallthrough_rechecks_an_executable_condition() {
+    let result = verify_source_with(
+        "fn f(n: U64, limit: F64) -> U64 {
+            let i: U64 = 0;
+            while (i < n and limit > 0.0) invariant (i <= n) decreases (n - i) {
+                i = i + 1;
+            }
+            return i;
+        }",
+        VerifyOptions {
+            strict_termination: true,
+            prove_overflow: true,
+            ..VerifyOptions::default()
+        },
+    );
+    assert!(!result.has_errors(), "{:?}", result.diagnostics);
+}
+
+#[test]
+fn conjunct_diagnostics_must_not_bypass_missing_typed_nodes() {
+    let p =
+        parse("fn f(x: U64) -> U64 ensures (result == x and result >= 0) { return x; }").program;
+    let mut typed = axiom_types::check(&p);
+    let root = typed.program.fns["f"].ensures[0].id;
+    assert!(typed.expr_types.remove(&root).is_some());
+    let result = verify(
+        &p,
+        &typed.program,
+        &typed.expr_types,
+        &VerifyOptions::default(),
+    );
+    assert!(
+        result.diagnostics.iter().any(|d| d.id == "AX-SMT-005"),
+        "{:?}",
+        result.diagnostics
+    );
+}
+
+#[test]
+fn match_payload_survives_branch_join() {
+    if skip_without_z3() {
+        return;
+    }
+    for (ty, subject, condition, variant, other) in [
+        (
+            "Map[Str, U64]",
+            "map_get(x, k)",
+            "map_get(x, k) == Some(4)",
+            "Some(v)",
+            "None",
+        ),
+        (
+            "Result[U64, Str]",
+            "x",
+            "is_ok(x) and unwrap_ok(x) == 4",
+            "Ok(v)",
+            "Err(e)",
+        ),
+    ] {
+        let src = format!(
+            r#"fn read(x: {ty}, k: Str) -> Bool
+            ensures (not ({condition}) or result)
+        {{
+            let found: Bool = false;
+            match ({subject}) {{
+                {variant} => {{ found = v == 4; }}
+                {other} => {{}}
+            }}
+            return found;
+        }}"#
+        );
+        let good = verify_source(&src);
+        assert!(!good.has_errors(), "{:?}", good.diagnostics);
+        let bad = verify_source(&src.replace("v == 4", "v == 3"));
+        assert!(
+            bad.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+            "{:?}",
+            bad.diagnostics
+        );
+    }
+}
+
+#[test]
+fn failing_exit_is_reported_alongside_the_contract() {
+    if skip_without_z3() {
+        return;
+    }
+    let result = verify_source(
+        "fn choose(x: Bool) -> U64
+    ensures (result == 1)
+{
+    if (x) { return 1; }
+    return 2;
+}",
+    );
+    let errors: Vec<_> = result
+        .diagnostics
+        .iter()
+        .filter(|d| d.id == "AX-PROOF-001")
+        .collect();
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].span.unwrap().line, 2);
+    assert!(
+        errors[0].message.contains("return at line 5, column 12"),
+        "{:?}",
+        errors[0]
+    );
+}
+
+#[test]
+fn pair_transitions_preserve_distinct_outputs_and_reject_wrong_rows() {
+    if skip_without_z3() {
+        return;
+    }
+    let src = r#"fn transition(e: U64, state: U64) -> U64
+        ensures (not (e == 7 and state == 1) or result == 2)
+        ensures (not (e == 7 and state == 3) or result == 4)
+        ensures ((e == 7 and (state == 1 or state == 3)) or result == 0)
+    {
+        let next: U64 = 0;
+        match (e, state) {
+            (7, 1) => { next = 2; },
+            (7, 3) => { next = 4; },
+            _ => {}
+        }
+        return next;
+    }"#;
+    let ok = verify_source(src);
+    assert!(!ok.has_errors(), "{:?}", ok.diagnostics);
+    for bad in [
+        src.replace("next = 4", "next = 2"),
+        src.replace("_ => {}", "_ => {next = 1;}"),
+        src.replace("(7, 3)", "(3, 7)"),
+    ] {
+        let result = verify_source(&bad);
+        assert!(
+            result.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+            "{:?}",
+            result.diagnostics
+        );
+    }
+}
+
+#[test]
+fn match_join_keeps_only_facts_of_possible_continuations() {
+    if skip_without_z3() {
+        return;
+    }
+    let src = r#"fn cast(x: Option[U64], ready: Bool) -> U64
+        ensures (not (ready and x == Some(1)) or result == 2)
+        ensures ((ready and x == Some(1)) or result == 0)
+    {
+        if (ready) {
+            match (x) {
+                Some(n) => { if (n == 1) { return 2; } },
+                None => {}
+            }
+        }
+        return 0;
+    }"#;
+    let good = verify_source(src);
+    assert!(!good.has_errors(), "{:?}", good.diagnostics);
+    for bad in [
+        src.replace("n == 1", "n == 2"),
+        src.replace("return 0;", "return 1;"),
+        src.replace("None => {}", "None => { return 1; }"),
+        src.replace("if (ready)", "if (true)"),
+        src.replace(
+            "return 0;",
+            "if (is_some(x) and unwrap_some(x) == 3) { return 2; } return 0;",
+        ),
+    ] {
+        let r = verify_source(&bad);
+        assert!(
+            r.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+            "{bad}: {:?}",
+            r.diagnostics
+        );
+    }
 }

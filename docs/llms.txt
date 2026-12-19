@@ -8,9 +8,10 @@
 
 ## 1. Strict Canonical Syntax Rules (Follow Exactly)
 
-1. Explicit types on every `let`: `let n: U64 = 0;` (no type inference on bindings).
+1. Give every binding a type. Reassign directly, as in `let n: U64 = 0; n = 1;`. There is no `let mut`.
 2. Explicit `return <expr>;` at the end of every function (use `return ();` for `Unit`).
-3. Parenthesize all conditions:
+3. Parenthesize all conditions. Use `not (A) or (B)` for implication.
+   - `match (value) { Some(x) => { return x; }, None => { return 0; } }`
    - `if (cond) { ... } else { ... }`
    - `while (cond) invariant (inv) decreases (metric) { ... }`
 4. Forbidden constructs: no `null`, no ternary `?:`, no `++`/`--`, no variable shadowing,
@@ -21,6 +22,28 @@
 7. Unary minus `-` is only valid on signed types (`I64`, `F64`); rejected on `U8`/`U32`/`U64`.
 8. `F64` is uninterpreted in SMT and forbidden inside `requires`/`ensures`/`invariant`/`where`.
 9. No recursive call graphs (`AX-PROOF-010`); use bounded `while` loops with `invariant` + `decreases`.
+   The metric must be non-negative. It must strictly decrease on every path that finishes the body while the condition is still true. A path that makes the condition false, and a `break`, do not have to decrease it. A `continue` does.
+
+### Transitions on two integers
+
+For a state machine, write one row per accepted (event, state) pair. Keep a
+default for everything else. For example, event 7 advances two states differently.
+
+```axiom
+let next: U64 = state;
+match (event, state) {
+    (7, 1) => { next = 2; },
+    (7, 3) => { next = 4; },
+    _ => {}
+}
+```
+
+Use two distinct integer variable names and 1 to 32 unique pairs of nonnegative
+integer literals. The final `_ => { ... }` is mandatory. No partial wildcards,
+ranges or calls in the header. Only the matching block runs. A fallback can
+still hide an omitted transition, so specify the required outcomes in `ensures`.
+The AST shows nested `if` statements. Patch source literals and arm bodies
+directly. Generated guards have no editable source span.
 
 ## 2. Types, Refinements, Structs & Enums
 
@@ -71,11 +94,12 @@
 
 ## 4. Builtin Functions
 
-- Strings & Bytes: `utf8_len(s: Str) -> U64`, `str_eq(a: Str, b: Str) -> Bool`, `int_to_str(n: U64) -> Str`,
-  `bytes_len(b: Bytes) -> U64`, `bytes_get(b: Bytes, i: U64) -> U8`, `bytes_slice(b: Bytes, start: U64, end: U64) -> Bytes`,
-  `parse_u64_bytes(b: Bytes) -> Result[U64, Str]`.
+- Strings & Bytes: `utf8_len(s: Str) -> U64`, `int_to_str(n: I64) -> Str`, `u64_to_str(n: U64) -> Str`,
+  `bytes_len(b: Bytes) -> U64`, `bytes_get(b: Bytes, i: U64) -> Option[U8]`, `bytes_slice(b: Bytes, start: U64, end: U64) -> Option[Bytes]`,
+  `parse_u64_bytes(b: Bytes) -> Result[U64, Str]`. Compare strings with `a == b` or `a != b`.
 - Lists: `list_new() -> List[T]`, `list_push(xs: List[T], v: T) -> List[T]`,
-  `list_get(xs: List[T], i: U64) -> Option[T]`, `list_len(xs: List[T]) -> U64`.
+  `list_get(xs: List[T], i: U64) -> Option[T]`, `list_len(xs: List[T]) -> U64`. Empty lists have length zero.
+  A push preserves prior items and appends at the old length when growth fits U64. Out-of-range lookup returns `None`.
 - Maps (SMT array theory): `map_new() -> Map[K, V]`, `map_insert(m: Map[K, V], k: K, v: V) -> Map[K, V]`,
   `map_get(m: Map[K, V], k: K) -> Option[V]`, `map_contains(m: Map[K, V], k: K) -> Bool`,
   `map_remove(m: Map[K, V], k: K) -> Map[K, V]`, `map_len(m: Map[K, V]) -> U64`.
@@ -87,6 +111,17 @@
 ## 5. CLI Commands & Agent Workflow
 
 - All proof runs require Z3. In dev, `--no-proofs` explicitly skips SMT verification.
+- Preview mechanical edits with `axiomc fix file.ax --format=json`. The fixer can close
+  generic types with `]`, remove a trailing semicolon after a control block, remove
+  `mut` from a typed binding and expand a standalone increment. It leaves the file
+  alone unless you pass `--in-place`. If syntax errors remain, it rejects the edits.
+  Status `parsed` means syntax only. Check the edited source under verified-release.
+- For a short repair cycle, use `axiomc check file.ax --profile=verified-release --format=agent`.
+  Read the first failing location and goal. Check guards, loop invariants and callee guarantees.
+  The report includes counts for all diagnostics, at most two examples and at most eight small
+  model bindings per example. Use `--format=json` for complete diagnostics and CI.
+  Both formats list `public_without_ensures` after parsing. A helper's contract does not
+  specify the public wrapper's result. An empty list alone does not prove specification adequacy.
 - Fast dev verification (JSON):
   `axiomc check file.ax --format=json`
 - Strict release verification (overflow + termination + fail-closed Z3):
@@ -113,9 +148,10 @@
 - `AX-PARSE-001` / `AX-PARSE-002`: Syntax error / unsupported construct (e.g., `forall`).
 - `AX-TYPE-003` / `AX-TYPE-009` / `AX-TYPE-011` / `AX-TYPE-016`: Type mismatch, dropped non-Unit value, unary `-` on unsigned, out-of-range integer literal/pattern.
 - `AX-CAP-002` / `AX-REGION-002`: Missing capability / local region borrow escape.
+- For `AX-PROOF-001`, the diagnostic points to the postcondition and the message identifies the return being checked. Inspect the path to that return.
 - `AX-PROOF-001` through `AX-PROOF-006` cover postconditions, preconditions, division by zero, refinements, index bounds and arithmetic overflow.
 - `AX-PROOF-007` and `AX-PROOF-008` cover loop invariant entry and preservation. `AX-PROOF-009` covers struct invariants and `AX-PROOF-010` covers cyclic dependencies.
-- `AX-TERM-001` through `AX-TERM-003` cover missing, negative or non-decreasing termination metrics.
+- `AX-TERM-001` through `AX-TERM-003` cover a missing metric, a negative metric, or a metric that does not strictly decrease while the loop continues.
 - `AX-PROOF-011` / `AX-PROOF-012` indicate an unproved assertion or an unguarded extraction.
 - `AX-SPEC-001` / `AX-SPEC-002` / `AX-SPEC-003`: Contradictory preconditions, trivial postcondition warning, contradictory/unsatisfiable postconditions.
 - `AX-COMPAT-003` / `AX-COMPAT-004` / `AX-COMPAT-005` / `AX-COMPAT-006`: Capability escalated, precondition/nested-refinement tightened, postcondition/return-refinement weakened, or specification helper function changed (`spec_approval_required: true`).
