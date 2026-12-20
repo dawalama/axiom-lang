@@ -1,4 +1,4 @@
-# Axiom v0.9.1
+# Axiom v0.10.0
 
 Axiom is a programming language for AI agents. State what a function must return,
 then use the compiler and Z3 to check that the implementation satisfies that
@@ -12,12 +12,8 @@ endpoints. For `9, 2, 4`, the intervals are `[2, 9]`, `[2, 4]` and `[4, 9]`.
 Only `4` belongs to all three.
 
 ```axiom
-fn between(x: U64, a: U64, b: U64) -> Bool
-    ensures (result == ((a <= x and x <= b) or (b <= x and x <= a)))
-{
-    if (a <= b) { return a <= x and x <= b; }
-    return b <= x and x <= a;
-}
+fn between(x: U64, a: U64, b: U64) -> Bool =
+    (a <= x and x <= b) or (b <= x and x <= a);
 
 pub fn median(a: U64, b: U64, c: U64) -> U64
     ensures (between(result, a, b))
@@ -30,9 +26,10 @@ pub fn median(a: U64, b: U64, c: U64) -> U64
 }
 ```
 
-The [complete example](examples/04_median.ax) includes tests for ties and the
-largest `U64`. A proof checks the stated contract. Independent examples help
-check that the contract captures the intended behavior.
+A predicate such as `between` defines both executable code and the exact guarantee
+available to callers. The [block-bodied example](examples/04_median.ax) spells out
+that guarantee and tests ties and the largest `U64`. Check the rule against
+independent examples to confirm it expresses the intended behavior.
 
 [Documentation](https://dawalama.github.io/axiom-lang/) · [Agent reference](docs/llms.txt) · [Contributor guide](AGENTS.md) · [Audit skill](skills/axiom-audit/SKILL.md) · [CI action](.github/actions/axiom-verify/action.yml)
 

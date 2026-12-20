@@ -1530,3 +1530,86 @@ fn patch_rejects_generated_pair_guards_but_accepts_row_literals() {
         );
     }
 }
+
+#[test]
+fn predicate_rules_are_executable_proved_and_protected() {
+    let dir = unique_temp_dir("predicate");
+    let source = r#"
+fn small(x: U64) -> Bool = x < 10;
+fn eligible(x: U64, open: Bool) -> Bool = open and small(x);
+pub fn accept(x: U64, open: Bool) -> Bool
+    ensures (result == (open and x < 10))
+{ return eligible(x, open); }
+@test
+fn edges() -> Unit {
+    assert(accept(9, true));
+    assert(not accept(10, true));
+    assert(not accept(9, false));
+    return ();
+}
+"#;
+    let cli = |args: &[&str]| {
+        Command::new(axiomc())
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    fs::write(dir.join("rules.ax"), source).unwrap();
+    for cmd in ["check", "test"] {
+        let out = cli(&[cmd, "rules.ax", "--profile=verified-release"]);
+        assert!(out.status.success(), "{out:?}");
+    }
+    let out = cli(&[
+        "audit",
+        "--mutations",
+        "rules.ax",
+        "--profile=verified-release",
+        "--format=json",
+    ]);
+    assert!(out.status.success(), "{out:?}");
+    let audit: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(audit["mutants_killed_by_contract"].as_u64().unwrap() > 0);
+    assert_eq!(audit["mutants_inconclusive"], 0);
+
+    for (draft, code) in [
+        (
+            source.replace("return eligible(x, open);", "return small(x);"),
+            "AX-PROOF-001",
+        ),
+        ("fn f(x: U64) -> Bool = x;".into(), "AX-TYPE-"),
+        (
+            "fn valid(x: U64) -> Bool requires (x > 0) = x < 5; fn f() -> Bool = valid(0);".into(),
+            "AX-PROOF-002",
+        ),
+        ("fn f(x: U64) -> Bool = x - 1 < 5;".into(), "AX-PROOF-"),
+        ("fn f(x: U64) -> Bool = f(x);".into(), "AX-PROOF-010"),
+        (
+            "fn f(x: U64) -> Bool ensures (result) = x < 5;".into(),
+            "AX-PROOF-001",
+        ),
+    ] {
+        fs::write(dir.join("bad.ax"), draft).unwrap();
+        let out = cli(&[
+            "check",
+            "bad.ax",
+            "--profile=verified-release",
+            "--format=json",
+        ]);
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains(code),
+            "{out:?}"
+        );
+    }
+    fs::write(
+        dir.join("changed.ax"),
+        source.replace("x < 10;", "x <= 10;"),
+    )
+    .unwrap();
+    let out = cli(&["diff", "rules.ax", "changed.ax", "--format=json"]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["spec_approval_required"], true);
+    fs::remove_dir_all(dir).unwrap();
+}

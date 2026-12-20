@@ -770,7 +770,24 @@ impl Parser {
                 break;
             }
         }
-        let body = self.parse_block()?;
+        let body = if let Some(eq) = self.eat_punct("=") {
+            if is_test
+                || !matches!(&ret.kind, TypeKind::Name { name } if name == "Bool")
+                || params
+                    .iter()
+                    .any(|p| !matches!(p, Param::Value { .. }) || p.name() == "result")
+            {
+                self.error(
+                    "AX-PARSE-001",
+                    "use `= expression;` on a non-test Bool function with only value parameters, reserving `result` for the return value",
+                    eq.span,
+                );
+                return None;
+            }
+            self.predicate_body(eq.span, &mut ensures)?
+        } else {
+            self.parse_block()?
+        };
         let span = self.node_span(start, body.span);
         let id = self.next_id();
         Some(FnDecl {
@@ -785,6 +802,77 @@ impl Parser {
             ensures,
             body,
         })
+    }
+
+    fn predicate_body(&mut self, at: Span, ensures: &mut Vec<Expr>) -> Option<Block> {
+        let value = self.parse_expr();
+        let span = at.merge(self.expect_punct(";")?.span);
+        let result = Expr {
+            id: self.next_id(),
+            span: Span {
+                end: at.start,
+                ..at
+            },
+            kind: ExprKind::Ident {
+                name: "result".into(),
+            },
+        };
+        let mut rule = value.clone();
+        self.mark_generated(&mut rule);
+        ensures.push(self.generated_binary(BinOp::Eq, result, rule, at));
+        Some(Block {
+            id: self.next_id(),
+            span,
+            stmts: vec![Stmt {
+                id: self.next_id(),
+                span,
+                kind: StmtKind::Return { value },
+            }],
+        })
+    }
+
+    // The contract and executable expression must have independent type entries.
+    // Only the source expression can be targeted by axiomc patch.
+    fn mark_generated(&mut self, e: &mut Expr) {
+        e.id = self.next_id();
+        e.span.end = e.span.start;
+        match &mut e.kind {
+            ExprKind::Field { base, .. } => self.mark_generated(base),
+            ExprKind::Call { callee, args } => {
+                self.mark_generated(callee);
+                for arg in args {
+                    self.mark_generated(arg);
+                }
+            }
+            ExprKind::StructLit { fields, .. } => {
+                for field in fields {
+                    self.mark_generated(&mut field.value);
+                }
+            }
+            ExprKind::EnumCtor { payload, .. } => {
+                if let Some(expr) = payload {
+                    self.mark_generated(expr);
+                }
+            }
+            ExprKind::Binary { left, right, .. }
+            | ExprKind::Index {
+                base: left,
+                index: right,
+            } => {
+                self.mark_generated(left);
+                self.mark_generated(right);
+            }
+            ExprKind::Unary { expr, .. }
+            | ExprKind::Try { expr }
+            | ExprKind::Paren { inner: expr } => self.mark_generated(expr),
+            ExprKind::IntLit { .. }
+            | ExprKind::FloatLit { .. }
+            | ExprKind::BoolLit { .. }
+            | ExprKind::StrLit { .. }
+            | ExprKind::BytesLit { .. }
+            | ExprKind::Unit
+            | ExprKind::Ident { .. } => {}
+        }
     }
 
     fn parse_param(&mut self) -> Option<Param> {
@@ -1392,7 +1480,7 @@ impl Parser {
             self.expect_punct("=>")?;
             let body = self.parse_block()?;
             self.eat_punct(",");
-            let cond = self.pair_binary(BinOp::And, left, right, row);
+            let cond = self.generated_binary(BinOp::And, left, right, row);
             rows.push((row, cond, body));
         }
         if rows.is_empty() || !matches!(self.peek_tok(), Tok::Ident(s) if s == "_") {
@@ -1456,11 +1544,11 @@ impl Parser {
             span,
             kind: ExprKind::IntLit { value },
         };
-        Some((value, self.pair_binary(BinOp::Eq, var, key, span)))
+        Some((value, self.generated_binary(BinOp::Eq, var, key, span)))
     }
 
-    fn pair_binary(&mut self, op: BinOp, left: Expr, right: Expr, at: Span) -> Expr {
-        // A generated guard has a diagnostic location but no patchable source text.
+    fn generated_binary(&mut self, op: BinOp, left: Expr, right: Expr, at: Span) -> Expr {
+        // A generated expression has a diagnostic location but no patchable source text.
         Expr {
             id: self.next_id(),
             span: Span {
@@ -2291,6 +2379,29 @@ fn g(m: Map[Str, U64]) -> Bool
             "{:?}",
             parsed.diagnostics
         );
+    }
+
+    #[test]
+    fn predicate_lowering_keeps_source_nodes_distinct() {
+        let parsed = parse("fn ok(x: U64) -> Bool requires (x > 0) = valid(x - 1) and (x <= 10);");
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let f = parsed.program.functions().next().unwrap();
+        assert_eq!(f.requires.len(), 1);
+        assert_eq!(f.ensures.len(), 1);
+        let mut seen = std::collections::HashSet::new();
+        parsed
+            .program
+            .visit_exprs(&mut |e| assert!(seen.insert(e.id)));
+        axiom_ast::visit::visit_expr(&f.ensures[0], &mut |e| assert_eq!(e.span.start, e.span.end));
+        for src in [
+            "fn f() -> U64 = 0;",
+            "fn f(result: Bool) -> Bool = result;",
+            "fn f(cap clock: Clock) -> Bool = true;",
+            "fn f() -> Bool = true",
+            "fn f() -> Bool = ;",
+        ] {
+            assert!(!parse(src).diagnostics.is_empty(), "{src}");
+        }
     }
 
     #[test]
