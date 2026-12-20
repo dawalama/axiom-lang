@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI coding benchmarks — Axiom</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <div class="nav-inner">
+      <a class="brand" href="index.html">
+        <span class="brand-badge">Ax</span>
+        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.10.0</span></span>
+      </a>
+      <nav>
+        <a href="index.html">Overview</a>
+        <a href="guide.html">Developer guide</a>
+        <a href="benchmarks.html">Benchmarks</a>
+        <a href="audits.html">Audits</a>
+        <a href="roadmap.html">Readiness &amp; limits</a>
+        <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener" class="gh-link">GitHub &nearr;</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="agent-results">
+    <a href="benchmarks.html">&larr; All benchmarks</a>
+    <h1>How often do AI agents get it right?</h1>
+    <p class="lead">Two models solve the same two tasks in Axiom and Python. We measure how often their first answers work, how much a repair helps, and how many tokens it takes to get a correct solution.</p>
+    <p class="run-label">24 trials &middot; 40 model calls &middot; Axiom development build <a href="https://github.com/dawalama/axiom-lang/commit/46aeb6f763e0e27fea287e930b4f313d731500c8">46aeb6f</a></p>
+
+    <section aria-labelledby="results">
+      <h2 id="results">Accuracy and cost</h2>
+      <div class="filters" hidden>
+        <label>Model
+          <select id="model">
+            <option value="">Both models</option>
+            <option value="gemma4-31b">Gemma 4 31B</option>
+            <option value="gpt-oss-120b">GPT-OSS 120B</option>
+          </select>
+        </label>
+        <label>Task
+          <select id="task">
+            <option value="">Both tasks</option>
+            <option value="badge">Badge access</option>
+            <option value="shipping">Shipping quotes</option>
+          </select>
+        </label>
+      </div>
+      <div class="table-wrap">
+        <table aria-describedby="metrics">
+          <caption id="scope" aria-live="polite">Both models · Both tasks · 8 trials per workflow</caption>
+          <thead><tr>
+            <th scope="col">Workflow</th>
+            <th scope="col">No repair</th>
+            <th scope="col">Final passes</th>
+            <th scope="col">Repair calls</th>
+            <th scope="col">All calls</th>
+            <th scope="col">All tokens</th>
+            <th scope="col">Tokens per pass</th>
+          </tr></thead>
+          <tbody>
+            <tr data-arm="joint"><th scope="row">Axiom together</th><td data-label="No repair">7/8</td><td data-label="Final passes">8/8</td><td data-label="Repair calls">1</td><td data-label="All calls">9</td><td data-label="All tokens">11,422</td><td data-label="Tokens per pass">1,428</td></tr>
+            <tr data-arm="separate"><th scope="row">Axiom separately</th><td data-label="No repair">3/8</td><td data-label="Final passes">5/8</td><td data-label="Repair calls">5</td><td data-label="All calls">20</td><td data-label="All tokens">16,437</td><td data-label="Tokens per pass">3,287</td></tr>
+            <tr data-arm="python"><th scope="row">Python</th><td data-label="No repair">5/8</td><td data-label="Final passes">8/8</td><td data-label="Repair calls">3</td><td data-label="All calls">11</td><td data-label="All tokens">10,950</td><td data-label="Tokens per pass">1,369</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p id="metrics"><strong>No repair</strong> counts complete solutions before corrective feedback. <strong>Final passes</strong> includes those successes and any recovered with one repair. <strong>Tokens per pass</strong> divides all input and output tokens, including failed attempts and repairs, by final passes. We round to the nearest token. A dash means no solution passed.</p>
+      <p>A separate rule and implementation normally take two calls, even with no repairs. A failed rule can use the repair budget before implementation starts. All other workflows start with one call.</p>
+    </section>
+
+    <section>
+      <h2>What the full sample shows</h2>
+      <p>Writing the Axiom rule and implementation together takes 9 calls to deliver 8 working solutions. Python takes 11 calls for the same 8 successes and uses 472 fewer tokens overall. Writing the rule separately takes 20 calls for 5 successes.</p>
+      <p><strong>Formatting affects the ranking.</strong> Three Python answers include explanations around correct code. The runner expects source only. When we extract those code blocks, all three pass, bringing Python to 8/8 without a repair under that alternative scoring rule. The table keeps the original scores.</p>
+      <p>In the separate Axiom workflow, models sometimes return an entire function where a single expression is required. All three unsuccessful trials fail this format check. Two fail while submitting the implementation and one while submitting the rule. The sample is too small to draw a general conclusion about language accuracy.</p>
+    </section>
+
+    <section>
+      <h2>What counts as correct?</h2>
+      <p>Each implementation must pass 10,000 input combinations for its task. A separately written program computes the expected answers. One wrong output fails the trial.</p>
+      <div class="two-col">
+        <div class="card">
+          <h3>Badge access</h3>
+          <p>Decide whether a badge grants access at a given minute. Include opening time, exclude closing time and account for midnight, expiration and invalid minutes.</p>
+        </div>
+        <div class="card">
+          <h3>Shipping quotes</h3>
+          <p>Pick the cheaper affordable carrier after a surcharge. Break ties in favor of the first. Handle prices that exceed the largest unsigned 64-bit integer.</p>
+        </div>
+      </div>
+      <p>Both Axiom workflows must also pass strict verification. The compiler checks the agent’s proposed result against independently written requirements, then proves that the implementation returns that result. Python has the same behavioral tests and no proof requirement.</p>
+      <details>
+        <summary>How the three workflows differ</summary>
+        <ul class="readiness-list">
+          <li><strong>Axiom together.</strong> A single response supplies the result rule and an expression implementing it. The grader checks the rule first.</li>
+          <li><strong>Axiom separately.</strong> The first response supplies the rule alone. Once it passes, the runner locks it. A fresh request gives the same model the task and the fixed rule, and asks it to write only the implementation.</li>
+          <li><strong>Python.</strong> The model writes a complete function. The runner calls it with the same four inputs as the Axiom implementations.</li>
+        </ul>
+        <p>The Axiom prompt supplies syntax guidance and restricts answers to expressions. Python uses a shorter prompt. An optional single code fence is accepted for either language. A repair includes the previous answer and feedback. No test vectors are supplied.</p>
+      </details>
+      <details>
+        <summary>Reproduce the measurement</summary>
+        <p>The run uses <code>gemma4-31b</code> and <code>gpt-oss-120b</code> via Tinfoil at temperature 0.2. Each model gets two trials per task and workflow. Repeated answers can be identical. Tokens come from provider usage reports. Tokenizers differ across models, so compare within one model when assessing efficiency.</p>
+        <p>The compiler is Axiom 0.10.0 development revision <a href="https://github.com/dawalama/axiom-lang/commit/46aeb6f763e0e27fea287e930b4f313d731500c8">46aeb6f</a> with Z3 5.5.0. This experiment needs conditional expressions, which the 0.10.0 release lacks. The totals exclude local compiler work and human time spent writing requirements.</p>
+        <p><a href="https://github.com/dawalama/axiom-lang/tree/20b53ad8d875ac78ee2ecb7e4d464051d1e1b126/benchmarks/agent-build-eval#measure-a-specification-first-workflow">Run the benchmark</a> or <a href="https://github.com/dawalama/axiom-lang/blob/20b53ad8d875ac78ee2ecb7e4d464051d1e1b126/benchmarks/agent-build-eval/decisions.py">inspect the prompts, rules and grading code</a>. Fresh model responses can change the scores.</p>
+      </details>
+    </section>
+  <script type="application/json" id="measurements">
+    [
+      {"model": "gemma4-31b", "task": "badge", "arm": "joint", "trials": 2, "first": 2, "passed": 2, "repairs": 0, "calls": 2, "tokens": 1262},
+      {"model": "gemma4-31b", "task": "badge", "arm": "separate", "trials": 2, "first": 0, "passed": 0, "repairs": 2, "calls": 6, "tokens": 3464},
+      {"model": "gemma4-31b", "task": "badge", "arm": "python", "trials": 2, "first": 2, "passed": 2, "repairs": 0, "calls": 2, "tokens": 826},
+      {"model": "gemma4-31b", "task": "shipping", "arm": "joint", "trials": 2, "first": 2, "passed": 2, "repairs": 0, "calls": 2, "tokens": 892},
+      {"model": "gemma4-31b", "task": "shipping", "arm": "separate", "trials": 2, "first": 0, "passed": 2, "repairs": 2, "calls": 6, "tokens": 2882},
+      {"model": "gemma4-31b", "task": "shipping", "arm": "python", "trials": 2, "first": 2, "passed": 2, "repairs": 0, "calls": 2, "tokens": 502},
+      {"model": "gpt-oss-120b", "task": "badge", "arm": "joint", "trials": 2, "first": 2, "passed": 2, "repairs": 0, "calls": 2, "tokens": 4296},
+      {"model": "gpt-oss-120b", "task": "badge", "arm": "separate", "trials": 2, "first": 1, "passed": 1, "repairs": 1, "calls": 4, "tokens": 4928},
+      {"model": "gpt-oss-120b", "task": "badge", "arm": "python", "trials": 2, "first": 0, "passed": 2, "repairs": 2, "calls": 4, "tokens": 7312},
+      {"model": "gpt-oss-120b", "task": "shipping", "arm": "joint", "trials": 2, "first": 1, "passed": 2, "repairs": 1, "calls": 3, "tokens": 4972},
+      {"model": "gpt-oss-120b", "task": "shipping", "arm": "separate", "trials": 2, "first": 2, "passed": 2, "repairs": 0, "calls": 4, "tokens": 5163},
+      {"model": "gpt-oss-120b", "task": "shipping", "arm": "python", "trials": 2, "first": 1, "passed": 2, "repairs": 1, "calls": 3, "tokens": 2310}
+    ]
+  </script>
+  <script>
+    const samples = JSON.parse(document.getElementById('measurements').textContent);
+    const model = document.getElementById('model');
+    const task = document.getElementById('task');
+    const format = n => n.toLocaleString('en-US');
+    function updateScores() {
+      const selected = samples.filter(s => (!model.value || s.model === model.value)
+        && (!task.value || s.task === task.value));
+      for (const row of document.querySelectorAll('[data-arm]')) {
+        const group = selected.filter(s => s.arm === row.dataset.arm);
+        const sum = key => group.reduce((total, s) => total + s[key], 0);
+        const passes = sum('passed');
+        const values = [sum('first') + '/' + sum('trials'), passes + '/' + sum('trials'),
+          sum('repairs'), sum('calls'), format(sum('tokens')),
+          passes ? format(Math.round(sum('tokens') / passes)) : '—'];
+        row.querySelectorAll('td').forEach((td, i) => { td.textContent = values[i]; });
+      }
+      const count = selected.filter(s => s.arm === 'joint').reduce((n, s) => n + s.trials, 0);
+      document.getElementById('scope').textContent = model.selectedOptions[0].text
+        + ' · ' + task.selectedOptions[0].text + ' · ' + count + ' trials per workflow';
+    }
+    document.querySelector('.filters').hidden = false;
+    model.addEventListener('change', updateScores);
+    task.addEventListener('change', updateScores);
+    updateScores();
+  </script>
+    <footer>
+      <span>Axiom v0.10.0 &bull; <a href="index.html">Overview</a> &bull; <a href="guide.html">Developer guide</a> &bull; <a href="roadmap.html">Readiness &amp; limits</a></span>
+      <span><a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener">github.com/dawalama/axiom-lang</a></span>
+    </footer>
+  </main>
+</body>
+</html>
