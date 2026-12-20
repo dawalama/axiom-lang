@@ -16,6 +16,44 @@ Passing requires a build and all public and hidden cases. Axiom also requires
 `verified-release`. A complete trial passes all three stages. Track regressions on
 earlier cases separately from lost builds.
 
+## Measure a specification-first workflow
+
+[decisions.py](decisions.py) compares two ways to write a decision function in
+Axiom with a Python function. Run it with an Axiom build that supports conditional
+values, such as [46aeb6f](https://github.com/dawalama/axiom-lang/commit/46aeb6f763e0e27fea287e930b4f313d731500c8).
+Use the Tinfoil environment below for generation. Keep provider credentials out
+of the offline grader. Both environments need the same compiler binary and
+run directory.
+
+- **Joint** asks for the result rule and implementation in one response.
+- **Separate** asks for an exact result expression first. The grader proves it
+  against a separately authored policy, then inserts the accepted expression
+  into the implementation prompt and contract. The body cannot replace it.
+- **Python** asks for a complete function. All workflows allow one corrective
+  call per trial, including a correction at the rule stage.
+
+Both Axiom arms use the same expression subset, independent policy proof and
+strict implementation proof. The compiled functions and Python run against
+10,000 inputs per task. A single surrounding code fence is accepted. Responses
+with surrounding prose fail the requested format. A separate check extracts
+Python blocks from rejected answers without changing the scores.
+
+Use a fresh output directory. Run the generator and grader in their respective
+environments, alternating the following commands until grading reports zero
+pending calls and zero ungraded submissions. A trial uses at most three calls.
+
+```sh
+runs/tinfoil-env/bin/python -B decisions.py generate runs/decisions
+python3 -B decisions.py grade runs/decisions
+```
+
+In the offline grader, run `python3 -B decisions.py report runs/decisions`.
+It checks the full 24-trial matrix, regrades submissions and emits aggregate
+counts for each model, task and workflow. Verification evidence stays with
+the source. Review surviving mutations before interpreting a proof.
+Use the total input and output tokens across all trials divided by final
+successes. Leave the ratio undefined when no trial passes.
+
 ## Run a comparison
 
 Use Python 3.10+, Codex CLI with an authenticated account, Node, tsc, Rust, Cargo with cached dependencies, and Z3. From the repository root run the following commands.

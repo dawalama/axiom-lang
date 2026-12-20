@@ -50,6 +50,10 @@ fn main() {
 }
 """
 CALLS = {
+    "decision": """
+        let (a,b,c,t) = serde_json::from_str(&line).unwrap();
+        serde_json::json!(solution::calculate(a,b,c,t))
+    """,
     "lru": """
         let (a,b,c,d,e,f) = serde_json::from_str(&line).unwrap();
         let s = solution::step(a,b,c,d,e,f);
