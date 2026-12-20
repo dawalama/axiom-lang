@@ -15,8 +15,8 @@
       </a>
       <nav>
         <a href="index.html">Overview</a>
-        <a href="guide.html">Agent Guide</a>
-        <a href="benchmarks.html">Benchmarks &amp; Tests</a>
+        <a href="guide.html">Developer guide</a>
+        <a href="benchmarks.html">Benchmarks</a>
         <a href="audits.html" class="active" aria-current="page">Audits</a>
         <a href="roadmap.html">Readiness &amp; limits</a>
         <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener" class="gh-link">GitHub &nearr;</a>
@@ -26,11 +26,11 @@
 
   <main>
     <section class="audit-intro" id="results">
-      <span class="eyebrow">Verification and upstream status checked 17 Dec 2026</span>
+      <span class="eyebrow">Axiom 0.10.0 &bull; Upstream status as of 17 Dec 2026</span>
       <h1>Open-source audits</h1>
       <p class="lead">Axiom proves rules in a model. We run the same inputs through that model and a pinned library to see where they agree. We reproduced differences in five of ten library audits. The other five agree on the cases we tested.</p>
       <div class="toc-bar">
-        <a href="#proofs">1,889 proof obligations verified &darr;</a>
+        <a href="#proofs">1,890 proof obligations verified &darr;</a>
         <a href="#rdc">RDC application audit</a>
         <a href="#dinero">Payment example</a>
         <a href="#replay">Reproduce</a>
@@ -74,10 +74,10 @@
           </tbody>
         </table>
       </div>
-      <p>The 15 Dec comparisons use Axiom v0.9.0 and check eight edge cases separately from the ordinary inputs. The four-project run on 17 Dec uses v0.9.1 and matches 758 of 761 comparisons. The two Dinero differences and one backoff difference come from running boundary inputs through the models and the libraries. Dinero’s BigInt cross-check is separate.</p>
+      <p>For Day.js, node-semver and Governor, the model matches 1,677 ordinary inputs. We check eight edge cases separately. The four-project model matches 758 of 761 comparisons. The two Dinero differences and one backoff difference come from running boundary inputs through the models and the libraries. Dinero’s BigInt cross-check is separate.</p>
       <details class="audit-matches" id="matches">
         <summary>No differences observed · 5 audits</summary>
-        <p>17 Dec 2026 · Axiom v0.9.1. Each comparison covers the inputs described below. Project links give the exact versions, exclusions and reproduction steps.</p>
+        <p>Each comparison covers the inputs described below. Project links give the exact versions, exclusions and reproduction steps.</p>
         <div class="table-wrap">
           <table class="audits">
             <thead><tr><th scope="col">Project</th><th scope="col">Cases matched</th><th scope="col">Scope</th></tr></thead>
@@ -139,7 +139,7 @@
 
     <section id="proofs">
       <h2>What the verification results mean</h2>
-      <p>On 17 Dec 2026, Axiom v0.9.1 with Z3 5.5.0 proves <strong>1,889 obligations with zero failed and zero unknown</strong> under <code>verified-release</code>. This means the modeled functions satisfy their stated contracts. Library comparisons below are separate tests against selected inputs.</p>
+      <p>Axiom v0.10.0 with Z3 5.5.0 proves <strong>1,890 obligations with zero failed and zero unknown</strong> under <code>verified-release</code>. This means the modeled functions satisfy their stated contracts. Library comparisons below are separate tests against selected inputs.</p>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Model</th><th>Proofs</th><th>What the proof covers</th></tr></thead>
@@ -147,7 +147,7 @@
             <tr><td>node-semver</td><td data-model="semver-audit/semver.ax">713</td><td>Numeric precedence and checked increments</td></tr>
             <tr><td>Day.js</td><td data-model="dayjs-audit/calendar.ax">490</td><td>Gregorian calendar boundaries and leap years</td></tr>
             <tr><td>Governor</td><td data-model="governor-audit/gcra.ax">260</td><td>Capacity checks within the model’s duration limits</td></tr>
-            <tr><td>Money, retries, cron and JWT</td><td data-model="shortlist-audit/shortlist.ax">312</td><td>Cent conservation, annual schedule search, retry arithmetic and timestamp policy</td></tr>
+            <tr><td>Money, retries, cron and JWT</td><td data-model="shortlist-audit/shortlist.ax">313</td><td>Cent conservation, annual schedule search, retry arithmetic and timestamp policy</td></tr>
             <tr><td>XState, graphlib and Go CSV</td><td data-model="state-audit/states.ax">114</td><td>Transition priority, task readiness and CSV parser actions</td></tr>
           </tbody>
         </table>

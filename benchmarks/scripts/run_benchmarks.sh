@@ -14,7 +14,7 @@ fi
 mkdir -p "$OUT"
 run_dir="$(mktemp -d "$OUT/run.XXXXXXXX")"
 binaries=()
-for example in "$ROOT"/examples/*.ax; do
+for example in "$ROOT"/examples/{01_safe_math,02_realworld_articles,03_resp_parser}.ax; do
   dir="$run_dir/$(basename "$example" .ax)"
   "$AXIOMC" build "$example" --profile=verified-release --out-dir "$dir"
   [[ -s "$dir/axiom.manifest.json" ]]
@@ -36,10 +36,6 @@ if command -v hyperfine >/dev/null 2>&1; then
 else
   for binary in "${binaries[@]}"; do
     echo "== $binary"
-    if [[ "$(uname -s)" == "Darwin" ]]; then
-      /usr/bin/time -l "$binary"
-    else
-      /usr/bin/time -v "$binary"
-    fi
+    /usr/bin/time -p "$binary"
   done
 fi

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Axiom — Verified Software Evolution for Autonomous Agents</title>
+  <title>Axiom — A language for verifiable software</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -15,8 +15,8 @@
       </a>
       <nav>
         <a href="index.html" class="active">Overview</a>
-        <a href="guide.html">Agent Guide</a>
-        <a href="benchmarks.html">Benchmarks &amp; Tests</a>
+        <a href="guide.html">Developer guide</a>
+        <a href="benchmarks.html">Benchmarks</a>
         <a href="audits.html">Audits</a>
         <a href="roadmap.html">Readiness &amp; limits</a>
         <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener" class="gh-link">GitHub &nearr;</a>
@@ -29,15 +29,15 @@
     <div class="hero">
       <div class="hero-split">
         <div>
-          <span class="eyebrow">Rust &bull; WebAssembly &bull; Z3 SMT</span>
-          <h1>A programming language built for AI agents.</h1>
+          <span class="eyebrow">A programming language for AI agents</span>
+          <h1>Write the rule. Check every input.</h1>
           <p class="lead">
-            Describe what a function must do. Axiom checks that the implementation meets its contract for every allowed input.
+            Withdrawing $30 from $100 should leave exactly $70. Axiom uses a theorem prover to check that the same rule holds for every allowed balance and withdrawal.
           </p>
           <div class="hero-actions">
-            <a class="btn btn-primary" href="guide.html#quickstart">Get Started &rarr;</a>
-            <a class="btn btn-ghost" href="guide.html#agent-prompt">Give to Your Agent</a>
-            <a class="btn btn-ghost" href="llms.txt">llms.txt</a>
+            <a class="btn btn-primary" href="guide.html#quickstart">Try Axiom &rarr;</a>
+            <a class="btn btn-ghost" href="guide.html#agent-prompt">Start with an agent</a>
+            <a class="btn btn-ghost" href="llms.txt">Language reference</a>
           </div>
         </div>
         <div class="pane">
@@ -56,14 +56,24 @@
       </div>
     </div>
 
-    <section id="audits">
-      <span class="eyebrow">Open-source audits</span>
-      <h2>What do the proofs tell us about real libraries?</h2>
-      <p class="lead">See how Axiom checks rules for rate limits, calendar dates and payment splits. Compare the results with ten open-source libraries and follow the upstream reports.</p>
-      <a class="btn btn-ghost" href="audits.html">Explore ten library audits &rarr;</a>
+    <section id="pipeline-section">
+      <h2>How to read a contract</h2>
+      <div class="cards">
+        <div class="card">
+          <h3>1. Which inputs are valid?</h3>
+          <p><code>requires</code> says the withdrawal must fit the balance. A caller must establish this before making the call.</p>
+        </div>
+        <div class="card">
+          <h3>2. What must come back?</h3>
+          <p><code>ensures</code> gives the exact balance. A rule that only says the balance cannot increase would allow the function to return zero every time.</p>
+        </div>
+        <div class="card">
+          <h3>3. What happens after an edit?</h3>
+          <p>Run <code>axiomc check</code> to verify the code. Run <code>axiomc diff</code> to see whether a change also restricts inputs or weakens a promise.</p>
+        </div>
+      </div>
     </section>
 
-    <!-- Discount example -->
     <section id="demo">
       <span class="eyebrow">Recorded compiler results &bull; Axiom v0.9.0</span>
       <h2>What determines the right price?</h2>
@@ -209,113 +219,21 @@
       <p><a href="guide.html#diagnostic-examples">Explore title validation, side effects and buffer bounds in the guide &rarr;</a></p>
     </section>
 
-    <!-- COMPILER PIPELINE -->
-    <section id="pipeline-section">
-      <span class="eyebrow">How It Works</span>
-      <h2>How Axiom checks a program</h2>
-      <p class="lead">
-        An agent writes the program. The compiler checks types and uses Z3 to prove the contracts. Select a stage to inspect it.
-      </p>
-
-      <div class="equation">
-        <div class="eq-box llm">
-          <span class="eq-tag">Probabilistic Generator</span>
-          <strong>LLM Agent</strong>
-          <div style="color: var(--muted); font-size: 0.87rem; margin-top: 4px;">
-            Queries the program graph, proposes implementations, and repairs from structured Z3 feedback.
-          </div>
-        </div>
-        <div class="eq-op">+</div>
-        <div class="eq-box verifier">
-          <span class="eq-tag">Deterministic Verifier</span>
-          <strong>axiomc + Z3 SMT</strong>
-          <div style="color: var(--muted); font-size: 0.87rem; margin-top: 4px;">
-            Enforces types, capabilities, contracts, loop invariants, overflow proofs, and spec compatibility.
-          </div>
-        </div>
-        <div class="eq-op">=</div>
-        <div class="eq-box result">
-          <span class="eq-tag">Embeddable Artifact</span>
-          <strong>Safe Rust / Wasm + Manifest</strong>
-          <div style="color: var(--muted); font-size: 0.87rem; margin-top: 4px;">
-            <code>#![forbid(unsafe_code)]</code> native binaries, Rust crates, or WebAssembly binaries with SHA-256 <code>axiom.manifest.json</code>.
-          </div>
-        </div>
-      </div>
-
-      <div class="pipeline" id="pipeline" style="margin-top: 20px;">
-        <div class="stage active" data-stage="0">
-          <div class="stage-num">01 / PARSE</div>
-          <div class="stage-title">Strict Canonical AST</div>
-        </div>
-        <div class="stage" data-stage="1">
-          <div class="stage-num">02 / TYPES</div>
-          <div class="stage-title">Types &amp; Exhaustiveness</div>
-        </div>
-        <div class="stage" data-stage="2">
-          <div class="stage-num">03 / EFFECTS</div>
-          <div class="stage-title">Capabilities &amp; Regions</div>
-        </div>
-        <div class="stage" data-stage="3">
-          <div class="stage-num">04 / PROOFS</div>
-          <div class="stage-title">Z3 SMT &amp; Spec Governance</div>
-        </div>
-        <div class="stage" data-stage="4">
-          <div class="stage-num">05 / CODEGEN</div>
-          <div class="stage-title">Rust / Wasm + Manifest</div>
-        </div>
-      </div>
-      <div class="stage-detail" id="stage-detail"></div>
-    </section>
-
-    <!-- CORE DIFFERENTIATORS -->
     <section id="pillars">
-      <span class="eyebrow">Core Architecture</span>
-      <h2>What Makes Axiom Different</h2>
-      <p class="lead">
-        Use refinements to define valid values, capabilities to control side effects and contract checks to preserve guarantees across edits.
-      </p>
-
-      <div class="cards">
-        <div class="card">
-          <span class="card-icon">PROTECTED SPECS &amp; RELEASES</span>
-          <h3>Enforceable verification &amp; anti-gaming</h3>
-          <p><code>--profile=verified-release</code> forbids skipping proofs, enforces overflow &amp; termination checks, and emits SHA-256 <code>axiom.manifest.json</code>. <code>AX-SPEC-001/002/003</code> catch vacuous, trivial, or contradictory specs, and <code>axiomc diff</code> blocks silent contract regressions.</p>
-        </div>
-        <div class="card">
-          <span class="card-icon">SEMANTIC AGENT API</span>
-          <h3>Operate on the program graph</h3>
-          <p><code>axiomc query</code> (<code>summary</code>, <code>contract</code>, <code>callers</code>, <code>capabilities</code>), staleness-guarded <code>axiomc patch --node &lt;id&gt; --expected-sha256</code>, and mechanical <code>axiomc fix</code> minimize token overhead and brittle text diffs.</p>
-        </div>
-        <div class="card">
-          <span class="card-icon">CAPABILITY PURITY</span>
-          <h3>Auditable authority by signature</h3>
-          <p>A function without <code>cap</code> parameters is statically guaranteed pure. Effects (<code>Logger</code>, <code>Clock</code>, <code>FsRead</code>, <code>FsWrite</code>, <code>Random</code>) must be explicitly declared and cannot be escalated silently.</p>
-        </div>
-        <div class="card">
-          <span class="card-icon">EMBEDDABLE CORE</span>
-          <h3>Plug into existing Web &amp; Desktop apps</h3>
-          <p>Multi-file <code>import</code>s, nested <code>@boundary(json)</code> parsers, and <code>--target=rust-lib|wasm-pkg</code> (with runtime host boundary precondition guards, <code>*_checked</code> fallible wrappers, and 64-bit <code>bigint</code> TypeScript <code>.d.ts</code>) let Axiom own business logic while Next.js, Axum, or Tauri own UI and I/O.</p>
-        </div>
-      </div>
-    </section>
-
-    <!-- EXPLORE MORE -->
-    <section>
-      <span class="eyebrow">Dive Deeper</span>
-      <h2>Explore Axiom v0.10.0</h2>
+      <h2>Where can I use Axiom?</h2>
+      <p class="lead">Put rules for pricing, permissions or job retries in a verified library. Keep the interface, database and network calls in your application. Axiom also builds native programs and WebAssembly.</p>
       <div class="cta-grid">
         <a class="cta-card" href="guide.html">
-          <strong>Agent &amp; Developer Guide &rarr;</strong>
+          <strong>Developer guide &rarr;</strong>
           <span>Verify your first program, copy a starter prompt or browse working examples.</span>
         </a>
-        <a class="cta-card" href="guide.html#auditing">
-          <strong>Audit Existing Codebases &rarr;</strong>
-          <span>Model a critical JS, Rust, Python or Go component in Axiom to uncover edge-case bugs without a rewrite.</span>
+        <a class="cta-card" id="audits" href="audits.html">
+          <strong>Library audits &rarr;</strong>
+          <span>See where ten open-source libraries agree with a model and where their behavior differs.</span>
         </a>
         <a class="cta-card" href="benchmarks.html">
           <strong>Benchmarks &amp; tests &rarr;</strong>
-          <span>Compare Axiom, Rust and TypeScript on checkout and workflow tasks, then explore three library audits.</span>
+          <span>See which changes the compiler and unit tests catch in checkout and job scheduling.</span>
         </a>
         <a class="cta-card" href="roadmap.html">
           <strong>Readiness &amp; limits &rarr;</strong>
@@ -331,25 +249,6 @@
   </main>
 
   <script>
-    const stageDetails = [
-      '<strong>Strict Canonical AST (<code>axiom-parser</code>):</strong> Multi-file <code>import</code>s, explicit function signatures and local type inference, canonical <code>?</code> propagation, no ternary or <code>++</code>. Every AST node carries a stable <code>NodeId</code> and can be inspected in JSON output.',
-      '<strong>Types &amp; Exhaustiveness (<code>axiom-types</code>):</strong> Checks explicit types, <code>List[T]</code> / <code>Map[K, V]</code>, <code>&lt;Struct&gt;_parse_json</code>, forbids shadowing and dropped non-<code>Unit</code> values (<code>AX-TYPE-009</code>), and enforces 100% exhaustive <code>match</code>.',
-      '<strong>Capabilities &amp; Regions (<code>axiom-effects</code>):</strong> Enforces capability purity across <code>Logger</code>, <code>Clock</code>, <code>FsRead</code>, <code>FsWrite</code>, and <code>Random</code>, and blocks local <code>borrow[r]</code> escapes on returns and outer-variable assignments (<code>AX-REGION-002</code>).',
-      '<strong>Z3 SMT &amp; Spec Governance (<code>axiom-smt</code>):</strong> Persistent Z3 <code>(push 1)/(pop 1)</code> session with <code>(ite)</code> joins proving contracts, refinements, loop <code>invariant</code>/<code>decreases</code>, index bounds, opt-in/release overflow, vacuity (<code>AX-SPEC-001</code>), triviality (<code>AX-SPEC-002</code>), unsatisfiable postconditions (<code>AX-SPEC-003</code>), and <code>check-compat</code>.',
-      '<strong>Safe Rust / Wasm + Manifest (<code>axiom-codegen-rust</code> &amp; <code>axiomc</code>):</strong> Emits <code>#![forbid(unsafe_code)]</code> binaries, <code>rust-lib</code> crates, or <code>wasm-pkg</code> scaffolds with TypeScript declarations, accompanied by a SHA-256 <code>axiom.manifest.json</code>.'
-    ];
-
-    const stages = document.querySelectorAll('.stage');
-    const stageDetail = document.getElementById('stage-detail');
-    stageDetail.innerHTML = stageDetails[0];
-    stages.forEach(el => {
-      el.addEventListener('click', () => {
-        stages.forEach(s => s.classList.remove('active'));
-        el.classList.add('active');
-        stageDetail.innerHTML = stageDetails[Number(el.dataset.stage)];
-      });
-    });
-
     const choices = document.querySelectorAll('#demo button[aria-controls]');
     choices.forEach(button => {
       button.addEventListener('click', () => {

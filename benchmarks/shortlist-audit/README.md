@@ -11,7 +11,7 @@ The script archives the exact commits below from local clones in `$AXIOM_UPSTREA
 
 ## Scope and provenance
 
-Axiom 0.9.1, Z3 5.5.0, Go 1.27.5 darwin/arm64 and Node 22.20.0. [The model](shortlist.ax) specifies integer reference behavior. [Rust](vectors.rs) generates examples from the verified implementation. [Node](compare.cjs) and [Go](compare_test.go) compare them with the pinned source. Each row counts one comparison per input with the primary implementation.
+Axiom 0.10.0, Z3 5.5.0, Go 1.27.5 darwin/arm64 and Node 22.20.0. [The model](shortlist.ax) specifies integer reference behavior. [Rust](vectors.rs) generates examples from the verified implementation. [Node](compare.cjs) and [Go](compare_test.go) compare them with the pinned source. Each row counts one comparison per input with the primary implementation.
 
 | Project and source | Model domain and exclusions | Matches |
 | --- | --- | ---: |
@@ -36,4 +36,4 @@ The extra cent occurs at $90,071,992,547,409.90 when the amount represents USD c
 
 ## Verification
 
-The verified-release run proves 312 obligations with zero failed or unknown. The contract diff against baseline `5458cea` preserves 20/20 contracts, adds two JWT functions (`verify_accepts` and `policy_matches`) and requires no approval. The mutation audit reports 50/50 killed with zero surviving and zero inconclusive. The cron loop invariant excludes each skipped year and proves termination and earliest selection in the bounded model. Differential tests supply evidence about upstream code. The three numeric discrepancies come from executing boundary vectors.
+The verified-release run proves 313 obligations with zero failed or unknown. The mutation audit reports 50/50 killed with zero surviving and zero inconclusive. The cron loop invariant excludes each skipped year and proves termination and earliest selection in the bounded model. Differential tests supply evidence about upstream code. The three numeric discrepancies come from executing boundary vectors.

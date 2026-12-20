@@ -38,6 +38,10 @@ jobs:
           for example in examples/*.ax; do
             cargo run -p axiom-cli -- check "$example" --profile=verified-release
           done
+      - name: Test the median library and smoke-test native examples
+        run: |
+          target/debug/axiomc test examples/04_median.ax --profile=verified-release
+          AXIOM_RESULTS="$RUNNER_TEMP/native" bash benchmarks/scripts/run_benchmarks.sh
       - name: Run checkout and workflow benchmark cases
         run: |
           cargo build -p axiom-cli

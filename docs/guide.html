@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Agent &amp; Developer Guide — Axiom v0.10.0</title>
+  <title>Developer guide — Axiom v0.10.0</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -15,8 +15,8 @@
       </a>
       <nav>
         <a href="index.html">Overview</a>
-        <a href="guide.html" class="active">Agent Guide</a>
-        <a href="benchmarks.html">Benchmarks &amp; Tests</a>
+        <a href="guide.html" class="active">Developer guide</a>
+        <a href="benchmarks.html">Benchmarks</a>
         <a href="audits.html">Audits</a>
         <a href="roadmap.html">Readiness &amp; limits</a>
         <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener" class="gh-link">GitHub &nearr;</a>
@@ -24,39 +24,65 @@
     </div>
   </header>
 
-  <main>
-    <h1>Agent &amp; developer guide</h1>
-      <div class="toc-bar" aria-label="On this page">
-        <a href="#quickstart">Quickstart</a>
-        <a href="#agent-prompt">Agent prompt</a>
-        <a href="#auditing">Audit Existing Code</a>
-        <a href="#examples">Examples</a>
-        <a href="#governance">Spec Governance</a>
-        <a href="#mutation-audit">Mutation Auditing</a>
-        <a href="#ci-action">GitHub PR Action</a>
-        <a href="#embedding">Embedding &amp; Profiles</a>
-        <a href="#reference">Language &amp; Builtins</a>
-        <a href="#diagnostics">Diagnostics</a>
-        <a href="llms.txt">llms.txt &nearr;</a>
-      </div>
+  <main class="guide">
+    <h1>Verify your first Axiom function</h1>
+    <p class="lead">Start with a small program, read the rule it promises to follow, then see how to check that the rule survives an edit.</p>
+    <div class="toc-bar" aria-label="On this page">
+      <a href="#quickstart">Install and run</a>
+      <a href="#predicates">Read the rule</a>
+      <a href="#agent-prompt">Use an agent</a>
+      <a href="#diagnostic-examples">Fix a failed check</a>
+      <a href="#governance">Review an edit</a>
+      <a href="#embedding">Build a library</a>
+      <a href="#reference">Reference</a>
+    </div>
 
     <section id="quickstart">
-      <h2>Verify your first program</h2>
+      <h2>1. Build the compiler and run a check</h2>
       <p>Install Git and <a href="https://rustup.rs/">Rust 1.85 or later with Cargo</a>. Install Z3 with <code>brew install z3</code> on macOS or <code>sudo apt update &amp;&amp; sudo apt install z3</code> on Debian or Ubuntu.</p>
       <div class="copy-wrap">
         <button class="copy-btn" data-copy="cli-code" aria-live="polite">Copy commands</button>
         <pre><code id="cli-code">git clone https://github.com/dawalama/axiom-lang.git
 cd axiom-lang
-cargo build -p axiom-cli
-./target/debug/axiomc check examples/01_safe_math.ax --profile=verified-release</code></pre>
+cargo build --locked -p axiom-cli
+./target/debug/axiomc check examples/04_median.ax --profile=verified-release</code></pre>
       </div>
-      <p>The <a href="https://github.com/dawalama/axiom-lang/blob/main/examples/01_safe_math.ax">safe math example</a> checks division and range limits. Expect 13 proved obligations.</p>
-      <pre><code>verification: 13 proved, 0 failed, 0 unknown
-examples/01_safe_math.ax: ok</code></pre>
+      <p>You should see two lines. Each proof checks a condition the compiler needs to establish, such as a promised result.</p>
+      <pre><code>verification: 11 proved, 0 failed, 0 unknown
+examples/04_median.ax: ok</code></pre>
+      <p>If the solver is unavailable, check that <code>z3 --version</code> works in this terminal. The release profile requires every proof to finish successfully.</p>
+    </section>
+
+    <section id="predicates">
+      <h2>2. Read the rule</h2>
+      <p>The <a href="https://github.com/dawalama/axiom-lang/blob/main/examples/04_median.ax">median function</a> finds the middle of three numbers. For 9, 2 and 4, the answer is 4. It lies in all three intervals, including their endpoints.</p>
+      <pre><code>fn between(x: U64, a: U64, b: U64) -&gt; Bool =
+    (a &lt;= x and x &lt;= b) or (b &lt;= x and x &lt;= a);</code></pre>
+      <p>This is a <strong>predicate</strong>, a function that answers a yes-or-no question. The example file spells out its guarantee in a block. The shorter form above lets the compiler derive the same guarantee from the expression.</p>
+      <pre><code>pub fn median(a: U64, b: U64, c: U64) -&gt; U64
+    ensures (between(result, a, b))
+    ensures (between(result, b, c))
+    ensures (between(result, a, c))
+{
+    if (between(a, b, c)) { return a; }
+    if (between(b, a, c)) { return b; }
+    return c;
+}</code></pre>
+      <p>Each <code>ensures</code> adds a requirement. All three must hold, even for ties. The body uses the same predicate to select the answer.</p>
+    </section>
+
+    <section id="exercise">
+      <h2>3. Test your understanding</h2>
+      <p>Predict the middle value of 0, 7 and 7. Then run the tests in the example file.</p>
+      <pre><code>./target/debug/axiomc test examples/04_median.ax --profile=verified-release</code></pre>
+      <details>
+        <summary>Why does the function return 7?</summary>
+        <p>The pair (7, 7) leaves just one possible value. Both other pairs include it. A test checks that one example at runtime, while the proof checks the rule for every allowed triple.</p>
+      </details>
     </section>
 
     <section id="agent-prompt">
-      <h2>Start with a coding agent</h2>
+      <h2>Try a withdrawal with an agent</h2>
       <p>Paste this prompt into your coding agent to try the withdrawal example. The <a href="llms.txt">plain-text reference</a> covers syntax, contracts and diagnostics.</p>
       <div class="copy-wrap">
         <button class="copy-btn" data-copy="prompt-code" aria-live="polite">Copy agent prompt</button>
@@ -72,100 +98,9 @@ Report the actual proof counts and any errors. Keep the contracts intact.</code>
       </div>
     </section>
 
-    <section id="auditing">
-      <span class="eyebrow">Zero-Rewrite Adoption &bull; Formal Bug Finding</span>
-      <h2>Auditing Existing Codebases With Axiom</h2>
-      <p class="lead">
-        You do not need to rewrite an application in Axiom to get value from formal verification. Model a high-stakes component from an existing TypeScript, Rust, Python, or Go repository (auth, rate limiting, state transitions, billing, or parsers) in <code>.ax</code>, let Z3 hunt for concrete counterexamples, and test every counterexample directly against the original code.
-      </p>
-
-      <ol class="steps">
-        <li>
-          <span class="step-num">1</span>
-          <div><strong>Scope a compact component:</strong> Pick 50&ndash;300 lines of high-stakes decision logic and document the modeled domain bounds and exclusions.</div>
-        </li>
-        <li>
-          <span class="step-num">2</span>
-          <div><strong>Model contracts &amp; logic in <code>.ax</code>:</strong> Express the intended security or correctness invariants with <code>where</code>, <code>requires</code>, and <code>ensures</code>, mirroring the original code first.</div>
-        </li>
-        <li>
-          <span class="step-num">3</span>
-          <div><strong>Extract Z3 counterexamples:</strong> Run <code>axiomc check audit.ax --profile=verified-release</code>. Each failing proof prints the exact return line and a concrete counterexample (including decoded enum variants) to test against the original codebase.</div>
-        </li>
-        <li>
-          <span class="step-num">4</span>
-          <div><strong>Check spec strength &amp; differentially test:</strong> Run <code>axiomc audit --mutations</code> to verify contract adequacy, then compare the compiled <code>rust-lib</code> against the original code on ordinary vectors and edge cases.</div>
-        </li>
-      </ol>
-
-      <p><a href="audits.html">See the open-source audit results and reproduction steps &rarr;</a></p>
-      <h3 style="margin-top: 22px;">Copyable Audit Prompt (Uses <a href="https://github.com/dawalama/axiom-lang/blob/main/skills/axiom-audit/SKILL.md"><code>skills/axiom-audit/SKILL.md</code></a>)</h3>
-      <div class="copy-wrap">
-        <button class="copy-btn" data-copy="audit-skill-prompt" aria-live="polite">Copy audit prompt</button>
-        <pre><code id="audit-skill-prompt">Read https://dawalama.github.io/axiom-lang/llms.txt and https://raw.githubusercontent.com/dawalama/axiom-lang/main/skills/axiom-audit/SKILL.md.
-
-Audit &lt;path/to/critical_module&gt; in this repository (read-only):
-1. Model its core invariants and decision logic in a scratch .ax file.
-2. Run axiomc check --profile=verified-release to find Z3 counterexamples.
-3. Reproduce every counterexample directly against the original implementation.
-4. Report reproduced bugs separately from intentional semantic differences and modeled domain bounds.</code></pre>
-      </div>
-
-      <h3 style="margin-top: 24px;">Open-Source Audit Demonstrations</h3>
-      <p style="color: var(--muted); font-size: 0.92rem; margin-top: 0;">
-        Each demonstration ports a bounded core of an established open-source library into verified Axiom, matches ordinary inputs differentially against a pinned upstream commit, and reproduces edge-case findings directly in the upstream library:
-      </p>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Open-Source Project</th>
-              <th>Modeled Core</th>
-              <th>Differential Match</th>
-              <th>Reproduced Edge Cases</th>
-              <th>Harness</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><strong><code>iamkun/dayjs</code></strong><br /><span style="color: var(--muted); font-size: 0.8rem;">JavaScript &bull; <code>7e639f3</code></span></td>
-              <td>Gregorian calendar dates, <code>daysInMonth</code>, <code>startOf</code>, comparisons</td>
-              <td>520 / 520 post-1900 assertions</td>
-              <td>Years <code>0..99</code> jump +1,900 years in <code>startOf()</code> (pre-existing <a href="https://github.com/iamkun/dayjs/issues/2591">#2591</a>); leap-year <code>0000</code> reports 28 days in Feb</td>
-              <td><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/dayjs-audit/README.md"><code>dayjs-audit</code></a></td>
-            </tr>
-            <tr>
-              <td><strong><code>npm/node-semver</code></strong><br /><span style="color: var(--muted); font-size: 0.8rem;">JavaScript &bull; <code>b37b033</code></span></td>
-              <td>Numeric core SemVer comparison, <code>inc</code>, caret matching</td>
-              <td>1,045 / 1,045 standard vectors</td>
-              <td><code>inc()</code> <code>MAX_SAFE_INTEGER</code> overflow &amp; stick; <code>compare()</code> <code>f64</code> collapse &ge; 2<sup>53</sup>; <code>satisfies()</code> caret mismatch (<a href="https://github.com/npm/node-semver/issues/977">#977</a>)</td>
-              <td><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/semver-audit/README.md"><code>semver-audit</code></a></td>
-            </tr>
-            <tr>
-              <td><strong><code>boinkor-net/governor</code></strong><br /><span style="color: var(--muted); font-size: 0.8rem;">Rust &bull; <code>v0.10.4</code> (<code>c14b7ff</code>)</span></td>
-              <td>GCRA rate-limiter quota &amp; arrival-time arithmetic</td>
-              <td>112 / 112 GCRA vectors</td>
-              <td><code>--release</code> <code>u64</code> wrap-around in <code>check_n()</code>; <code>Quota::per_second()</code> truncating to <code>0ns</code>; <code>u128 as u64</code> truncation in <code>burst_size_replenished_in()</code> (<a href="https://github.com/boinkor-net/governor/issues/306">#306</a>)</td>
-              <td><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/governor-audit/README.md"><code>governor-audit</code></a></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section id="examples">
-      <h2>Examples</h2>
-      <ul>
-        <li><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/evolution-eval/step1_transfer.ax">Balance transfer</a> proves that the two balances add up to the same total after a transfer.</li>
-        <li><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/checkout-evolution/axiom/checkout_v24.ax">Checkout</a> applies discounts, splits payments and limits refunds.</li>
-        <li><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/workflow-eval/axiom/workflow_v8.ax">Workflow</a> limits retries and prevents duplicate step completion.</li>
-        <li><a href="https://github.com/dawalama/axiom-lang/blob/main/examples/checkout-app/README.md">Rust checkout app</a> calls a generated Axiom library.</li>
-        <li><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/governor-audit/README.md">Governor audit</a> compares rate limits against the Rust library.</li>
-      </ul>
-    </section>
-
     <section id="diagnostic-examples">
       <h2>Diagnose a failed check</h2>
+      <p>Read the first error and find the condition the compiler could not prove. If you see a counterexample, trace those inputs through the function. Check the intended rule before changing the code.</p>
       <p>Each example shows a rejected function and a version that passes <code>axiomc check</code> under <code>verified-release</code>. The title and buffer examples change the return type. For an existing API, <code>axiomc diff</code> flags both changes for approval (<code>AX-COMPAT-002</code>).</p>
       <details>
         <summary>Validate a title &middot; AX-PROOF-004</summary>
@@ -228,86 +163,30 @@ fn normalize_title(raw: Str) -&gt; Result[Title, Str] {
     </section>
 
     <section id="governance">
-      <span class="eyebrow">Protected Specifications &bull; Anti-Gaming</span>
-      <h2>Specification Governance: <code>diff</code>, <code>check-compat</code> &amp; <code>--compat-base</code></h2>
-      <p class="lead">
-        Agents are free to rewrite implementations, but cannot silently narrow preconditions, weaken postconditions, or escalate capabilities. Compare any edit against an approved baseline in CI:
-      </p>
+      <h2>Review a change to a working program</h2>
+      <p>Suppose an edit to a transfer function passes verification. It might still exclude a customer who could use the old version. Compare the two contracts as a separate step.</p>
       <div class="copy-wrap">
-        <button class="copy-btn" data-copy="gov-code">Copy</button>
-        <pre><code id="gov-code"># 1. Semantic PR diff: reports modified functions, preserved/broken contracts, and capability diffs
-axiomc diff base.ax head.ax --format=json
-
-# 2. Standalone compatibility proof (non-zero exit if any contract or capability regresses)
-axiomc check-compat base.ax head.ax --format=json
-
-# 3. Enforce compatibility during a strict verified release build
-axiomc build head.ax --profile=verified-release --compat-base base.ax --target=rust-lib --out-dir ./pkg</code></pre>
+        <button class="copy-btn" data-copy="gov-code">Copy commands</button>
+        <pre><code id="gov-code">old=benchmarks/evolution-eval/step8_policy_change.ax
+new=benchmarks/evolution-eval/step9_transformative_refactor.ax
+./target/debug/axiomc check "$new" --profile=verified-release
+./target/debug/axiomc diff "$old" "$new" --format=json</code></pre>
       </div>
+      <p>These ledger versions preserve all 20 contract checks. Look for <code>comparison_complete: true</code> first. If <code>spec_approval_required</code> is true, review which inputs, guarantees or permissions changed before accepting the edit.</p>
     </section>
 
     <section id="mutation-audit">
-      <span class="eyebrow">Specification Adequacy &bull; Built-In Mutation Auditing</span>
-      <h2>Auditing Your Own Specs with <code>axiomc audit --mutations</code></h2>
-      <p class="lead">
-        Passing Z3 proves your implementation satisfies its contracts — not that your contracts are strong enough. Run <code>axiomc audit --mutations</code> on any project file to automatically inject behavioral mutations into function bodies and measure how many Z3 rejects.
-      </p>
-
-      <div class="two-col">
-        <div>
-          <h3>Run on Your Own Project</h3>
-          <div class="copy-wrap">
-            <button class="copy-btn" data-copy="audit-code">Copy</button>
-            <pre><code id="audit-code"># Human-readable specification coverage report
-axiomc audit --mutations src/billing.ax
-
-# Machine-readable JSON + CI quality gate
-axiomc audit --mutations src/billing.ax \
-  --profile=verified-release \
-  --min-coverage=95 \
-  --fail-on-survivors \
-  --format=json</code></pre>
-          </div>
-          <p style="color: var(--muted); font-size: 0.9rem; margin-top: 10px;">
-            <strong>What gets mutated automatically:</strong> relational boundary operators (<code>&lt;</code> &harr; <code>&lt;=</code>, <code>&gt;</code> &harr; <code>&gt;=</code>, <code>==</code> &harr; <code>!=</code>), arithmetic operators (<code>+</code> &harr; <code>-</code>), boolean literals (<code>true</code> &harr; <code>false</code>), off-by-one literals (<code>1</code> &rarr; <code>2</code>), and <code>return Ok(...)</code> &rarr; <code>return Err("mutant")</code>.
-          </p>
-        </div>
-        <div>
-          <h3>Reading the JSON Output</h3>
-          <pre><code>{
-  "status": "warning",
-  "file": "src/workflow_v8.ax",
-  "profile": "verified-release",
-  "functions_total": 9,
-  "functions_with_specs": 8,
-  "mutants_total": 26,
-  "mutants_killed": 25,
-  "mutants_killed_by_contract": 25,
-  "mutants_killed_by_safety": 0,
-  "mutants_inconclusive": 0,
-  "mutants_survived": 1,
-  "spec_coverage_pct": 96.2,
-  "surviving_mutants": [
-    {
-      "function": "retry_backoff_ms",
-      "ast_node_id": 462,
-      "mutation": "flip `&gt; -&gt; &gt;=` in `raw &gt; 300000`"
-    }
-  ]
-}</code></pre>
-          <p style="color: var(--muted); font-size: 0.9rem; margin-top: 10px;">
-            <strong>How to act on survivors:</strong> Inspect each surviving mutant. If it changes observable behavior (e.g., skipping a fee or returning <code>Err</code> unconditionally), tighten your <code>ensures(...)</code> contract until Z3 kills it. Equivalent boundary mutants (like <code>raw &gt; 300000</code> vs <code>raw &gt;= 300000</code> when both return <code>300000</code>) can be safely ignored.
-          </p>
-        </div>
-      </div>
+      <h2>Would the contract catch a mistake?</h2>
+      <p>A mutation audit makes small changes to the body in memory and checks each one against the original contract.</p>
+      <pre><code>./target/debug/axiomc audit --mutations examples/04_median.ax --profile=verified-release</code></pre>
+      <p>One change survives in this example. Replacing <code>a &lt;= b</code> with <code>a &lt; b</code> takes a different branch when the endpoints are equal. Both branches give the same answer in that case.</p>
+      <p>For each survivor, look for an input that changes the answer. If the changed answer breaks a requirement, express that requirement in the contract. An inconclusive proof needs investigation.</p>
     </section>
 
     <section id="ci-action">
-      <span class="eyebrow">GitHub Actions &bull; Automated PR Gate</span>
-      <h2>Verify Pull Requests Automatically</h2>
-      <p class="lead">
-        Drop the reusable composite action (<code>.github/actions/axiom-verify</code>) into any workflow to run <code>--profile=verified-release</code>, <code>axiomc diff</code> against the PR base branch, and optional <code>axiomc audit --mutations</code> gates on every pull request.
-      </p>
+      <h2>Check pull requests automatically</h2>
+      <p>The <a href="https://github.com/dawalama/axiom-lang/blob/main/.github/actions/axiom-verify/action.yml">GitHub Action</a> runs verification and compares contracts with the base branch. Adjust the file paths and coverage threshold for your project.</p>
+      <details><summary>Show the workflow</summary>
       <div class="copy-wrap">
         <button class="copy-btn" data-copy="action-code">Copy</button>
         <pre><code id="action-code"># .github/workflows/axiom-pr.yml
@@ -327,123 +206,43 @@ jobs:
           min-coverage: "90"
           fail-on-spec-change: "true"</code></pre>
       </div>
+      </details>
     </section>
 
     <section id="embedding">
-      <span class="eyebrow">Host Integration</span>
-      <h2>Embedding an Axiom Core Into Rust or Web Apps</h2>
-      <p class="lead">
-        Export library entry points with <code>pub fn</code>. The <code>rust-lib</code> target produces a Rust crate. The <code>wasm-pkg</code> scaffold adds TypeScript declarations. Browser use requires separate Wasm compilation and bindings.
-      </p>
-
-      <div class="two-col">
-        <div>
-          <h3>Rust Host (Axum / Tauri / CLI)</h3>
-          <div class="copy-wrap">
-            <button class="copy-btn" data-copy="embed-code">Copy</button>
-            <pre><code id="embed-code"># 1. Build the verified Rust library crate
-axiomc build ledger.ax --profile=verified-release \
-  --target=rust-lib --out-dir ./crates/ledger_core
-
-# 2. Import in your host Cargo.toml
-# ledger_core = { path = "crates/ledger_core" }
-
-# 3. Call verified functions &amp; @boundary(json) parsers
-use ledger_core::{transfer_with_fee, TransferRequest_parse_json};
-let req = TransferRequest_parse_json(payload)?;
-let out = transfer_with_fee(bal, recv, req.amount, req.fee_bps);</code></pre>
-          </div>
-        </div>
-        <div>
-          <h3>Verification Profiles Compared</h3>
-          <div class="table-wrap" style="margin-top: 0;">
-            <table>
-              <thead>
-                <tr>
-                  <th>Guarantee</th>
-                  <th><code>dev</code></th>
-                  <th><code>verified-release</code></th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr><td>Type &amp; capability checks</td><td>Required</td><td>Required</td></tr>
-                <tr><td><code>--no-proofs</code> allowed?</td><td>Yes</td><td><span class="pill err">Forbidden</span></td></tr>
-                <tr><td>Static overflow proofs</td><td>Opt-in</td><td><span class="pill ok">Required</span></td></tr>
-                <tr><td>Strict loop termination</td><td>Opt-in</td><td><span class="pill ok">Required</span></td></tr>
-                <tr><td><code>--compat-base</code> gate</td><td>Optional</td><td>Supported</td></tr>
-                <tr><td><code>axiom.manifest.json</code></td><td>Emitted</td><td><span class="pill ok">Emitted (SHA-256)</span></td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
+      <h2>Build a Rust library</h2>
+      <p>Export a function with <code>pub fn</code>. This command builds a crate containing the median function and records the verification results in <code>axiom.manifest.json</code>.</p>
+      <div class="copy-wrap">
+        <button class="copy-btn" data-copy="embed-code">Copy command</button>
+        <pre><code id="embed-code">./target/debug/axiomc build examples/04_median.ax --profile=verified-release --target=rust-lib --out-dir target/median</code></pre>
       </div>
+      <p>For an example of calling a generated crate, see the <a href="https://github.com/dawalama/axiom-lang/tree/main/examples/checkout-app">Rust checkout app</a>. If a function has input guards, use its generated <code>_checked</code> wrapper to handle rejected arguments.</p>
+    </section>
+
+    <section id="auditing">
+      <h2>Check an existing library</h2>
+      <p>Pick one behavior, such as rounding a discount. Write the expected rule in Axiom, verify the model and run both implementations on the same inputs. When they disagree, check which result the original specification requires.</p>
+      <p>Explore the <a href="audits.html#dinero">payment example</a> or give your agent the <a href="https://github.com/dawalama/axiom-lang/blob/main/skills/axiom-audit/SKILL.md">audit instructions</a>.</p>
     </section>
 
     <section id="reference">
-      <span class="eyebrow">Quick Reference &bull; Also in llms.txt</span>
-      <h2>Language, Capabilities &amp; Builtins Reference</h2>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Category</th>
-              <th>Supported Constructs &amp; Builtins</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><strong>Primitives &amp; Types</strong></td>
-              <td><code>U8</code>, <code>U32</code>, <code>U64</code>, <code>I64</code>, <code>F64</code> (uninterpreted in SMT), <code>Bool</code>, <code>Str</code>, <code>Bytes</code>, <code>Unit</code>, <code>Option[T]</code>, <code>Result[T, E]</code>, <code>List[T]</code>, <code>Map[K, V]</code>, <code>type Alias = Base where (pred);</code></td>
-            </tr>
-            <tr>
-              <td><strong>Strings &amp; Bytes</strong></td>
-              <td><code>utf8_len(s)</code>, <code>a == b</code>, <code>int_to_str(i64)</code>, <code>u64_to_str(u64)</code>, <code>bytes_len(b)</code>, <code>bytes_get(b, i)</code>, <code>bytes_slice(b, start, end)</code>, <code>parse_u64_bytes(b)</code></td>
-            </tr>
-            <tr>
-              <td><strong>Collections</strong></td>
-              <td><code>list_new()</code>, <code>list_push(xs, v)</code>, <code>list_get(xs, i)</code>, <code>list_remove_at(xs, i)</code>, <code>list_len(xs)</code> &bull; <code>map_new()</code>, <code>map_insert(m, k, v)</code>, <code>map_get(m, k)</code>, <code>map_contains(m, k)</code>, <code>map_remove(m, k)</code>, <code>map_len(m)</code></td>
-            </tr>
-            <tr>
-              <td><strong>Integer Casts</strong></td>
-              <td>Widening: <code>u8_to_u32</code>, <code>u8_to_u64</code>, <code>u8_to_i64</code>, <code>u32_to_u64</code>, <code>u32_to_i64</code> &bull; Checked (<code>Option[T]</code>): <code>u64_to_i64</code>, <code>i64_to_u64</code>, <code>u64_to_u32</code>, <code>u64_to_u8</code>, <code>u32_to_u8</code>, <code>i64_to_u32</code>, <code>i64_to_u8</code></td>
-            </tr>
-            <tr>
-              <td><strong>Spec Helpers</strong></td>
-              <td><code>is_ok(r)</code>, <code>is_err(r)</code>, <code>unwrap_ok(r)</code>, <code>is_some(o)</code>, <code>is_none(o)</code>, <code>unwrap_some(o)</code></td>
-            </tr>
-            <tr>
-              <td><strong>Capabilities</strong></td>
-              <td><code>Logger</code> (<code>log</code>, <code>log_warn</code>), <code>Clock</code> (<code>clock_now</code>), <code>FsRead</code> (<code>fs_read</code>), <code>FsWrite</code> (<code>fs_write</code>), <code>Random</code> (<code>random_u64</code>)</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <h2>Reference</h2>
+      <ul>
+        <li><a href="llms.txt">Language reference</a> for syntax, builtins, capabilities and CLI flags.</li>
+        <li id="diagnostics"><a href="#diagnostic-examples">Examples of failed checks</a> and <a href="llms.txt">diagnostic codes</a>.</li>
+        <li><a href="roadmap.html">Supported targets and proof limits</a> for planning a project.</li>
+      </ul>
     </section>
 
-    <section id="diagnostics">
-      <span class="eyebrow">Machine-Readable Feedback</span>
-      <h2>Key Diagnostic Codes</h2>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Code(s)</th>
-              <th>Meaning</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr><td><code>AX-PARSE-001..002</code></td><td>Syntax error or unsupported construct (e.g., <code>forall</code>) with actionable fix guidance</td></tr>
-            <tr><td><code>AX-TYPE-003 / 009 / 011 / 016</code></td><td>Type mismatch, dropped non-<code>Unit</code> value, unary <code>-</code> on unsigned integer, out-of-range integer literal or match pattern</td></tr>
-            <tr><td><code>AX-CAP-002 / AX-REGION-002</code></td><td>Missing declared capability in function signature / local <code>borrow[r]</code> escape</td></tr>
-            <tr><td><code>AX-PROOF-001..010</code></td><td>Unproved postcondition, precondition, div-by-zero, refinement, index bounds, arithmetic overflow, loop invariant, struct invariant, or recursive call graph</td></tr>
-            <tr><td><code>AX-PROOF-011 / 012</code></td><td>Unproved assertion or unguarded Option or Result extraction</td></tr>
-            <tr><td><code>AX-TERM-001..003</code></td><td>Missing, negative or non-decreasing termination metric</td></tr>
-            <tr><td><code>AX-SPEC-001 / 002 / 003</code></td><td>Contradictory/vacuous preconditions (error), trivial/tautological postcondition (warning), contradictory/unsatisfiable postconditions (error)</td></tr>
-            <tr><td><code>AX-COMPAT-003..006</code></td><td>Capability escalated, precondition or nested parameter refinement tightened, postcondition or nested return refinement weakened, or specification helper changed (<code>spec_approval_required: true</code>)</td></tr>
-            <tr><td><code>AX-SMT-001..005</code></td><td>Missing Z3 binary (hard error in <code>verified-release</code>), unknown solver result, solver error, <code>F64</code> in a specification, or missing semantic information</td></tr>
-          </tbody>
-        </table>
-      </div>
+    <section id="examples">
+      <h2>Examples</h2>
+      <ul>
+        <li><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/evolution-eval/step1_transfer.ax">Balance transfer</a> proves that the two balances add up to the same total after a transfer.</li>
+        <li><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/checkout-evolution/axiom/checkout_v24.ax">Checkout</a> applies discounts, splits payments and limits refunds.</li>
+        <li><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/workflow-eval/axiom/workflow_v8.ax">Workflow</a> limits retries and prevents duplicate step completion.</li>
+        <li><a href="https://github.com/dawalama/axiom-lang/blob/main/examples/checkout-app/README.md">Rust checkout app</a> calls a generated Axiom library.</li>
+        <li><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/governor-audit/README.md">Governor audit</a> compares rate limits against the Rust library.</li>
+      </ul>
     </section>
 
     <footer>
