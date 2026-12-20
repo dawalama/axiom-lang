@@ -62,7 +62,10 @@ examples/01_safe_math.ax: ok</code></pre>
         <button class="copy-btn" data-copy="prompt-code" aria-live="polite">Copy agent prompt</button>
         <pre><code id="prompt-code">Read https://dawalama.github.io/axiom-lang/llms.txt. Clone https://github.com/dawalama/axiom-lang.git if needed and follow the README quickstart.
 
-In a new balance.ax file, write a withdraw function with a balance and an amount in U64 cents. Require amount &lt;= balance. Prove the result equals balance - amount and never exceeds the original balance.
+In balance.ax, specify withdraw(balance: U64, amount: U64) -&gt; U64 in cents.
+Allow every amount up to and including the balance. State the exact remaining balance in ensures.
+Check that withdrawing zero preserves the balance and withdrawing the entire balance leaves zero.
+Implement the function and prove its contract.
 
 Run ./target/debug/axiomc check balance.ax --profile=verified-release --format=json
 Report the actual proof counts and any errors. Keep the contracts intact.</code></pre>

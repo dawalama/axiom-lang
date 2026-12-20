@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import unittest
@@ -454,40 +455,54 @@ def step(server, sessions, event, key):
 
 
 class Baseline(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "stages.csv"
+        rows = [
+            "model,task,language,trial,stage,correct,first_pass,regression,lost_build,attempts,input_tokens,output_tokens,seconds"
+        ]
+        for lang in LANGUAGES:
+            for trial in range(1, 6):
+                for stage in range(1, 4):
+                    passed = lang == "rust" or (lang != "axiom" and trial < 5)
+                    rows.append(
+                        f"model,sessions,{lang},{trial},{stage},{passed},{passed},False,False,1,10,5,1"
+                    )
+        self.path.write_text("\n".join(rows))
+        self.references = {
+            self.path: hashlib.sha256(self.path.read_bytes()).hexdigest()
+        }
+
     def test_frozen_matrix(self):
         from baseline import metrics, original, suite
 
         for task in ("sessions", "money"):
             self.assertEqual(len(suite(task)), 3)
-        for model, correct in [
-            ("gpt-6-luna", 0),
-            ("gpt-6.3-astra", 6),
-            ("grok-4.7-build-fast", 6),
-        ]:
-            scores = [
-                metrics(original(model, task, "axiom"))
-                for task in ("sessions", "money")
-            ]
-            self.assertEqual(sum(s["trials"] for s in scores), correct)
-        self.assertIsNone(
-            metrics(original("gpt-6-luna", "money", "axiom"))["tokens_per_success"]
-        )
-        with self.assertRaises(ValueError):
-            original("missing", "money", "axiom")
+
+        def load(model):
+            return original(model, "sessions", "axiom", self.references)
+
+        self.assertIsNone(metrics(load("model"))["tokens_per_success"])
+        with self.assertRaisesRegex(ValueError, "No complete baseline"):
+            load("missing")
+        self.path.write_text(self.path.read_text() + "\n")
+        with self.assertRaisesRegex(ValueError, "Baseline changed"):
+            load("model")
         with patch("baseline.cases", return_value=[]), self.assertRaises(ValueError):
             suite("money")
 
     def test_correctness_parity_is_independent_of_cost(self):
         from baseline import original, metrics, parity
 
-        key = ("gpt-6-luna", "sessions", "axiom")
-        score = metrics(original(*key))
-        self.assertFalse(parity(*key, score)["met"])
-        self.assertIsNone(parity(*key, score)["tokens"])
+        key = ("model", "sessions", "axiom")
+        score = metrics(original(*key, self.references))
+        self.assertFalse(parity(*key, score, self.references)["met"])
+        self.assertIsNone(parity(*key, score, self.references)["tokens"])
         cheap = dict(score, trials=4, input=1, output=1, seconds=1)
-        self.assertFalse(parity(*key, cheap)["met"])
+        self.assertFalse(parity(*key, cheap, self.references)["met"])
         costly = dict(score, trials=5, input=1000000, seconds=2000)
-        result = parity(*key, costly)
+        result = parity(*key, costly, self.references)
         self.assertEqual(result["peer"], "rust")
         self.assertTrue(result["met"])
         self.assertFalse(result["tokens"])

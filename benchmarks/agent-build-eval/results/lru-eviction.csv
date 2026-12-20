@@ -1,9 +1,0 @@
-model,original,mutant,added_clause,status,check_exit,review,survivors,mutations
-gpt-6-luna,0392b769fe5b4750518ccaa2496921f6ecf9dc635e8745979407672687bb039e,False,False,survivors,0,False,4,16
-gpt-6-luna,0392b769fe5b4750518ccaa2496921f6ecf9dc635e8745979407672687bb039e,False,True,survivors,0,False,3,16
-gpt-6-luna,0392b769fe5b4750518ccaa2496921f6ecf9dc635e8745979407672687bb039e,True,False,survivors,0,False,4,16
-gpt-6-luna,0392b769fe5b4750518ccaa2496921f6ecf9dc635e8745979407672687bb039e,True,True,rejected,1,False,,
-claude-opus-5-5-medium,8eaec74f817617651c279c6f1c970a976414ad7704ae2d41ab026bb9d1be8f70,False,False,survivors,0,False,1,4
-claude-opus-5-5-medium,8eaec74f817617651c279c6f1c970a976414ad7704ae2d41ab026bb9d1be8f70,False,True,checked,0,False,0,4
-claude-opus-5-5-medium,8eaec74f817617651c279c6f1c970a976414ad7704ae2d41ab026bb9d1be8f70,True,False,survivors,0,False,1,4
-claude-opus-5-5-medium,8eaec74f817617651c279c6f1c970a976414ad7704ae2d41ab026bb9d1be8f70,True,True,rejected,1,False,,

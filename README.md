@@ -1,47 +1,40 @@
 # Axiom v0.9.1
 
-**A programming language designed to minimize the cost of generating, verifying, repairing, and maintaining correct software by autonomous agents.**
+Axiom is a programming language for AI agents. State what a function must return,
+then use the compiler and Z3 to check that the implementation satisfies that
+contract for every allowed input. Axiom compiles to Rust libraries, native binaries
+and WebAssembly.
 
-When AI agents generate code at scale, **correctness debt** — the growing set of assumptions and behaviors nobody has formally established — becomes the bottleneck. Axiom pairs a **probabilistic generator (an LLM agent)** with an **unforgiving deterministic verifier (compiler + Z3 SMT solver)**, enforceable release profiles, semantic diffs, and protected specifications. Programs compile to `#![forbid(unsafe_code)]` native binaries, Rust library crates, or WebAssembly binaries.
+## Express the intended result
 
-> **Docs, Agent Reference & CI Action:** Live site at **[dawalama.github.io/axiom-lang](https://dawalama.github.io/axiom-lang/)** &bull; plain-text agent reference at **[`docs/llms.txt`](docs/llms.txt)** ([live](https://dawalama.github.io/axiom-lang/llms.txt)) &amp; **[`AGENTS.md`](AGENTS.md)** &bull; codebase audit skill at **[`skills/axiom-audit/SKILL.md`](skills/axiom-audit/SKILL.md)** &bull; reusable GitHub PR gate at **[`.github/actions/axiom-verify`](.github/actions/axiom-verify/action.yml)**.
+The median of three numbers lies between every pair of inputs, including the
+endpoints. For `9, 2, 4`, the intervals are `[2, 9]`, `[2, 4]` and `[4, 9]`.
+Only `4` belongs to all three.
 
----
+```axiom
+fn between(x: U64, a: U64, b: U64) -> Bool
+    ensures (result == ((a <= x and x <= b) or (b <= x and x <= a)))
+{
+    if (a <= b) { return a <= x and x <= b; }
+    return b <= x and x <= a;
+}
 
-## Core Principles
+pub fn median(a: U64, b: U64, c: U64) -> U64
+    ensures (between(result, a, b))
+    ensures (between(result, b, c))
+    ensures (between(result, a, c))
+{
+    if (between(a, b, c)) { return a; }
+    if (between(b, a, c)) { return b; }
+    return c;
+}
+```
 
-- **Explicit error & null safety** — no `null`, no unchecked exceptions, no implicit coercions, no variable shadowing, no discarded non-`Unit` expressions. Every `Option` / `Result` / `enum` match is exhaustive; `?` provides one canonical error-propagation operator.
-- **Capability-based purity** — a function without `cap` parameters is provably pure and cannot log, read the clock, touch the filesystem, generate randomness, or access the network/database.
-- **SMT-verified contracts, refinements, struct invariants & loop invariants** — `where` refinement types, `struct ... invariant (...)`, `requires`/`ensures` contracts (including `is_ok`/`is_err`/`unwrap_ok` and `is_some`/`is_none`/`unwrap_some` payload specs), division-by-zero, index bounds, `while ... invariant(...) decreases(...)` loops, and opt-in `--prove-overflow` are discharged by a persistent Z3 session (`(push 1)`/`(pop 1)`) with `(ite ...)` branch joins.
-- **`@boundary(json)` round-trip trust edges** — annotate a struct with `@boundary(json)` and Axiom generates both `<Struct>_parse_json(raw: Bytes) -> Result[Struct, Str]` (validating JSON shape, nested structs, `List[T]`, `Option[T]`, refinements, and struct invariants) and `<Struct>_to_json(val: Struct) -> Str`.
-- **Protected specifications & anti-gaming** — `AX-SPEC-001` rejects contradictory/vacuous preconditions, `AX-SPEC-002` warns on trivial/tautological postconditions, `AX-SPEC-003` rejects contradictory/unsatisfiable postconditions, and `axiomc check-compat <old.ax> <new.ax>` uses Z3 to prove that an edit did not tighten `requires`, weaken `ensures`, or escalate `cap` permissions.
-- **Agent tools** — `axiomc query <summary|contract|callers|capabilities>` reads the checked program graph and `axiomc patch --node <id> --expr <expr>` targets a node. `axiomc fix` previews mechanical syntax repairs. Run `axiomc check` under `verified-release` after applying edits.
-- **Multi-file modules and host libraries** — `import "relative/file.ax";` composes projects. Only `pub fn` declarations export Axiom functions. The Rust library validates nested values and preconditions at entry, with fallible `*_checked` wrappers for guarded functions. The `wasm-pkg` target adds TypeScript declarations to a Rust scaffold. Producing browser bindings requires a separate build step.
-- **Verified-release profiles & artifact manifests** — `--profile=verified-release` fails hard if Z3 is missing (`AX-SMT-001`), forbids skipping proofs, mandates overflow (including `I64::MIN / -1`, `I64::MIN % -1`, `-I64::MIN`) & termination verification, supports `--compat-base <old.ax>`, and writes `axiom.manifest.json` with SHA-256 hashes of all sources and compiler/solver versions.
-- **Semantic PR diffs & staleness-safe patching** — `axiomc diff <old.ax> <new.ax>` reports added/modified/removed functions, Z3 contract preservation, capability deltas, and spec-approval requirements; `axiomc patch --expected-sha256` prevents stale edits.
-- **Machine-readable repair loops** — `axiomc check --format=json` emits stable `AX-*` codes, exact AST node IDs, expected predicates, concrete Z3 counterexamples, and `suggested_fix_kind` hints.
-- **Local type inference** — signatures are explicit. A local such as `let n = list_len(xs);` takes its initializer’s type. Annotate ambiguous values such as `let i: U64 = 0;` and `let ys: List[U64] = list_new();`.
+The [complete example](examples/04_median.ax) includes tests for ties and the
+largest `U64`. A proof checks the stated contract. Independent examples help
+check that the contract captures the intended behavior.
 
----
-
-## Benchmarks
-
-The [agent build pilot](benchmarks/agent-build-eval/RESULTS.md) measures correctness, repairs, time and tokens on two evolving components. Across 20 Codex trials per language, all three stages pass in 6 Axiom 0.9.1 trials, 17 Python trials, 14 TypeScript trials and 20 Rust trials. A separate Grok pilot with an experimental Axiom 0.9.1 build records 6/10 for Axiom, 10/10 for Python, 5/10 for TypeScript and 9/10 for Rust. The report separates compiler replays from model runs.
-
-### Curated regression tests
-
-All three implementations pass 72 checkout cases and 30 workflow cases. We then introduce one regression at a time. The table shows where each implementation catches the changes.
-
-| Axiom v0.9.0 benchmark | Axiom verification | Rust unit tests | TypeScript unit tests |
-| --- | ---: | ---: | ---: |
-| [Checkout](benchmarks/checkout-evolution/axiom/checkout_v24.ax) | 18/18 | 18/18 | 17/18 |
-| [Workflow](benchmarks/workflow-eval/axiom/workflow_v8.ax) | 6/6 | 6/6 | 6/6 |
-
-With proofs disabled, the checkout control passes the same 72 cases and misses all six regressions in its subset. The [sample ledger](benchmarks/README.md#contract-compatibility) shows how to check transfer and fee contracts. The [library audits](benchmarks/README.md#upstream-behavior) compare generated Rust with pinned versions of Day.js, node-semver and Governor on 1,677 ordinary inputs and check edge cases separately.
-
-[Run the benchmarks](benchmarks/README.md) or [try the Rust checkout app](examples/checkout-app/README.md).
-
----
+[Documentation](https://dawalama.github.io/axiom-lang/) · [Agent reference](docs/llms.txt) · [Contributor guide](AGENTS.md) · [Audit skill](skills/axiom-audit/SKILL.md) · [CI action](.github/actions/axiom-verify/action.yml)
 
 ## Quickstart
 
@@ -64,6 +57,11 @@ examples/01_safe_math.ax: ok
 [Copy a starter prompt](https://dawalama.github.io/axiom-lang/guide.html#agent-prompt) or [browse the examples](https://dawalama.github.io/axiom-lang/guide.html#examples).
 
 ---
+
+## Benchmarks
+
+The [agent benchmark](benchmarks/agent-build-eval/README.md) measures first-attempt correctness, repairs and regressions in Axiom, Python, TypeScript and Rust.
+The [verification benchmarks](benchmarks/README.md) exercise contract checks and compare compiled behavior with reference implementations.
 
 ## CLI
 
@@ -191,7 +189,7 @@ crates/
   axiom-cli/          `axiomc` CLI (check, ast, build, run with offline Cargo)
 runtime/axiom-rt/     bumpalo arenas, capability tokens, checked math, JSON boundary
 examples/             verified, compiled, and runnable Axiom programs
-benchmarks/           LLM eval (Axiom vs TS vs Rust) & measurement scripts
+benchmarks/           verification and agent evaluation scripts
 docs/                 interactive HTML explainer (docs/index.html)
 ```
 

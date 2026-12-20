@@ -97,11 +97,11 @@ def replay(job):
     return row
 
 
-def run(root, out, median=False):
+def run(root, out, median, results):
     jobs = []
     studies = {"median": "median"} if median else STUDIES
     for task, name in studies.items():
-        grades = read(Path(__file__).parent / "results" / (name + ".json"))
+        grades = read(results / (name + ".json"))
         for model in MODELS:
             for arm in ("axiom", "loop"):
                 (original,) = [
@@ -123,5 +123,10 @@ if __name__ == "__main__":
     p.add_argument("root", type=Path)
     p.add_argument("out", type=Path)
     p.add_argument("--median", action="store_true")
+    p.add_argument(
+        "--results",
+        type=Path,
+        default=Path(__file__).parent / "runs" / "learning" / "results",
+    )
     args = p.parse_args()
-    run(args.root, args.out, args.median)
+    run(args.root, args.out, args.median, args.results)

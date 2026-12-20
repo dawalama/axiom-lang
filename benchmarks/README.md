@@ -1,6 +1,6 @@
 # Axiom v0.9.0 benchmarks
 
-The separate [agent build pilot](agent-build-eval/RESULTS.md) compares model-generated Axiom 0.9.1, Python, Rust and TypeScript implementations across three rounds of feature changes.
+The [agent benchmark](agent-build-eval/README.md) evaluates model-generated Axiom, Python, Rust and TypeScript implementations across three stages of feature changes.
 
 ## Run the verification benchmarks
 

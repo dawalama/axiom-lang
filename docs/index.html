@@ -32,7 +32,7 @@
           <span class="eyebrow">Rust &bull; WebAssembly &bull; Z3 SMT</span>
           <h1>A programming language built for AI agents.</h1>
           <p class="lead">
-            Axiom is designed to reduce the cost of writing, verifying, repairing, and maintaining correct software.
+            Describe what a function must do. Axiom checks that the implementation meets its contract for every allowed input.
           </p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="guide.html#quickstart">Get Started &rarr;</a>
@@ -66,16 +66,16 @@
     <!-- Discount example -->
     <section id="demo">
       <span class="eyebrow">Recorded compiler results &bull; Axiom v0.9.0</span>
-      <h2>See Axiom catch a bug</h2>
-      <p class="lead">A store offers up to 20% off purchases of up to $100. The contract says how to calculate the discount, but the function returns the full price. Prices are in cents.</p>
+      <h2>What determines the right price?</h2>
+      <p class="lead">A store offers up to 20% off purchases of up to $100. The contract fixes the final price in cents by rounding the discount down before subtracting it.</p>
       <div class="lab">
         <div class="lab-bar" role="group" aria-label="Discount example">
-          <button class="tab-btn" aria-pressed="true" aria-controls="discount">Show bug</button>
-          <button class="tab-btn" aria-pressed="false" aria-controls="fixed">Show fix</button>
-          <button class="tab-btn" aria-pressed="false" aria-controls="restricted">What if the agent changes the contract?</button>
+          <button class="tab-btn" aria-pressed="true" aria-controls="fixed">Verified discount</button>
+          <button class="tab-btn" aria-pressed="false" aria-controls="discount">Incorrect price</button>
+          <button class="tab-btn" aria-pressed="false" aria-controls="restricted">Restricted inputs</button>
         </div>
         <div aria-live="polite">
-          <div id="discount">
+          <div id="discount" hidden>
             <div class="lab-grid">
               <div class="pane">
                 <div class="pane-head">discount.ax</div>
@@ -117,7 +117,7 @@
 }</code></pre>
             </details>
           </div>
-          <div id="fixed" hidden>
+          <div id="fixed">
             <div class="lab-grid">
               <div class="pane">
                 <div class="pane-head">fixed.ax</div>
@@ -132,7 +132,7 @@
               </div>
               <div class="pane">
                 <span class="pill ok">Verification passed</span>
-                <h3>The customer pays $80</h3>
+                <h3>20% off $100 gives $80</h3>
                 <p>Subtracting the discount satisfies the contract for every allowed input. All five proof obligations pass. A separate <code>axiomc diff</code> confirms both contract checks pass.</p>
               </div>
             </div>
@@ -212,9 +212,9 @@
     <!-- COMPILER PIPELINE -->
     <section id="pipeline-section">
       <span class="eyebrow">How It Works</span>
-      <h2>Probabilistic Generation + Deterministic Verification</h2>
+      <h2>How Axiom checks a program</h2>
       <p class="lead">
-        Axiom pairs an LLM generator with an unforgiving compiler and Z3 SMT solver, emitting safe Rust or WebAssembly backed by a SHA-256 verification manifest. Click any stage to inspect it:
+        An agent writes the program. The compiler checks types and uses Z3 to prove the contracts. Select a stage to inspect it.
       </p>
 
       <div class="equation">
@@ -273,7 +273,7 @@
       <span class="eyebrow">Core Architecture</span>
       <h2>What Makes Axiom Different</h2>
       <p class="lead">
-        Individual features like refinements or capabilities are well-known. Axiom's wedge is combining them into an enforceable, agent-native workflow for <strong>continuous software evolution</strong>.
+        Use refinements to define valid values, capabilities to control side effects and contract checks to preserve guarantees across edits.
       </p>
 
       <div class="cards">
