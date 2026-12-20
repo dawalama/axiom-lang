@@ -66,6 +66,12 @@ Axiom does not prove execution time, memory consumption or floating-point roundi
 
 [Supported features and limits](https://dawalama.github.io/axiom-lang/roadmap.html) · [Reproduce the benchmarks](benchmarks/README.md) · [Library audits](https://dawalama.github.io/axiom-lang/audits.html)
 
+## How do AI agents perform?
+
+The [AI coding benchmarks](https://dawalama.github.io/axiom-lang/agents.html)
+compare first-attempt accuracy, repair calls and tokens per working solution.
+Filter by model or task to see where the results differ.
+
 ## Working on Axiom
 
 Start with the [contributor guide](AGENTS.md). The compiler lives in
