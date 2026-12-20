@@ -1,0 +1,25 @@
+fn between(x: U64, a: U64, b: U64) -> Bool
+    ensures (result == ((a <= x and x <= b) or (b <= x and x <= a)))
+{
+    if (a <= b) { return a <= x and x <= b; }
+    return b <= x and x <= a;
+}
+
+pub fn median(a: U64, b: U64, c: U64) -> U64
+    ensures (between(result, a, b))
+    ensures (between(result, b, c))
+    ensures (between(result, a, c))
+{
+    if (between(a, b, c)) { return a; }
+    if (between(b, a, c)) { return b; }
+    return c;
+}
+
+@test
+fn median_examples() -> Unit {
+    assert(median(9, 2, 4) == 4);
+    assert(median(0, 7, 7) == 7);
+    assert(median(5, 5, 5) == 5);
+    assert(median(18446744073709551615, 1, 0) == 1);
+    return ();
+}

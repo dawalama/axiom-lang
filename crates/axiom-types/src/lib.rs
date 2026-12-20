@@ -1,7 +1,7 @@
 //! Type, name-resolution and exhaustiveness checking for Axiom.
 //!
-//! Axiom has no type inference: every binding and parameter is explicitly
-//! typed. This pass also builds the `CheckedProgram` symbol tables consumed by
+//! Function signatures are explicit. Unannotated locals take the static type
+//! of their initializer. This pass builds the `CheckedProgram` tables used by
 //! the effect checker, the SMT verifier and the Rust code generator.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -289,6 +289,7 @@ builtins! {
     ListNew => ("list_new", 0, None),
     ListPush => ("list_push", 2, None),
     ListGet => ("list_get", 2, None),
+    ListRemoveAt => ("list_remove_at", 2, None),
     MapNew => ("map_new", 0, None),
     MapInsert => ("map_insert", 3, None),
     MapGet => ("map_get", 2, None),
@@ -930,8 +931,11 @@ impl<'a> BodyChecker<'a> {
     fn check_stmt(&mut self, stmt: &Stmt) -> bool {
         match &stmt.kind {
             StmtKind::Let { name, ty, init } => {
-                let declared = self.resolve_type_expr(ty);
-                let actual = self.check_expr(init, Some(&declared));
+                let annotation = ty.as_ref().map(|t| self.resolve_type_expr(t));
+                let actual = self.check_expr(init, annotation.as_ref());
+                // Infer only from the initializer. Later uses cannot widen a
+                // refinement or silently choose a width for an integer literal.
+                let declared = annotation.unwrap_or_else(|| actual.clone());
                 if !self.compatible(&declared, &actual) {
                     self.error(
                         "AX-TYPE-003",
@@ -1803,7 +1807,7 @@ impl<'a> BodyChecker<'a> {
                 self.check_arg(name, args, 1, &Type::Str, call.id, call.span);
                 Type::List(Box::new(Type::Str))
             }
-            Builtin::ListGet => {
+            Builtin::ListGet | Builtin::ListRemoveAt => {
                 let list_ty = self.check_arg(
                     name,
                     args,
@@ -1813,6 +1817,9 @@ impl<'a> BodyChecker<'a> {
                     call.span,
                 );
                 self.check_arg(name, args, 1, &Type::U64, call.id, call.span);
+                if builtin == Builtin::ListRemoveAt {
+                    return list_ty;
+                }
                 match self.env.resolve_named(&list_ty) {
                     Type::List(elem) => Type::Option(elem),
                     _ => Type::Option(Box::new(Type::Error)),
@@ -2465,15 +2472,7 @@ impl<'a> BodyChecker<'a> {
                                 );
                             }
                         }
-                        (Some(p), None) => {
-                            self.error(
-                                "AX-TYPE-010",
-                                "cannot infer the element type of `Some`; add an explicit type annotation",
-                                expr.id,
-                                expr.span,
-                            );
-                            self.check_expr(p, None);
-                        }
+                        (Some(p), None) => return Type::Option(Box::new(self.check_expr(p, None))),
                         (None, _) => self.error(
                             "AX-TYPE-007",
                             "`Some` requires a payload",
@@ -2677,6 +2676,53 @@ fn area(s: Shape) -> F64 {
         assert_err(
             "fn f(x: U64) -> U64 { if (x > 0) { return x; } }",
             "AX-TYPE-004",
+        );
+    }
+
+    #[test]
+    fn remove_at_requires_a_list_and_u64_index() {
+        assert_ok("fn f(a: List[Bool]) -> List[Bool] { return list_remove_at(a, 1); }");
+        assert_err(
+            "fn f(a: List[Bool]) -> List[Bool] { return list_remove_at(a, true); }",
+            "AX-TYPE-003",
+        );
+        assert_err(
+            "fn f() -> U64 { return list_remove_at(1, 0); }",
+            "AX-TYPE-003",
+        );
+    }
+
+    #[test]
+    fn infers_locals_from_the_initializer_only() {
+        assert_ok(
+            "fn f(xs: List[U8], n: U8) -> Option[U8] {
+            let i = list_len(xs);
+            let value = list_get(xs, i);
+            let backup = Some(n);
+            value = backup;
+            return value;
+        }",
+        );
+        for init in [
+            "0",
+            "list_new()",
+            "map_new()",
+            "None",
+            "Some(1)",
+            "Ok(true)",
+        ] {
+            assert_err(
+                &format!("fn f() -> Unit {{ let x = {init}; return (); }}"),
+                "AX-TYPE-010",
+            );
+        }
+        assert_err(
+            "fn f(n: U8) -> U8 { let x = n; x = 256; return x; }",
+            "AX-TYPE-016",
+        );
+        assert_err(
+            "fn f(n: U8) -> U8 { let x = n; x = false; return x; }",
+            "AX-TYPE-003",
         );
     }
 

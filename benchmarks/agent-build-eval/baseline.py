@@ -1,4 +1,4 @@
-"""Compare a complete task and model against the original five-trial pilot."""
+"""Compare a complete task and model against a pinned five-trial reference."""
 
 import argparse
 import csv
@@ -14,10 +14,12 @@ from grade import strict_success
 from report import summarize
 from tasks import API, LANGUAGES, STAGES
 
-RESULTS = Path(__file__).with_name("results")
+RESULTS = Path(__file__).parent / "runs" / "learning" / "results"
 PILOTS = {
-    "stages.csv": "36a2fbc80a2301e9069eea563a7b58b6d8c044d058486feee48539880d51d26f",
-    "grok-stages.csv": "4d0fea4e3bff2bbac474ac330044569565f2e6c12cb0bd35813da242b8d0a857",
+    RESULTS
+    / "stages.csv": "36a2fbc80a2301e9069eea563a7b58b6d8c044d058486feee48539880d51d26f",
+    RESULTS
+    / "grok-stages.csv": "4d0fea4e3bff2bbac474ac330044569565f2e6c12cb0bd35813da242b8d0a857",
 }
 SUITES = {
     "money": "9b25a7d79d4d586a754f01cbc89e323aad8e70250be586a956b9818d19c27a94",
@@ -38,10 +40,9 @@ def suite(task):
     }
 
 
-def original(model, task, language):
+def original(model, task, language, references=PILOTS):
     rows = {}
-    for name, digest in PILOTS.items():
-        path = RESULTS / name
+    for path, digest in references.items():
         if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
             raise ValueError(f"Baseline changed: {path}")
         with path.open() as f:
@@ -148,10 +149,10 @@ def metrics(rows):
     )
 
 
-def parity(model, task, language, score):
+def parity(model, task, language, score, references=PILOTS):
     """Choose one real peer by correctness, total tokens, then time, in that order."""
     peers = {
-        lang: metrics(original(model, task, lang))
+        lang: metrics(original(model, task, lang, references))
         for lang in LANGUAGES
         if lang != language
     }
@@ -196,12 +197,21 @@ def main():
         action="store_true",
         help="Require at least the leading peer’s complete-trial count",
     )
+    parser.add_argument("--reference", nargs=2, metavar=("CSV", "SHA256"))
     args = parser.parse_args()
+    references = PILOTS
+    if args.reference:
+        path, digest = args.reference
+        references = {Path(path): digest}
+    if not all(path.is_file() for path in references):
+        parser.error(
+            "Missing baseline. Supply --reference CSV SHA256 for a complete run."
+        )
     key = args.model, args.task, args.language
-    before = metrics(original(*key))
+    before = metrics(original(*key, references))
     rows, counts = candidate(args.root, *key)
     after = metrics(rows)
-    comparison = parity(*key, after)
+    comparison = parity(*key, after, references)
     print(
         json.dumps(
             dict(

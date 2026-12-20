@@ -2298,3 +2298,122 @@ fn match_join_keeps_only_facts_of_possible_continuations() {
         );
     }
 }
+
+#[test]
+fn remove_at_preserves_every_other_position() {
+    let result = verify_source(
+        "fn remove(xs: List[Str], i: U64, j: U64) -> List[Str]
+            ensures (i < list_len(xs) or result == xs)
+            ensures (i >= list_len(xs) or list_len(result) == list_len(xs) - 1)
+            ensures (j >= i or list_get(result, j) == list_get(xs, j))
+            ensures (j < i or j >= list_len(result) or list_get(result, j) == list_get(xs, j + 1))
+        { return list_remove_at(xs, i); }
+        fn tail(xs: List[U64]) -> List[U64]
+            ensures (list_get(result, 0) == list_get(xs, 1))
+        { return list_remove_at(xs, 0); }",
+    );
+    assert!(!result.has_errors(), "{:?}", result.diagnostics);
+}
+
+#[test]
+fn remove_at_rejects_wrong_order_and_false_length() {
+    for contract in [
+        "list_get(result, 0) == Some(8)",
+        "list_get(result, 1) == Some(7)",
+        "list_len(result) == 3",
+    ] {
+        let result = verify_source(&format!(
+            "fn f() -> List[U64] ensures ({contract}) {{
+                let xs: List[U64] = list_new();
+                xs = list_push(xs, 7);
+                xs = list_push(xs, 9);
+                xs = list_push(xs, 8);
+                return list_remove_at(xs, 1);
+            }}"
+        ));
+        assert!(
+            result.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+            "{contract}: {:?}",
+            result.diagnostics
+        );
+    }
+}
+
+#[test]
+fn inferred_locals_preserve_proofs_and_refinement_obligations() {
+    let ok = verify_source(
+        "fn f(xs: List[U64]) -> Bool ensures (result) {
+            let n = list_len(xs);
+            let past = list_get(xs, n);
+            return is_none(past);
+        }",
+    );
+    assert!(!ok.has_errors(), "{:?}", ok.diagnostics);
+    let bad = verify_source(
+        "type Positive = I64 where (self > 0);
+         fn f(n: Positive) -> I64 {
+             let copy = n;
+             copy = -1;
+             return copy;
+         }",
+    );
+    assert!(
+        bad.diagnostics.iter().any(|d| d.id == "AX-PROOF-004"),
+        "{:?}",
+        bad.diagnostics
+    );
+}
+
+#[test]
+fn while_entry_guard_preserves_initial_values_only_when_skipped() {
+    let ok = verify_source(
+        "fn f(n: U64) -> List[Bool]
+            ensures (n != 0 or list_len(result) == 0)
+        {
+            let out: List[Bool] = list_new();
+            let i: U64 = 0;
+            while (i < n) invariant (i <= n) decreases (n - i) {
+                out = list_push(out, true);
+                i = i + 1;
+            }
+            return out;
+        }",
+    );
+    assert!(!ok.has_errors(), "{:?}", ok.diagnostics);
+    for tail in ["i = i + 1;", "break;", "i = i + 1; continue;"] {
+        let bad = verify_source(&format!(
+            "fn f(n: U64) -> Bool ensures (result == false) {{
+                let changed = false;
+                let i: U64 = 0;
+                while (i < n) invariant (i <= n) decreases (n - i) {{
+                    changed = true;
+                    {tail}
+                }}
+                return changed;
+            }}"
+        ));
+        assert!(
+            bad.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+            "{tail}: {:?}",
+            bad.diagnostics
+        );
+    }
+}
+
+#[test]
+fn repaired_implication_preserves_guards_and_truth_conditions() {
+    let program = "fn check(a: Bool, b: Bool, c: Bool, x: Option[U64]) -> bool
+        ensures (result == (not (a or b) or not c or a))
+        ensures (is_some(x) ==> unwrap_some(x) == unwrap_some(x))
+    { return a || b ==> c ==> a; }";
+    let (fixed, _) = axiom_parser::fix_syntax(program).unwrap();
+    let ok = verify_source(&fixed);
+    assert!(!ok.has_errors(), "{:?}", ok.diagnostics);
+    let wrong = program.replace("c ==> a;", "c ==> b;");
+    let bad = verify_source(&axiom_parser::fix_syntax(&wrong).unwrap().0);
+    assert!(
+        bad.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+        "{:?}",
+        bad.diagnostics
+    );
+}

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Benchmarks &amp; Verification Suite — Axiom v0.9.1</title>
+  <title>Benchmarks &amp; Verification Suite — Axiom v0.10.0</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -11,12 +11,12 @@
     <div class="nav-inner">
       <a class="brand" href="index.html">
         <span class="brand-badge">Ax</span>
-        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.9.1</span></span>
+        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.10.0</span></span>
       </a>
       <nav>
         <a href="index.html">Overview</a>
-        <a href="guide.html">Agent Guide</a>
-        <a href="benchmarks.html" class="active">Benchmarks &amp; Tests</a>
+        <a href="guide.html">Developer guide</a>
+        <a href="benchmarks.html" class="active">Benchmarks</a>
         <a href="audits.html">Audits</a>
         <a href="roadmap.html">Readiness &amp; limits</a>
         <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener" class="gh-link">GitHub &nearr;</a>
@@ -26,10 +26,10 @@
 
   <main>
     <section style="margin-top: 12px;">
-      <span class="eyebrow">Axiom v0.9.0 &bull; Benchmarks</span>
-      <h1>Axiom, Rust and TypeScript</h1>
+      <span class="eyebrow">Axiom v0.10.0 &bull; Benchmarks</span>
+      <h1>Which changes break the rules?</h1>
       <p class="lead">Across two programs, Axiom catches 24 of 24 deliberately introduced bugs during verification. Rust unit tests catch 24 and TypeScript unit tests catch 23.</p>
-      <p>We run the same cases on each implementation, then introduce one bug at a time. The tables separate compiler checks from unit tests. A dash means there are no separate unit tests.</p>
+      <p>These are hand-written programs. The <a href="https://github.com/dawalama/axiom-lang/tree/main/benchmarks/agent-build-eval">agent benchmark</a> separately measures how often a model writes working code. We introduce one change at a time. The tables separate compiler checks from unit tests. A dash means there are no separate unit tests.</p>
       <div class="toc-bar" aria-label="On this page">
         <a href="#checkout">Checkout</a>
         <a href="#workflow">Workflow</a>
@@ -132,7 +132,7 @@
     </section>
 
     <footer>
-      <span>Axiom v0.9.1 &bull; <a href="index.html">Overview</a> &bull; <a href="guide.html">Agent Guide</a> &bull; <a href="roadmap.html">Readiness &amp; limits</a></span>
+      <span>Axiom v0.10.0 &bull; <a href="index.html">Overview</a> &bull; <a href="guide.html">Developer guide</a> &bull; <a href="roadmap.html">Readiness &amp; limits</a></span>
       <span><a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener">github.com/dawalama/axiom-lang</a></span>
     </footer>
   </main>

@@ -46,9 +46,9 @@ cargo test --workspace
 
 ## Agent benchmark reviews
 
-For work on agent reliability, use the frozen pilots and comparison instructions in
-[the benchmark guide](benchmarks/agent-build-eval/README.md). Record the change category,
-hypothesis, evidence and decision in [the experiment log](benchmarks/agent-build-eval/EXPERIMENTS.md).
-Review the last three changes together after every third experiment, or sooner when
-the same failure recurs. Check whether several symptoms share a cause in the language,
-compiler, guidance, or benchmark. Keep frozen-source replays separate from fresh model runs.
+Use the [benchmark guide](benchmarks/agent-build-eval/README.md) to measure first-attempt
+correctness and regressions. Keep experiment notes, model outputs and development
+histories local under `benchmarks/agent-build-eval/runs/learning/`. Commit reusable
+tests, examples and current guidance. Keep frozen-source replays separate from fresh
+model runs. Every three experiments, or sooner when a failure recurs, review whether
+the changes share a cause in the language, compiler, guidance or benchmark.

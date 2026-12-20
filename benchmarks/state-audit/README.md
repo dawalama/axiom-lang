@@ -1,6 +1,6 @@
 # XState, Python graphlib and Go CSV
 
-**17 December 2026 · Axiom 0.9.1 · Z3 5.5.0.** The original single-event model proved 95 obligations and matched 128 XState cases. Its sequence extension, checked 17 Dec 2026, proves 114 obligations with zero failed or unknown and matches 1,024 three-event traces. Mutation testing kills 27/27 mutants, with zero survivors and zero inconclusive. Review these survivors before treating the model as adequate. The initial-draft compatibility check is historical and does not cover this sequence extension.
+Axiom 0.10.0 with Z3 5.5.0 proves 114 obligations under `verified-release`. The contracts reject all 27 generated mutations. No proof or mutation check is inconclusive.
 
 | Source | Comparison unit | Matches |
 | --- | --- | ---: |
@@ -8,7 +8,7 @@
 | [CPython 3.14.3 graphlib](https://github.com/python/cpython/blob/323c59a5e348347be2ce2b7ea55fcb30bf68b2d3/Lib/graphlib.py) | One three-node graph under one completion priority | 3,072/3,072 |
 | [Go 1.27.5 encoding/csv](https://github.com/golang/go/blob/f5502b774a978526436e7e00b1ddcdd37467d183/src/encoding/csv/reader.go) | One input string | 21,845/21,845 |
 
-No XState discrepancy appears within the tested three-event domain. The earlier 128 single-event comparisons remain a subset of the expanded model. Four surviving mutants show that some transition conditions are not distinguished by current contracts. No upstream issue or fix is claimed. The proofs cover local decisions. [Generated Rust and the vector driver](vectors.rs) supply expected results to the library tests. The drivers, graph traversal, output assembly and library internals are outside the proofs.
+The XState checks cover 128 single events and 1,024 three-event traces. The proofs cover local decisions. The [vector driver](vectors.rs) runs generated Rust to produce expected results. Graph traversal, output assembly and library internals remain outside the proofs.
 
 ## What the cases exercise
 

@@ -1,4 +1,4 @@
-# Axiom (v0.9.1) — Agent & LLM Language Reference
+# Axiom (v0.10.0) — Agent & LLM Language Reference
 # Canonical URL: https://dawalama.github.io/axiom-lang/llms.txt
 # Repository: https://github.com/dawalama/axiom-lang
 
@@ -6,10 +6,18 @@
 > It compiles to safe Rust crates, WebAssembly binaries, or native binaries. Z3 checks proofs.
 > Compiler inputs and imports are .ax source. The ast command emits JSON for inspection.
 
-## 1. Strict Canonical Syntax Rules (Follow Exactly)
+## Expressing behavior
 
-1. Give every binding a type. Reassign directly, as in `let n: U64 = 0; n = 1;`. There is no `let mut`.
-2. Explicit `return <expr>;` at the end of every function (use `return ();` for `Unit`).
+Start from the caller’s requirements. Use `requires` for the valid input domain and
+`ensures` for the observable outcome. For each allowed input, ask whether two different
+answers could satisfy the contract. If only one should be valid, specify what selects it.
+For a state change, include what stays unchanged. For a fallible operation, specify
+when it succeeds and what each outcome contains.
+
+## 1. Syntax
+
+1. Give function parameters and results explicit types. A local can infer its type from its initializer, as in `let n = list_len(xs);` or `let first = list_get(xs, 0);`. Annotate bare integers, empty collections, `None`, `Ok` and `Err` when the type is ambiguous. Later uses do not determine the type. Reassign directly, as in `let i: U64 = 0; i = 1;`. There is no `let mut`.
+2. In block bodies, explicitly return a value on every path (use `return ();` for `Unit`). For a pure Boolean rule, use `fn name(x: U64) -> Bool = x < 10;`.
 3. Parenthesize all conditions. Use `not (A) or (B)` for implication.
    - `match (value) { Some(x) => { return x; }, None => { return 0; } }`
    - `if (cond) { ... } else { ... }`
@@ -78,6 +86,14 @@ directly. Generated guards have no editable source span.
   - `cap rng: Random` -> `random_u64()`
 - All contract expressions, type predicates, invariants and decreases metrics must be pure.
 - Use `pub fn` for library entry points. Rust guards validate nested arguments and preconditions.
+- Use a predicate for a rule shared by code and contracts. Use `and`, `or`, `not` for Boolean logic.
+  ```axiom
+  fn in_range(x: U64, lo: U64, hi: U64) -> Bool = lo <= x and x <= hi;
+  fn available(x: U64, open: Bool) -> Bool = open and in_range(x, 1, 10);
+  ```
+  The compiler derives `ensures (result == (expression))` and returns the same expression.
+  Use value parameters only. Reserve `result` for postconditions. Put any `requires`
+  and additional `ensures` before `=`. Each caller must prove the preconditions.
 - Function contracts:
   ```axiom
   fn withdraw(balance: U64, amount: U64) -> U64
@@ -100,6 +116,7 @@ directly. Generated guards have no editable source span.
 - Lists: `list_new() -> List[T]`, `list_push(xs: List[T], v: T) -> List[T]`,
   `list_get(xs: List[T], i: U64) -> Option[T]`, `list_len(xs: List[T]) -> U64`. Empty lists have length zero.
   A push preserves prior items and appends at the old length when growth fits U64. Out-of-range lookup returns `None`.
+  `list_remove_at(xs: List[T], i: U64) -> List[T]` removes one item at zero-based index i, preserving the order of all other items. An out-of-range index leaves the list unchanged.
 - Maps (SMT array theory): `map_new() -> Map[K, V]`, `map_insert(m: Map[K, V], k: K, v: V) -> Map[K, V]`,
   `map_get(m: Map[K, V], k: K) -> Option[V]`, `map_contains(m: Map[K, V], k: K) -> Bool`,
   `map_remove(m: Map[K, V], k: K) -> Map[K, V]`, `map_len(m: Map[K, V]) -> U64`.
@@ -112,8 +129,12 @@ directly. Generated guards have no editable source span.
 
 - All proof runs require Z3. In dev, `--no-proofs` explicitly skips SMT verification.
 - Preview mechanical edits with `axiomc fix file.ax --format=json`. The fixer can close
-  generic types with `]`, remove a trailing semicolon after a control block, remove
-  `mut` from a typed binding and expand a standalone increment. It leaves the file
+  generic types with `]`, remove trailing semicolons after control blocks or loop clauses,
+  remove `mut` from a binding, and expand a standalone increment. It translates
+  `!`, `&&` and `||` to `not`, `and` and `or`. In repair mode, `A ==> B` becomes
+  `not (A) or B`. Implication binds more loosely than `or` and groups from the right.
+  Lowercase primitive type names such as `bool` are capitalized in type positions
+  unless the file imports declarations or defines that name. The fixer leaves the file
   alone unless you pass `--in-place`. If syntax errors remain, it rejects the edits.
   Status `parsed` means syntax only. Check the edited source under verified-release.
 - For a short repair cycle, use `axiomc check file.ax --profile=verified-release --format=agent`.

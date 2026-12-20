@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import unittest
@@ -454,40 +455,54 @@ def step(server, sessions, event, key):
 
 
 class Baseline(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "stages.csv"
+        rows = [
+            "model,task,language,trial,stage,correct,first_pass,regression,lost_build,attempts,input_tokens,output_tokens,seconds"
+        ]
+        for lang in LANGUAGES:
+            for trial in range(1, 6):
+                for stage in range(1, 4):
+                    passed = lang == "rust" or (lang != "axiom" and trial < 5)
+                    rows.append(
+                        f"model,sessions,{lang},{trial},{stage},{passed},{passed},False,False,1,10,5,1"
+                    )
+        self.path.write_text("\n".join(rows))
+        self.references = {
+            self.path: hashlib.sha256(self.path.read_bytes()).hexdigest()
+        }
+
     def test_frozen_matrix(self):
         from baseline import metrics, original, suite
 
         for task in ("sessions", "money"):
             self.assertEqual(len(suite(task)), 3)
-        for model, correct in [
-            ("gpt-6-luna", 0),
-            ("gpt-6.3-astra", 6),
-            ("grok-4.7-build-fast", 6),
-        ]:
-            scores = [
-                metrics(original(model, task, "axiom"))
-                for task in ("sessions", "money")
-            ]
-            self.assertEqual(sum(s["trials"] for s in scores), correct)
-        self.assertIsNone(
-            metrics(original("gpt-6-luna", "money", "axiom"))["tokens_per_success"]
-        )
-        with self.assertRaises(ValueError):
-            original("missing", "money", "axiom")
+
+        def load(model):
+            return original(model, "sessions", "axiom", self.references)
+
+        self.assertIsNone(metrics(load("model"))["tokens_per_success"])
+        with self.assertRaisesRegex(ValueError, "No complete baseline"):
+            load("missing")
+        self.path.write_text(self.path.read_text() + "\n")
+        with self.assertRaisesRegex(ValueError, "Baseline changed"):
+            load("model")
         with patch("baseline.cases", return_value=[]), self.assertRaises(ValueError):
             suite("money")
 
     def test_correctness_parity_is_independent_of_cost(self):
         from baseline import original, metrics, parity
 
-        key = ("gpt-6-luna", "sessions", "axiom")
-        score = metrics(original(*key))
-        self.assertFalse(parity(*key, score)["met"])
-        self.assertIsNone(parity(*key, score)["tokens"])
+        key = ("model", "sessions", "axiom")
+        score = metrics(original(*key, self.references))
+        self.assertFalse(parity(*key, score, self.references)["met"])
+        self.assertIsNone(parity(*key, score, self.references)["tokens"])
         cheap = dict(score, trials=4, input=1, output=1, seconds=1)
-        self.assertFalse(parity(*key, cheap)["met"])
+        self.assertFalse(parity(*key, cheap, self.references)["met"])
         costly = dict(score, trials=5, input=1000000, seconds=2000)
-        result = parity(*key, costly)
+        result = parity(*key, costly, self.references)
         self.assertEqual(result["peer"], "rust")
         self.assertTrue(result["met"])
         self.assertFalse(result["tokens"])
@@ -560,14 +575,20 @@ class FixedRules(unittest.TestCase):
             target = TRANSITIONS[event][current[key] - 2]
             self.assertEqual(target is not None, expected["accepted"])
             self.assertEqual(target or current[key], expected["sessions"][key])
-        for task, counts in [("sessions", [12, 18, 30]), ("cache", [2, 5, 10])]:
+        for task, counts in [
+            ("sessions", [12, 18, 30]),
+            ("cache", [2, 5, 10]),
+            ("inventory", [6, 11, 17]),
+        ]:
             previous = ""
             for stage, count in enumerate(counts, 1):
                 policy = RULES[task]
                 declaration = policy.prefix(stage)
                 self.assertTrue(declaration.startswith(previous))
                 self.assertTrue(declaration.endswith("{\n"))
-                self.assertNotIn("requires", declaration)
+                self.assertEqual(
+                    declaration.count("requires ("), 2 if task == "inventory" else 0
+                )
                 self.assertEqual(count, declaration.count("ensures ("))
                 previous = declaration.removesuffix("{\n")
                 for lang in LANGUAGES:
@@ -639,3 +660,70 @@ class FixedRules(unittest.TestCase):
                         self.assertEqual(
                             "match (action, current)" in hinted, mode == "pair_match"
                         )
+
+    def test_inventory_conservation_and_atomicity(self):
+        rows = cases("inventory", 3)
+        self.assertEqual(len(rows), 145 * 6 * 4 * 10)
+        self.assertEqual(len({args for _, args, _ in rows}), len(rows))
+        for _, args, out in rows:
+            stock, left, right, event, slot, qty = args
+            balances = out["stock"], out["left"], out["right"]
+            self.assertEqual(out["accepted"], balances != args[:3])
+            self.assertGreaterEqual(min(balances), 0)
+            self.assertLessEqual(max(balances[1:]), 5)
+            self.assertLessEqual(sum(balances), 8)
+            if out["accepted"]:
+                self.assertGreater(qty, 0)
+                self.assertIn(slot, (0,) if event == 4 else (1, 2))
+                change = {3: -qty, 4: qty}.get(event, 0)
+                self.assertEqual(sum(balances), stock + left + right + change)
+                if event in (1, 2, 3, 6):
+                    self.assertEqual(balances[3 - slot], args[3 - slot])
+                if event == 6:
+                    self.assertEqual(balances[slot], qty)
+
+    def test_inventory_rejections_and_reversals(self):
+        from cases import inventory
+
+        state = (8, 0, 0)
+        for request, expected in [
+            ((1, 1, 5), (3, 5, 0, True)),
+            ((1, 2, 4), (3, 5, 0, False)),
+            ((5, 1, 3), (3, 2, 3, True)),
+            ((6, 2, 3), (3, 2, 3, False)),
+            ((6, 2, 1), (5, 2, 1, True)),
+            ((3, 1, 2), (5, 0, 1, True)),
+            ((4, 0, 3), (5, 0, 1, False)),
+            ((4, 0, 2), (7, 0, 1, True)),
+            ((2, 2, 1), (8, 0, 0, True)),
+        ]:
+            result = inventory(*state, *request)
+            state = result["stock"], result["left"], result["right"]
+            self.assertEqual((*state, result["accepted"]), expected)
+
+    def test_input_feedback_keeps_public_arguments_and_preserves_verdict(self):
+        from grade import parameter_names
+
+        names = parameter_names("inventory")
+        self.assertEqual(names, ["stock", "left", "right", "event", "slot", "qty"])
+        self.assertEqual(
+            parameter_names("sessions"), ["server", "sessions", "event", "key"]
+        )
+        model = {f"internal{i}": i for i in range(8)}
+        model.update(dict.fromkeys(names, 0))
+        raw = json.dumps(
+            {
+                "status": "error",
+                "diagnostics": [{"id": "AX-PROOF-001", "solver_counterexample": model}],
+            }
+        )
+        original = json.loads(repair_feedback(raw))
+        prioritized = json.loads(repair_feedback(raw, input_names=names))
+        self.assertEqual(original["status"], prioritized["status"])
+        self.assertNotIn("qty", original["diagnostics"][0]["solver_counterexample"])
+        diag = prioritized["diagnostics"][0]
+        self.assertEqual(diag["id"], "AX-PROOF-001")
+        self.assertEqual(diag["omitted_bindings"], 6)
+        self.assertEqual(len(diag["solver_counterexample"]), 8)
+        for name in names:
+            self.assertEqual(diag["solver_counterexample"][name], 0)

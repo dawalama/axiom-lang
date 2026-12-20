@@ -1,8 +1,7 @@
 //! Strict, canonical-form parser for Axiom (`.ax`).
 //!
-//! Axiom has exactly one syntax for each construct. There is no type
-//! inference, no ternary operator, no `++`, no implicit returns, and every
-//! control-flow header is parenthesized.
+//! Local binding annotations are optional. Function signatures and returns
+//! are explicit. Control-flow headers are parenthesized.
 
 use axiom_ast::{
     BinOp, Block, Diagnostic, EnumDecl, Expr, ExprKind, Field, FieldInit, FnDecl, ImportDecl, Item,
@@ -76,6 +75,13 @@ const PUNCT: &[&str] = &[
 // ---------------------------------------------------------------------------
 
 pub fn lex(source: &str) -> (Vec<Token>, Vec<Diagnostic>) {
+    lex_with_repairs(source, None)
+}
+
+fn lex_with_repairs(
+    source: &str,
+    mut edits: Option<&mut Vec<(Span, String)>>,
+) -> (Vec<Token>, Vec<Diagnostic>) {
     let bytes = source.as_bytes();
     let mut tokens = Vec::new();
     let mut diagnostics = Vec::new();
@@ -220,6 +226,39 @@ pub fn lex(source: &str) -> (Vec<Token>, Vec<Diagnostic>) {
             }
             _ => {
                 let rest = &source[i..];
+                // Only fix tokens at lexer boundaries. Quoted data, comments
+                // and the ordinary != operator must remain byte-for-byte intact.
+                if let Some(changes) = edits.as_mut() {
+                    if rest.starts_with("==>") {
+                        tokens.push(Token {
+                            tok: Tok::Punct("==>"),
+                            span: Span::new(i, i + 3, line, col),
+                        });
+                        i += 3;
+                        col += 3;
+                        continue;
+                    }
+                    let replacement = if rest.starts_with("&&") {
+                        Some((2, "and"))
+                    } else if rest.starts_with("||") {
+                        Some((2, "or"))
+                    } else if b == b'!' && !rest.starts_with("!=") {
+                        Some((1, "not"))
+                    } else {
+                        None
+                    };
+                    if let Some((width, word)) = replacement {
+                        let span = Span::new(i, i + width, line, col);
+                        changes.push((span, format!(" {word} ")));
+                        tokens.push(Token {
+                            tok: Tok::Kw(word),
+                            span,
+                        });
+                        i += width;
+                        col += width;
+                        continue;
+                    }
+                }
                 match PUNCT.iter().find(|p| rest.starts_with(**p)) {
                     Some(p) => {
                         tokens.push(Token {
@@ -362,17 +401,36 @@ pub fn parse_with_offset(source: &str, file: Option<&str>, start_id: NodeId) -> 
 /// Only `axiomc fix` requests recovery. Never expose the temporary AST to checking.
 /// The resulting source must pass the ordinary parser before any edit is returned.
 pub fn fix_syntax(source: &str) -> Result<(String, Vec<String>), Vec<Diagnostic>> {
-    let (tokens, diagnostics) = lex(source);
+    let mut edits = Vec::new();
+    let (tokens, diagnostics) = lex_with_repairs(source, Some(&mut edits));
     if !diagnostics.is_empty() {
         return Err(diagnostics);
     }
     let mut parser = Parser::new(tokens, None);
-    parser.edits = Some(Vec::new());
-    parser.parse_program();
+    parser.edits = Some(edits);
+    let program = parser.parse_program();
     if !parser.diagnostics.is_empty() {
         return Err(parser.diagnostics);
     }
-    let edits = parser.edits.unwrap();
+    let mut edits = parser.edits.unwrap();
+    // A lowercase primitive spelling might be a user-defined type. A single
+    // file cannot resolve imported declarations, so leave those names alone.
+    if program.imports.is_empty() {
+        for (span, canonical) in parser.type_edits {
+            let original = &source[span.start as usize..span.end as usize];
+            let declared = program.items.iter().any(|item| match item {
+                Item::Struct(s) => s.name == original,
+                Item::Enum(e) => e.name == original,
+                Item::TypeAlias(t) => t.name == original,
+                Item::Fn(_) => false,
+            });
+            if !declared {
+                edits.push((span, canonical.into()));
+            }
+        }
+    }
+    // Insert the implication's opening parenthesis before repairing a leading !.
+    edits.sort_by_key(|(span, _)| (span.start, span.end));
     let mut fixed = String::with_capacity(source.len());
     let mut descriptions = Vec::new();
     let mut cursor = 0;
@@ -406,6 +464,7 @@ struct Parser {
     file: Option<String>,
     diagnostics: Vec<Diagnostic>,
     edits: Option<Vec<(Span, String)>>,
+    type_edits: Vec<(Span, &'static str)>,
 }
 
 impl Parser {
@@ -417,6 +476,7 @@ impl Parser {
             file,
             diagnostics: Vec::new(),
             edits: None,
+            type_edits: Vec::new(),
         }
     }
 
@@ -710,7 +770,24 @@ impl Parser {
                 break;
             }
         }
-        let body = self.parse_block()?;
+        let body = if let Some(eq) = self.eat_punct("=") {
+            if is_test
+                || !matches!(&ret.kind, TypeKind::Name { name } if name == "Bool")
+                || params
+                    .iter()
+                    .any(|p| !matches!(p, Param::Value { .. }) || p.name() == "result")
+            {
+                self.error(
+                    "AX-PARSE-001",
+                    "use `= expression;` on a non-test Bool function with only value parameters, reserving `result` for the return value",
+                    eq.span,
+                );
+                return None;
+            }
+            self.predicate_body(eq.span, &mut ensures)?
+        } else {
+            self.parse_block()?
+        };
         let span = self.node_span(start, body.span);
         let id = self.next_id();
         Some(FnDecl {
@@ -725,6 +802,77 @@ impl Parser {
             ensures,
             body,
         })
+    }
+
+    fn predicate_body(&mut self, at: Span, ensures: &mut Vec<Expr>) -> Option<Block> {
+        let value = self.parse_expr();
+        let span = at.merge(self.expect_punct(";")?.span);
+        let result = Expr {
+            id: self.next_id(),
+            span: Span {
+                end: at.start,
+                ..at
+            },
+            kind: ExprKind::Ident {
+                name: "result".into(),
+            },
+        };
+        let mut rule = value.clone();
+        self.mark_generated(&mut rule);
+        ensures.push(self.generated_binary(BinOp::Eq, result, rule, at));
+        Some(Block {
+            id: self.next_id(),
+            span,
+            stmts: vec![Stmt {
+                id: self.next_id(),
+                span,
+                kind: StmtKind::Return { value },
+            }],
+        })
+    }
+
+    // The contract and executable expression must have independent type entries.
+    // Only the source expression can be targeted by axiomc patch.
+    fn mark_generated(&mut self, e: &mut Expr) {
+        e.id = self.next_id();
+        e.span.end = e.span.start;
+        match &mut e.kind {
+            ExprKind::Field { base, .. } => self.mark_generated(base),
+            ExprKind::Call { callee, args } => {
+                self.mark_generated(callee);
+                for arg in args {
+                    self.mark_generated(arg);
+                }
+            }
+            ExprKind::StructLit { fields, .. } => {
+                for field in fields {
+                    self.mark_generated(&mut field.value);
+                }
+            }
+            ExprKind::EnumCtor { payload, .. } => {
+                if let Some(expr) = payload {
+                    self.mark_generated(expr);
+                }
+            }
+            ExprKind::Binary { left, right, .. }
+            | ExprKind::Index {
+                base: left,
+                index: right,
+            } => {
+                self.mark_generated(left);
+                self.mark_generated(right);
+            }
+            ExprKind::Unary { expr, .. }
+            | ExprKind::Try { expr }
+            | ExprKind::Paren { inner: expr } => self.mark_generated(expr),
+            ExprKind::IntLit { .. }
+            | ExprKind::FloatLit { .. }
+            | ExprKind::BoolLit { .. }
+            | ExprKind::StrLit { .. }
+            | ExprKind::BytesLit { .. }
+            | ExprKind::Unit
+            | ExprKind::Ident { .. } => {}
+        }
     }
 
     fn parse_param(&mut self) -> Option<Param> {
@@ -908,6 +1056,16 @@ impl Parser {
             }
             Tok::Ident(name) => {
                 self.bump();
+                if self.edits.is_some() && !name.bytes().any(|b| b.is_ascii_uppercase()) {
+                    if let Some(canonical) = [
+                        "U8", "U32", "U64", "I64", "F64", "Bool", "Str", "Bytes", "Unit",
+                    ]
+                    .into_iter()
+                    .find(|ty| ty.eq_ignore_ascii_case(&name))
+                    {
+                        self.type_edits.push((start, canonical));
+                    }
+                }
                 match name.as_str() {
                     "List" | "Option" => {
                         self.expect_punct("[")?;
@@ -1061,16 +1219,11 @@ impl Parser {
                     return None;
                 }
             }
-            if !self.check_punct(":") {
-                self.error(
-                    "AX-PARSE-010",
-                    "`let` requires an explicit type annotation (e.g. `let x: U64 = 5;`)",
-                    self.peek().span,
-                );
-                return None;
-            }
-            self.bump();
-            let ty = self.parse_type()?;
+            let ty = if self.eat_punct(":").is_some() {
+                Some(self.parse_type()?)
+            } else {
+                None
+            };
             self.expect_punct("=")?;
             let init = self.parse_expr();
             let semi = self.expect_punct(";")?;
@@ -1131,6 +1284,13 @@ impl Parser {
                     decreases = Some(expr);
                 } else {
                     break;
+                }
+                if self.edits.is_some() && self.check_punct(";") {
+                    let semi = self.bump();
+                    self.edits
+                        .as_mut()
+                        .unwrap()
+                        .push((semi.span, String::new()));
                 }
             }
             let body = self.parse_block()?;
@@ -1320,7 +1480,7 @@ impl Parser {
             self.expect_punct("=>")?;
             let body = self.parse_block()?;
             self.eat_punct(",");
-            let cond = self.pair_binary(BinOp::And, left, right, row);
+            let cond = self.generated_binary(BinOp::And, left, right, row);
             rows.push((row, cond, body));
         }
         if rows.is_empty() || !matches!(self.peek_tok(), Tok::Ident(s) if s == "_") {
@@ -1384,11 +1544,11 @@ impl Parser {
             span,
             kind: ExprKind::IntLit { value },
         };
-        Some((value, self.pair_binary(BinOp::Eq, var, key, span)))
+        Some((value, self.generated_binary(BinOp::Eq, var, key, span)))
     }
 
-    fn pair_binary(&mut self, op: BinOp, left: Expr, right: Expr, at: Span) -> Expr {
-        // A generated guard has a diagnostic location but no patchable source text.
+    fn generated_binary(&mut self, op: BinOp, left: Expr, right: Expr, at: Span) -> Expr {
+        // A generated expression has a diagnostic location but no patchable source text.
         Expr {
             id: self.next_id(),
             span: Span {
@@ -1491,7 +1651,19 @@ impl Parser {
     // -- expressions --------------------------------------------------------
 
     fn parse_expr(&mut self) -> Expr {
-        self.parse_binary(1)
+        let mut start = self.peek().span;
+        let mut expr = self.parse_binary(1);
+        // Recovery only. Implication binds more loosely than "or". Chained
+        // implications A ==> B ==> C become (not A) or (not B) or C.
+        while let Some(operator) = self.eat_punct("==>") {
+            let edits = self.edits.as_mut().expect("recovery-only token");
+            start.end = start.start;
+            edits.push((start, "not (".into()));
+            edits.push((operator.span, ") or ".into()));
+            start = self.peek().span;
+            expr = self.parse_binary(1);
+        }
+        expr
     }
 
     fn peek_binop(&self) -> Option<(BinOp, u8)> {
@@ -1924,6 +2096,59 @@ mod tests {
     }
 
     #[test]
+    fn repairs_boolean_tokens_only_in_fix_mode() {
+        let src = r#"fn f(a: Bool,b: Bool) -> Bool {
+            let mut s = "&& ! ||"; // ! && ||
+            return !a&&b||s != "";
+        }"#;
+        assert!(!parse(src).diagnostics.is_empty());
+        let (fixed, edits) = fix_syntax(src).unwrap();
+        assert_eq!(edits.len(), 4);
+        assert_eq!(
+            fixed,
+            src.replace("let mut", "let ")
+                .replace("!a&&b||", " not a and b or ")
+        );
+        assert!(fix_syntax("fn f(x: Bool) -> Bool { return x!; }").is_err());
+        assert!(fix_syntax("fn f(x: Bool) -> Bool { return x & !x; }").is_err());
+    }
+
+    #[test]
+    fn repair_preserves_custom_type_names_and_imports() {
+        for source in [
+            "fn f(x: bool) -> bool { return x; } type bool = U64;",
+            "struct bool { flag: Bool } fn f(x: bool) -> bool { return x; }",
+            "enum bool { True, False } fn f(x: bool) -> bool { return x; }",
+            r#"import "types.ax"; fn f(x: bool) -> bool { return x; }"#,
+        ] {
+            assert_eq!(fix_syntax(source).unwrap(), (source.to_owned(), Vec::new()));
+        }
+        let source = "fn f(bool: u8) -> Option[u8] { let a: bool = true; return Some(bool); }";
+        assert_eq!(
+            fix_syntax(source).unwrap().0,
+            "fn f(bool: U8) -> Option[U8] { let a: Bool = true; return Some(bool); }"
+        );
+    }
+
+    #[test]
+    fn repair_loop_clauses_and_implication_only_at_expression_boundaries() {
+        let source = "fn f(a: Bool, b: Bool) -> Bool {
+            while (false) invariant (!a || b ==> a ==> b); decreases (0); {}
+            return a != b;
+        }";
+        assert!(!parse(source).diagnostics.is_empty());
+        let (fixed, _) = fix_syntax(source).unwrap();
+        assert!(
+            fixed.contains("not ( not a  or  b ) or  not (a ) or  b"),
+            "{fixed}"
+        );
+        assert!(fixed.contains("return a != b;"));
+        assert_eq!(fix_syntax(&fixed).unwrap(), (fixed, Vec::new()));
+        assert!(fix_syntax("fn f() -> Bool { return true ==> ; }").is_err());
+        assert!(fix_syntax("fn f() -> Bool { return true;; }").is_err());
+    }
+
+    #[test]
     fn fixes_leave_valid_bindings_and_required_semicolons_intact() {
         let source = "struct S { x: U64 } fn f() -> S { let mut: U64 = 0; return S { x: mut }; }";
         assert_eq!(fix_syntax(source).unwrap(), (source.to_owned(), Vec::new()));
@@ -1934,7 +2159,7 @@ mod tests {
         for source in [
             "fn f(xs: List[U64>) -> U64 { return 1 }",
             "fn f(xs: List[U64>) -> U64 { return $; }",
-            "fn f() -> U64 { let mut x = 1; return x; }",
+            "fn f() -> U64 { let mut x: = 1; return x; }",
             "fn f(x: U64) -> U64 { return x++; }",
             "fn f(x: U64) -> U64 { if (x > 0) { return 1; };; return 0; }",
             "fn f(x: U64) -> U64 { x + x++; return x; }",
@@ -2006,9 +2231,11 @@ mod tests {
     }
 
     #[test]
-    fn rejects_let_without_type() {
-        let out = parse("fn f() -> U64 { let x = 5; return x; }");
-        assert!(out.diagnostics.iter().any(|d| d.id == "AX-PARSE-010"));
+    fn accepts_unannotated_local_but_not_an_empty_annotation() {
+        ok("fn f(y: U64) -> U64 { let x = y; return x; }");
+        assert!(!parse("fn f() -> Bool { let x: = true; return x; }")
+            .diagnostics
+            .is_empty());
     }
 
     #[test]
@@ -2152,6 +2379,29 @@ fn g(m: Map[Str, U64]) -> Bool
             "{:?}",
             parsed.diagnostics
         );
+    }
+
+    #[test]
+    fn predicate_lowering_keeps_source_nodes_distinct() {
+        let parsed = parse("fn ok(x: U64) -> Bool requires (x > 0) = valid(x - 1) and (x <= 10);");
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let f = parsed.program.functions().next().unwrap();
+        assert_eq!(f.requires.len(), 1);
+        assert_eq!(f.ensures.len(), 1);
+        let mut seen = std::collections::HashSet::new();
+        parsed
+            .program
+            .visit_exprs(&mut |e| assert!(seen.insert(e.id)));
+        axiom_ast::visit::visit_expr(&f.ensures[0], &mut |e| assert_eq!(e.span.start, e.span.end));
+        for src in [
+            "fn f() -> U64 = 0;",
+            "fn f(result: Bool) -> Bool = result;",
+            "fn f(cap clock: Clock) -> Bool = true;",
+            "fn f() -> Bool = true",
+            "fn f() -> Bool = ;",
+        ] {
+            assert!(!parse(src).diagnostics.is_empty(), "{src}");
+        }
     }
 
     #[test]

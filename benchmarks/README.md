@@ -1,10 +1,10 @@
-# Axiom v0.9.0 benchmarks
+# Axiom v0.10.0 benchmarks
 
-The separate [agent build pilot](agent-build-eval/RESULTS.md) compares model-generated Axiom 0.9.1, Python, Rust and TypeScript implementations across three rounds of feature changes.
+The [agent benchmark](agent-build-eval/README.md) evaluates model-generated Axiom, Python, Rust and TypeScript implementations across three stages of feature changes.
 
 ## Run the verification benchmarks
 
-The comparison uses Axiom v0.9.0, Z3 5.5.0, Rust 1.94.1, TypeScript 5.9.3 and Node.js 22.20.0. Run these commands from the repository root with Z3, Node.js and `tsc` on `PATH`. The Rust runners use Cargo offline, so fetch the dependencies first.
+The comparison uses Axiom v0.10.0, Z3 5.5.0, Rust 1.94.1, TypeScript 5.9.3 and Node.js 22.20.0. Run these commands from the repository root with Z3, Node.js and `tsc` on `PATH`. The Rust runners use Cargo offline, so fetch the dependencies first.
 
 ```bash
 cargo build -p axiom-cli
@@ -63,6 +63,6 @@ Each audit asserts the reported edge cases against pinned upstream code, tests t
 | Mini-Redis RESP parser | `examples/03_resp_parser.ax` | Python, Node.js, Go, Rust |
 | Safe math / contract overhead | `examples/01_safe_math.ax` | n/a |
 
-Run `./benchmarks/scripts/run_benchmarks.sh` after building the compiler. It checks each example under `verified-release`, stores each binary and its manifest together under `benchmarks/results/`, and times the executables with Hyperfine or `/usr/bin/time`. Set `AXIOMC` and `AXIOM_RESULTS` to select another compiler or output directory.
+Run `./benchmarks/scripts/run_benchmarks.sh` after building the compiler. It builds the three programs above under `verified-release`, stores each binary and its manifest together under `benchmarks/results/`, and times the executables with Hyperfine or `/usr/bin/time`. Run `target/debug/axiomc test examples/04_median.ax --profile=verified-release` to exercise the median library separately. Set `AXIOMC` and `AXIOM_RESULTS` to select another compiler or output directory.
 
 These small programs exercise startup and a fixed example workload. They provide no HTTP throughput or tail-latency measurements. [Comparison projects](comparisons/README.md) describe external baselines.

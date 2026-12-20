@@ -649,3 +649,12 @@ footer {
 }
 .audit-matches summary { font-weight: 600; }
 .audit-matches .audits td:last-child { width: auto; }
+
+.guide { max-width: 880px; overflow-wrap: anywhere; }
+.guide section { margin-top: 48px; }
+.guide p, .guide li { max-width: 72ch; }
+.guide li + li { margin-top: 8px; }
+.guide .copy-wrap pre { padding-top: 48px; }
+.guide pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.guide pre code { overflow-wrap: anywhere; }
+.guide .toc-bar a { font: inherit; font-size: 0.9rem; }

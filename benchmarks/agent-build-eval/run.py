@@ -197,7 +197,12 @@ def work(args, job):
 
                 print("Grading", folder, flush=True)
                 scores = evaluate(
-                    folder, task, lang, stage, activity_check=args.activity_check
+                    folder,
+                    task,
+                    lang,
+                    stage,
+                    activity_check=args.activity_check,
+                    input_feedback=args.input_feedback,
                 )
                 if args.rule_feedback and stage == 3 and lang == "axiom":
                     scores["rule_feedback"] = True
@@ -214,6 +219,8 @@ def work(args, job):
                             )
                             if feedback_text:
                                 scores["public_feedback"] = feedback_text
+                if args.input_feedback and lang == "axiom":
+                    scores["input_feedback"] = True
                 scores["activity_check"] = args.activity_check
                 save(report, scores)
             scores = json.loads(report.read_text())
@@ -233,6 +240,12 @@ def work(args, job):
                 and scores.get("rule_feedback", False) != args.rule_feedback
             ):
                 raise ValueError("Use a fresh directory when changing rule feedback")
+            if (
+                args.action == "grade"
+                and lang == "axiom"
+                and scores.get("input_feedback", False) != args.input_feedback
+            ):
+                raise ValueError("Use a fresh directory when changing input feedback")
             feedback = scores["public_feedback"]
             if not feedback:
                 break
@@ -263,6 +276,7 @@ def main():
     transitions = parser.add_mutually_exclusive_group()
     transitions.add_argument("--pair-match", action="store_true")
     transitions.add_argument("--pair-if", action="store_true")
+    parser.add_argument("--input-feedback", action="store_true")
     parser.add_argument("--rule-feedback", action="store_true")
     parser.add_argument("--optional-contracts", action="store_true")
     parser.add_argument(
@@ -287,6 +301,10 @@ def main():
         for language in args.languages
         for i in range(1, args.trials + 1)
     ]
+    if args.input_feedback and (
+        args.action != "grade" or "axiom" not in args.languages or args.rule_feedback
+    ):
+        parser.error("--input-feedback requires grading Axiom without --rule-feedback")
     if args.rule_feedback and (
         not args.fixed_rules or args.tasks != ["sessions"] or args.action != "grade"
     ):
@@ -304,7 +322,7 @@ def main():
         or args.optional_contracts
     ):
         parser.error(
-            "--fixed-rules requires sessions or cache alone without other contract modes"
+            "--fixed-rules requires sessions, inventory or cache alone without other contract modes"
         )
     if args.optional_contracts and (
         args.fixed_interface or "axiom" not in args.languages
@@ -313,7 +331,9 @@ def main():
     if args.fixed_interface and args.languages != ["axiom"]:
         parser.error("--fixed-interface requires --languages axiom")
     rules = args.out / (
-        "cache-rules.json" if args.tasks == ["cache"] else "session-rules.json"
+        {"cache": "cache-rules.json", "inventory": "inventory-rules.json"}.get(
+            args.tasks[0], "session-rules.json"
+        )
     )
     if any(path != rules for path in args.out.glob("*-rules.json")):
         parser.error("Use the task saved with the fixed rules")
@@ -325,7 +345,7 @@ def main():
         snapshot = [[policy.public_rules(i), policy.prefix(i)] for i in (1, 2, 3)]
         if args.action == "generate" and not rules.exists():
             if any(args.out.glob("*/*/*/*/s*t*/prompt.txt")):
-                parser.error("Use a fresh directory for session rules")
+                parser.error("Use a fresh directory for fixed rules")
             args.out.mkdir(parents=True, exist_ok=True)
             save(rules, snapshot)
         if not rules.exists() or json.loads(rules.read_text()) != snapshot:

@@ -233,6 +233,28 @@ impl Builder<'_> {
                 ));
                 out
             }
+            Builtin::ListRemoveAt => {
+                let list = self.translate(&args[0]);
+                let index = self.translate(&args[1]);
+                let out = self.opaque(&ty, "list_remove_at");
+                self.assume_bounds(&out);
+                if let Type::List(inner) = self.checked.resolve_named(&ty) {
+                    let items = self.list_items(&inner);
+                    let xs = &list.smt;
+                    let i = &index.smt;
+                    let ys = &out.smt;
+                    // The quantifier binds a symbol outside Axiom's identifier alphabet.
+                    // Out-of-range removal returns the original list, including identity.
+                    self.assume(&format!(
+                        "(ite (< {i} (list_len {xs})) \
+                         (and (= (list_len {ys}) (- (list_len {xs}) 1)) \
+                         (forall ((remove.j Int)) (=> (and (<= 0 remove.j) (< remove.j (list_len {ys}))) \
+                         (= (select ({items} {ys}) remove.j) (select ({items} {xs}) (ite (< remove.j {i}) remove.j (+ remove.j 1))))))) \
+                         (= {ys} {xs}))"
+                    ));
+                }
+                out
+            }
             Builtin::ListGet => {
                 let list = self.translate(&args[0]);
                 let index = self.translate(&args[1]);

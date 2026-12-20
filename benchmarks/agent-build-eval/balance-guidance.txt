@@ -1,0 +1,5 @@
+For operations on bounded quantities, identify the source and destination of each change before coding.
+A transfer within a pool preserves the pool total. Only inflows and outflows change that total.
+Check every affected balance against its own limits, including when setting an absolute target.
+For a replacement, move only the difference between the old and new values.
+Validate the complete change before updating any balances. Reject atomically.
