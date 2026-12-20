@@ -126,3 +126,9 @@ python3 -B run.py generate runs/warehouse-guided --models gpt-6-luna --tasks inv
 ```
 
 For a separate repair experiment, add `--input-feedback` to **grade** in a fresh Axiom run. It prioritizes public function parameters within the eight solver bindings shown per diagnostic. It changes neither the proof verdict nor the repair budget. Use either this option or `--rule-feedback` to keep the comparison interpretable.
+
+See the [four-ticket LRU pilot](LRU_PILOT.md) for the separate sequential benchmark, Opus review and reproduction commands.
+
+See the [order and algorithm transfer probes](TRANSFER.md) for Tinfoil inference, the two-ticket interval experiment and separate contract controls.
+
+See the [sequence experiments](SEQUENCE.md) for local type inference, structured loops and optional checked counter bounds.

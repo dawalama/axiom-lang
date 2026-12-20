@@ -3,3 +3,8 @@ dist/
 .axiom-build/
 *.ax.json
 .DS_Store
+
+# Local provider credentials
+.env
+.env.*
+!.env.example

@@ -675,7 +675,12 @@ impl<'a> Builder<'a> {
         match &stmt.kind {
             StmtKind::Let { name, ty, init } => {
                 let term = self.translate(init);
-                let declared = type_from_expr(self.checked, ty);
+                let declared = ty
+                    .as_ref()
+                    .map(|t| type_from_expr(self.checked, t))
+                    // translate reports AX-SMT-005 if the typed initializer is missing.
+                    .or_else(|| self.expr_types.get(&init.id).map(|e| e.ty.clone()))
+                    .unwrap_or(Type::Error);
                 if let Some(predicate) = self.refinement_predicate(&declared) {
                     let goal = self.predicate_goal(&predicate, &term);
                     self.obligation(
@@ -923,7 +928,19 @@ impl<'a> Builder<'a> {
                 // assume `¬cond` ONLY when no `break` can exit the loop early.
                 self.assumptions.truncate(mark);
                 self.env = env_before;
+                // A false guard in the entry state skips the entire body, even
+                // when it contains a break. Only retranslate simple comparisons
+                // without calls, partial operations or side effects.
+                let skipped = self.skipped_while(cond);
+                let before = skipped.as_ref().map(|_| self.env.clone());
                 self.havoc_names(&assigned);
+                if let (Some(guard), Some(before)) = (skipped, before) {
+                    for name in &assigned {
+                        if let (Some(old), Some(new)) = (before.get(name), self.env.get(name)) {
+                            self.assume(&format!("(=> {guard} (= {} {}))", new.smt, old.smt));
+                        }
+                    }
+                }
                 self.in_spec = true;
                 for inv in invariants {
                     let term = self.translate(inv);
@@ -1325,6 +1342,22 @@ impl<'a> Builder<'a> {
             out.insert(name.clone(), term);
         }
         out
+    }
+
+    fn skipped_while(&mut self, cond: &Expr) -> Option<String> {
+        use axiom_ast::ExprKind;
+        let ExprKind::Binary { op, left, right } = &cond.kind else {
+            return None;
+        };
+        let simple = |e: &Expr| {
+            matches!(e.kind, ExprKind::Ident { .. } | ExprKind::IntLit { .. })
+                && self
+                    .expr_types
+                    .get(&e.id)
+                    .is_some_and(|entry| self.checked.resolve_named(&entry.ty).is_integer())
+        };
+        (op.is_comparison() && simple(left) && simple(right))
+            .then(|| neg(&self.translate(cond).smt))
     }
 
     fn havoc_names(&mut self, names: &HashSet<String>) {

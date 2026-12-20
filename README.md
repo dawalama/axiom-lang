@@ -20,7 +20,7 @@ When AI agents generate code at scale, **correctness debt** — the growing set 
 - **Verified-release profiles & artifact manifests** — `--profile=verified-release` fails hard if Z3 is missing (`AX-SMT-001`), forbids skipping proofs, mandates overflow (including `I64::MIN / -1`, `I64::MIN % -1`, `-I64::MIN`) & termination verification, supports `--compat-base <old.ax>`, and writes `axiom.manifest.json` with SHA-256 hashes of all sources and compiler/solver versions.
 - **Semantic PR diffs & staleness-safe patching** — `axiomc diff <old.ax> <new.ax>` reports added/modified/removed functions, Z3 contract preservation, capability deltas, and spec-approval requirements; `axiomc patch --expected-sha256` prevents stale edits.
 - **Machine-readable repair loops** — `axiomc check --format=json` emits stable `AX-*` codes, exact AST node IDs, expected predicates, concrete Z3 counterexamples, and `suggested_fix_kind` hints.
-- **One canonical form** — explicit types on bindings, parenthesized conditions, explicit `return`s, no ternary, no `++`, no methods — minimizing LLM generation entropy.
+- **Local type inference** — signatures are explicit. A local such as `let n = list_len(xs);` takes its initializer’s type. Annotate ambiguous values such as `let i: U64 = 0;` and `let ys: List[U64] = list_new();`.
 
 ---
 

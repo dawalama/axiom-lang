@@ -174,8 +174,20 @@ impl Walker<'_> {
     fn walk_stmt(&mut self, stmt: &Stmt) {
         match &stmt.kind {
             StmtKind::Let { name, ty, init } => {
-                check_type_regions(ty, &self.regions, self.diagnostics);
-                let declared = type_from_expr(self.checked, ty);
+                let declared = if let Some(t) = ty {
+                    check_type_regions(t, &self.regions, self.diagnostics);
+                    type_from_expr(self.checked, t)
+                } else if let Some(info) = self.expr_types.get(&init.id) {
+                    info.ty.clone()
+                } else {
+                    self.error(
+                        "AX-TYPE-010",
+                        "missing type for local initializer",
+                        init.id,
+                        init.span,
+                    );
+                    Type::Error
+                };
                 self.vars.insert(name.clone(), declared);
                 self.walk_expr(init);
             }
@@ -440,6 +452,20 @@ fn f() -> Unit {
             diags.iter().all(|d| d.id == "AX-CAP-002"),
             "region should be in scope: {diags:?}"
         );
+    }
+
+    #[test]
+    fn inferred_local_keeps_the_borrow_region() {
+        let diags = run(r#"
+fn escape() -> Str {
+    region r {
+        let s: borrow[r] Str = "hello";
+        let alias = s;
+        return alias;
+    }
+}
+"#);
+        assert!(diags.iter().any(|d| d.id == "AX-REGION-002"), "{diags:?}");
     }
 
     #[test]

@@ -206,3 +206,25 @@ The extra guidance stays out of the default reference. Three trials per arm give
 [Stage results](results/inventory-stages.csv) · [Axiom evidence](results/inventory-attempts.csv) · [Counterexample coverage](results/inventory-feedback.csv)
 
 **Decision.** [Input-first repairs](results/inventory-repairs.csv) pass 4/7 compared with 5/7 originally. Both earlier failures persist, and the pilot's initial reservation draft loses its successful repair. The one surviving mutation in a successful replacement again changes a redundant slot guard. No specification comparison requires approval. The sample is small and model responses vary. Keep input-first feedback opt-in. Showing more relevant values alone does not demonstrate more reliable repair. A follow-up should check whether agents can interpret a concrete failing request alongside the expected and actual balances without any hidden-test disclosure.
+
+## Review 8 · 19 December 2026 · cache evolution and transfer
+
+The [four-ticket pilot and independent Opus review](LRU_PILOT.md) cover a new reference implementation. First-response performance differs between models. Mutable Rust bindings reverse a misleading result, a repeated TypeScript key failure survives four revisions, and the initial Axiom clauses permit delayed eviction. The stronger eviction clause detects two planted defects on replay. A separate comparison contains four fresh responses. Keep the pilot, replays and fresh controls separate. Measure prevention of order corruption before adding specialized syntax.
+
+## Review 9 · 19 December 2026 · collections and algorithm transfer
+
+**Category and hypothesis.** A verified operation for stable removal should eliminate manual loop reasoning. An independently drafted interval task tests whether models can use the language away from transition-heavy benchmarks.
+
+**Evidence.** The [order and interval probes](TRANSFER.md) show that a general list primitive replaces three additional invariants for one helper. Axiom gets zero of four interval drafts through parsing even after submission wrapper correction. All twelve peer drafts pass after the same diagnostic treatment. Two fresh syntax reminders produce no successful Axiom submission. The author control passes every behavioral case while admitting an incorrect boundary through its original contract.
+
+**Reviews 7–9 together.** Inventory feedback, cache verification and interval merging expose two recurring problems. Agents struggle to construct a valid program from low-level loops and unfamiliar binding rules. Even a valid proof can omit the relationship the caller needs. The cache eviction check and interval policy check both improve when the contract covers the observable decision. The policy flag mutation shows the cost of leaving the caller free to select the wrong rule.
+
+**Decision.** Keep the generic removal operation with independent runtime and negative proof tests. Defer further domain syntax. Compare a compiler-guided editing loop with ordinary public diagnostics on fresh, independently authored algorithms. Measure parse, type, proof and hidden behavior separately under equal repair budgets. Include an ordinary helper arm and test whether the caller's result satisfies the intended property. Keep this interval pilot out of confirmation.
+
+## Review 10 · 20 December 2026 · inference and loop proofs
+
+**Hypothesis.** Initializer-based inference, structured editing and verified loop bounds can reduce the amount of syntax and proof work an agent must supply. The [sequence probe](SEQUENCE.md) separates fresh submissions, development replays and compiler rechecks.
+
+**Evidence.** The ordinary body and four-section template each deliver 1/4 within one repair on fresh runs. A fixed bound proposal transfers to one first submission on a second task. A separate verifier change preserves entry values on skipped loops. Combined replay of ordinary bodies reaches 4/4 within the original response budget. Incorrect comparisons survive mutation testing. The prompt gives the verifier a broader input domain than the behavioral cases.
+
+**Root cause and decision.** The agent can implement the intended counter correctly while omitting a relationship needed to prove its safety. Extra syntax markers also add failure paths. Retain unambiguous local inference, the skipped-loop reasoning and opt-in checked bound proposals. Keep ordinary bodies as the default. Freeze the assisted pipeline before new evaluation, use a fresh task outside counting, and measure behavioral specification coverage separately. Do not promote the replay scores into the live baseline.

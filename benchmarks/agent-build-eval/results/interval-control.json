@@ -1,0 +1,30 @@
+[
+  {
+    "model": "author-control",
+    "language": "axiom",
+    "ticket": 1,
+    "public": true,
+    "previous": false,
+    "verification": "survivors",
+    "cases_sha256": "0d7deaa7c3d5fc9fb239c6a9b2445e6b6a2842c4c69039c601db6d15cd584b96",
+    "status": "pass",
+    "private_cases": 5356,
+    "private_failures": 0,
+    "mutations": 17,
+    "survivors": 8
+  },
+  {
+    "model": "author-control",
+    "language": "axiom",
+    "ticket": 2,
+    "public": true,
+    "previous": true,
+    "verification": "survivors",
+    "cases_sha256": "96a7957b444da0bc1bbab023f0c5f893c737c85aa057405972c0aa9a2c61e076",
+    "status": "pass",
+    "private_cases": 5356,
+    "private_failures": 0,
+    "mutations": 17,
+    "survivors": 8
+  }
+]

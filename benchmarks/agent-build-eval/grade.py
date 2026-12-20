@@ -50,6 +50,11 @@ fn main() {
 }
 """
 CALLS = {
+    "lru": """
+        let (a,b,c,d,e,f) = serde_json::from_str(&line).unwrap();
+        let s = solution::step(a,b,c,d,e,f);
+        serde_json::json!({"values":s.values,"order":s.order,"reply":s.reply})
+    """,
     "inventory": """
         let (a,b,c,d,e,f) = serde_json::from_str(&line).unwrap();
         let s = solution::step(a,b,c,d,e,f);
@@ -189,7 +194,7 @@ def repair_feedback(stdout, source="", input_names=()):
 def build(cwd, task, lang, source, input_feedback=False):
     filename = "solution." + LANGUAGES[lang]
     (cwd / filename).write_text(source)
-    fn = "step" if task in ("sessions", "cache", "inventory") else "calculate"
+    fn = "step" if task in ("sessions", "cache", "inventory", "lru") else "calculate"
     if lang == "python":
         (cwd / "driver.py").write_text(PY.replace("FUNCTION", fn))
         return [sys.executable, "-B", "-S", "driver.py"]

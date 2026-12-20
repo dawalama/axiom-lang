@@ -707,7 +707,11 @@ impl<'a> Generator<'a> {
     fn stmt(&mut self, stmt: &Stmt) {
         match &stmt.kind {
             StmtKind::Let { name, ty, init } => {
-                let declared = type_from_expr(self.checked, ty);
+                let declared = ty
+                    .as_ref()
+                    .map(|t| type_from_expr(self.checked, t))
+                    .or_else(|| self.expr_type(init).cloned())
+                    .expect("checked local initializer must have a type");
                 let rust = self.rust_type(&declared);
                 let value = self.expr(init);
                 self.line(&format!("let mut {}: {rust} = {value};", rust_ident(name)));
@@ -1078,6 +1082,10 @@ impl<'a> Generator<'a> {
                 "(match ({a}, usize::try_from({})) {{ (xs, Ok(i)) => xs.get(i).cloned(), _ => None }})",
                 rendered[1]
             ),
+            Builtin::ListRemoveAt => format!(
+                "(match ({a}, usize::try_from({})) {{ (mut xs, Ok(i)) if i < xs.len() => {{ xs.remove(i); xs }}, (xs, _) => xs }})",
+                rendered[1]
+            ),
             Builtin::MapNew => "std::collections::BTreeMap::new()".to_string(),
             Builtin::MapInsert => format!(
                 "{{ let mut __m = {a}; __m.insert({}, {}); __m }}",
@@ -1399,6 +1407,27 @@ fn parse_both(a: Bytes, b: Bytes, cap clk: Clock) -> Result[U64, Str] {
         );
         assert!(code.contains("usize::try_from("));
         assert!(code.contains("_ => None"));
+        assert!(!code.contains("as usize"));
+    }
+
+    #[test]
+    fn inferred_local_uses_checked_element_width() {
+        let code = generate_source(
+            "fn first(xs: List[U8]) -> Option[U8] {
+            let item = list_get(xs, 0); return item;
+        }",
+        );
+        assert!(code.contains("let mut item: Option<u8>"), "{code}");
+    }
+
+    #[test]
+    fn list_remove_at_checks_host_width_and_length() {
+        let code = generate_source(
+            "fn cut(xs: List[Str], i: U64) -> List[Str] { return list_remove_at(xs, i); }",
+        );
+        assert!(code.contains("usize::try_from("));
+        assert!(code.contains("if i < xs.len()"));
+        assert!(code.contains("(xs, _) => xs"));
         assert!(!code.contains("as usize"));
     }
 

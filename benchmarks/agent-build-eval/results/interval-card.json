@@ -1,0 +1,29 @@
+[
+  {
+    "model": "gemma4-31b",
+    "input": 864,
+    "output": 1966,
+    "seconds": 10.02,
+    "language": "axiom",
+    "ticket": 1,
+    "public": false,
+    "previous": false,
+    "status": "format",
+    "syntax_card": true,
+    "compiler_sha256": "a8c1ea14b34839edfa4cda6c671fafb63714082f4fe096425861a5678d1eb2db"
+  },
+  {
+    "model": "gpt-oss-120b",
+    "input": 817,
+    "output": 2993,
+    "seconds": 17.98,
+    "language": "axiom",
+    "ticket": 1,
+    "public": false,
+    "previous": false,
+    "verification": "rejected",
+    "status": "rejected",
+    "syntax_card": true,
+    "compiler_sha256": "a8c1ea14b34839edfa4cda6c671fafb63714082f4fe096425861a5678d1eb2db"
+  }
+]

@@ -1,0 +1,89 @@
+{
+  "compiler": "e32d5aa4c5adc2aa7deb273bd683a507fb18e16bd18df4f1007e5758b467e018",
+  "rows": [
+    {
+      "model": "gemma4-31b",
+      "arm": "axiom",
+      "turn": 0,
+      "source": "b5ed35811ef2b25d302a084c1c364572f96b7a57f845ec77026b9b7011a3aaf9",
+      "status": "ineligible"
+    },
+    {
+      "model": "gemma4-31b",
+      "arm": "axiom",
+      "turn": 1,
+      "source": "f523dfc30cff3b5d80c72cc02e30ad1fbe428777bc40b9a1a7b766d7d4a4f101",
+      "fact": "count <= j",
+      "verification": "checked",
+      "survivors": 0,
+      "mutations": 8,
+      "cases": 4051,
+      "failures": 0,
+      "cases_sha256": "0850c07331b74e1f02e78c5ad47c16a5b040ac9e61185568ef207ae3c0cc35d1",
+      "status": "pass"
+    },
+    {
+      "model": "gemma4-31b",
+      "arm": "loop",
+      "turn": 0,
+      "source": "3d8fdf45462e8ff20dc695e3cb2104a16bb2123db3c680dff64e4fbd24dc4e4e",
+      "fact": "count <= i",
+      "verification": "survivors",
+      "survivors": 5,
+      "mutations": 11,
+      "cases": 4051,
+      "failures": 0,
+      "cases_sha256": "0850c07331b74e1f02e78c5ad47c16a5b040ac9e61185568ef207ae3c0cc35d1",
+      "status": "pass"
+    },
+    {
+      "model": "gemma4-31b",
+      "arm": "loop",
+      "turn": 1,
+      "source": "8d1f19c0a29e61768fe82099c7b98f8b7cba691040c5962dfff9283df58dc1d1",
+      "fact": "count <= i",
+      "verification": "survivors",
+      "survivors": 3,
+      "mutations": 9,
+      "cases": 4051,
+      "failures": 0,
+      "cases_sha256": "0850c07331b74e1f02e78c5ad47c16a5b040ac9e61185568ef207ae3c0cc35d1",
+      "status": "pass"
+    },
+    {
+      "model": "gpt-oss-120b",
+      "arm": "axiom",
+      "turn": 0,
+      "source": "3df6b1a6213396e5ef3587d31e3d391842577ac2815337fd067b5e1499d75751",
+      "status": "unproved"
+    },
+    {
+      "model": "gpt-oss-120b",
+      "arm": "axiom",
+      "turn": 1,
+      "source": "7950971c43aae15fed2122442ec44cff84ae26a8b2e11332ab08292dfebf2c21",
+      "fact": "cnt <= i",
+      "verification": "survivors",
+      "survivors": 2,
+      "mutations": 10,
+      "cases": 4051,
+      "failures": 0,
+      "cases_sha256": "0850c07331b74e1f02e78c5ad47c16a5b040ac9e61185568ef207ae3c0cc35d1",
+      "status": "pass"
+    },
+    {
+      "model": "gpt-oss-120b",
+      "arm": "loop",
+      "turn": 0,
+      "source": "35a60ff429ae95d765a10aee1f4c3eec5477d816e3d13b2682133eeebd209fb9",
+      "status": "ineligible"
+    },
+    {
+      "model": "gpt-oss-120b",
+      "arm": "loop",
+      "turn": 1,
+      "source": "773eadd3a658c0ad3bb15281db17625ced079cca508a3cbec4a280ff0fe891b9",
+      "status": "ineligible"
+    }
+  ]
+}

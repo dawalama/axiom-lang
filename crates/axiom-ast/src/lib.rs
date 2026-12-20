@@ -280,7 +280,7 @@ pub struct Stmt {
 pub enum StmtKind {
     Let {
         name: String,
-        ty: TypeExpr,
+        ty: Option<TypeExpr>,
         init: Expr,
     },
     Assign {

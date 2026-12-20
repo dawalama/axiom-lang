@@ -1,0 +1,13 @@
+model,turn,sha256,original_gate,mutable_gate,correct,development_failures,blind_failures
+claude-opus-5-5-medium,s1t0,437c1f479a424f442d399b25a1969739b0d81937ff83bb71307d04b331c41036,True,True,True,0,0
+claude-opus-5-5-medium,s2t0,bf5219b42ec8eff45de5dd332fdf965aeecf4fe9e6d41eac0a9d1ed2cd9cbcae,True,True,True,0,0
+claude-opus-5-5-medium,s3t0,0da8d80c30f9107b73c5763086b1b529353aeb04feb9a39c49fa553e58e47d4a,True,True,True,0,0
+claude-opus-5-5-medium,s4t0,050020e8541f3361db0f3f8a41137183704e7d76739f582c6dae13d8f491cdf2,True,True,True,0,0
+gpt-6-luna,s1t0,47b7a9fa8f81399f0ecb2030585c02912c77f66f950cf40e854e4a6b3436d295,False,True,True,0,0
+gpt-6-luna,s1t1,a9b8af5b9281e1458e9887b046bbfb6b1a69cdf66232d9f9a1f68916efbda8c8,False,True,True,0,0
+gpt-6-luna,s2t0,a19530188a52c5dbdf05afff3b05aafe897687d436d487601357f8c6f6235900,False,True,True,0,0
+gpt-6-luna,s2t1,5e62be4e52070b2eadba716c2e55077fb04b15e83421562aaa6e55c5fee21b3e,False,True,True,0,0
+gpt-6-luna,s3t0,7be05969863e9bdc6d2576eb660601be1221d0ba6633c9504201f6b0086a9f1f,False,False,False,,
+gpt-6-luna,s3t1,7f2ec64516348cb5456ec8af41cfb7d475e83acb05e5f717ccf61028e71fd29e,False,True,True,0,0
+gpt-6-luna,s4t0,536671c698870c3dc358d000c5ddee64cb5222c453fd44a5e00aab86192b3220,False,True,True,0,0
+gpt-6-luna,s4t1,01bfc979c48950f1724607d4316cbdf4907db24d988361a21f38c93897a9ac63,False,False,False,,

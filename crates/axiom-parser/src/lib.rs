@@ -1,8 +1,7 @@
 //! Strict, canonical-form parser for Axiom (`.ax`).
 //!
-//! Axiom has exactly one syntax for each construct. There is no type
-//! inference, no ternary operator, no `++`, no implicit returns, and every
-//! control-flow header is parenthesized.
+//! Local binding annotations are optional. Function signatures and returns
+//! are explicit. Control-flow headers are parenthesized.
 
 use axiom_ast::{
     BinOp, Block, Diagnostic, EnumDecl, Expr, ExprKind, Field, FieldInit, FnDecl, ImportDecl, Item,
@@ -76,6 +75,13 @@ const PUNCT: &[&str] = &[
 // ---------------------------------------------------------------------------
 
 pub fn lex(source: &str) -> (Vec<Token>, Vec<Diagnostic>) {
+    lex_with_repairs(source, None)
+}
+
+fn lex_with_repairs(
+    source: &str,
+    mut edits: Option<&mut Vec<(Span, String)>>,
+) -> (Vec<Token>, Vec<Diagnostic>) {
     let bytes = source.as_bytes();
     let mut tokens = Vec::new();
     let mut diagnostics = Vec::new();
@@ -220,6 +226,30 @@ pub fn lex(source: &str) -> (Vec<Token>, Vec<Diagnostic>) {
             }
             _ => {
                 let rest = &source[i..];
+                // Only fix tokens at lexer boundaries. Quoted data, comments
+                // and the ordinary != operator must remain byte-for-byte intact.
+                if let Some(changes) = edits.as_mut() {
+                    let replacement = if rest.starts_with("&&") {
+                        Some((2, "and"))
+                    } else if rest.starts_with("||") {
+                        Some((2, "or"))
+                    } else if b == b'!' && !rest.starts_with("!=") {
+                        Some((1, "not"))
+                    } else {
+                        None
+                    };
+                    if let Some((width, word)) = replacement {
+                        let span = Span::new(i, i + width, line, col);
+                        changes.push((span, format!(" {word} ")));
+                        tokens.push(Token {
+                            tok: Tok::Kw(word),
+                            span,
+                        });
+                        i += width;
+                        col += width;
+                        continue;
+                    }
+                }
                 match PUNCT.iter().find(|p| rest.starts_with(**p)) {
                     Some(p) => {
                         tokens.push(Token {
@@ -362,17 +392,19 @@ pub fn parse_with_offset(source: &str, file: Option<&str>, start_id: NodeId) -> 
 /// Only `axiomc fix` requests recovery. Never expose the temporary AST to checking.
 /// The resulting source must pass the ordinary parser before any edit is returned.
 pub fn fix_syntax(source: &str) -> Result<(String, Vec<String>), Vec<Diagnostic>> {
-    let (tokens, diagnostics) = lex(source);
+    let mut edits = Vec::new();
+    let (tokens, diagnostics) = lex_with_repairs(source, Some(&mut edits));
     if !diagnostics.is_empty() {
         return Err(diagnostics);
     }
     let mut parser = Parser::new(tokens, None);
-    parser.edits = Some(Vec::new());
+    parser.edits = Some(edits);
     parser.parse_program();
     if !parser.diagnostics.is_empty() {
         return Err(parser.diagnostics);
     }
-    let edits = parser.edits.unwrap();
+    let mut edits = parser.edits.unwrap();
+    edits.sort_by_key(|(span, _)| span.start);
     let mut fixed = String::with_capacity(source.len());
     let mut descriptions = Vec::new();
     let mut cursor = 0;
@@ -1061,16 +1093,11 @@ impl Parser {
                     return None;
                 }
             }
-            if !self.check_punct(":") {
-                self.error(
-                    "AX-PARSE-010",
-                    "`let` requires an explicit type annotation (e.g. `let x: U64 = 5;`)",
-                    self.peek().span,
-                );
-                return None;
-            }
-            self.bump();
-            let ty = self.parse_type()?;
+            let ty = if self.eat_punct(":").is_some() {
+                Some(self.parse_type()?)
+            } else {
+                None
+            };
             self.expect_punct("=")?;
             let init = self.parse_expr();
             let semi = self.expect_punct(";")?;
@@ -1924,6 +1951,24 @@ mod tests {
     }
 
     #[test]
+    fn repairs_boolean_tokens_only_in_fix_mode() {
+        let src = r#"fn f(a: Bool,b: Bool) -> Bool {
+            let mut s = "&& ! ||"; // ! && ||
+            return !a&&b||s != "";
+        }"#;
+        assert!(!parse(src).diagnostics.is_empty());
+        let (fixed, edits) = fix_syntax(src).unwrap();
+        assert_eq!(edits.len(), 4);
+        assert_eq!(
+            fixed,
+            src.replace("let mut", "let ")
+                .replace("!a&&b||", " not a and b or ")
+        );
+        assert!(fix_syntax("fn f(x: Bool) -> Bool { return x!; }").is_err());
+        assert!(fix_syntax("fn f(x: Bool) -> Bool { return x & !x; }").is_err());
+    }
+
+    #[test]
     fn fixes_leave_valid_bindings_and_required_semicolons_intact() {
         let source = "struct S { x: U64 } fn f() -> S { let mut: U64 = 0; return S { x: mut }; }";
         assert_eq!(fix_syntax(source).unwrap(), (source.to_owned(), Vec::new()));
@@ -1934,7 +1979,7 @@ mod tests {
         for source in [
             "fn f(xs: List[U64>) -> U64 { return 1 }",
             "fn f(xs: List[U64>) -> U64 { return $; }",
-            "fn f() -> U64 { let mut x = 1; return x; }",
+            "fn f() -> U64 { let mut x: = 1; return x; }",
             "fn f(x: U64) -> U64 { return x++; }",
             "fn f(x: U64) -> U64 { if (x > 0) { return 1; };; return 0; }",
             "fn f(x: U64) -> U64 { x + x++; return x; }",
@@ -2006,9 +2051,11 @@ mod tests {
     }
 
     #[test]
-    fn rejects_let_without_type() {
-        let out = parse("fn f() -> U64 { let x = 5; return x; }");
-        assert!(out.diagnostics.iter().any(|d| d.id == "AX-PARSE-010"));
+    fn accepts_unannotated_local_but_not_an_empty_annotation() {
+        ok("fn f(y: U64) -> U64 { let x = y; return x; }");
+        assert!(!parse("fn f() -> Bool { let x: = true; return x; }")
+            .diagnostics
+            .is_empty());
     }
 
     #[test]
