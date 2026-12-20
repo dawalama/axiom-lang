@@ -229,6 +229,15 @@ fn lex_with_repairs(
                 // Only fix tokens at lexer boundaries. Quoted data, comments
                 // and the ordinary != operator must remain byte-for-byte intact.
                 if let Some(changes) = edits.as_mut() {
+                    if rest.starts_with("==>") {
+                        tokens.push(Token {
+                            tok: Tok::Punct("==>"),
+                            span: Span::new(i, i + 3, line, col),
+                        });
+                        i += 3;
+                        col += 3;
+                        continue;
+                    }
                     let replacement = if rest.starts_with("&&") {
                         Some((2, "and"))
                     } else if rest.starts_with("||") {
@@ -399,12 +408,29 @@ pub fn fix_syntax(source: &str) -> Result<(String, Vec<String>), Vec<Diagnostic>
     }
     let mut parser = Parser::new(tokens, None);
     parser.edits = Some(edits);
-    parser.parse_program();
+    let program = parser.parse_program();
     if !parser.diagnostics.is_empty() {
         return Err(parser.diagnostics);
     }
     let mut edits = parser.edits.unwrap();
-    edits.sort_by_key(|(span, _)| span.start);
+    // A lowercase primitive spelling might be a user-defined type. A single
+    // file cannot resolve imported declarations, so leave those names alone.
+    if program.imports.is_empty() {
+        for (span, canonical) in parser.type_edits {
+            let original = &source[span.start as usize..span.end as usize];
+            let declared = program.items.iter().any(|item| match item {
+                Item::Struct(s) => s.name == original,
+                Item::Enum(e) => e.name == original,
+                Item::TypeAlias(t) => t.name == original,
+                Item::Fn(_) => false,
+            });
+            if !declared {
+                edits.push((span, canonical.into()));
+            }
+        }
+    }
+    // Insert the implication's opening parenthesis before repairing a leading !.
+    edits.sort_by_key(|(span, _)| (span.start, span.end));
     let mut fixed = String::with_capacity(source.len());
     let mut descriptions = Vec::new();
     let mut cursor = 0;
@@ -438,6 +464,7 @@ struct Parser {
     file: Option<String>,
     diagnostics: Vec<Diagnostic>,
     edits: Option<Vec<(Span, String)>>,
+    type_edits: Vec<(Span, &'static str)>,
 }
 
 impl Parser {
@@ -449,6 +476,7 @@ impl Parser {
             file,
             diagnostics: Vec::new(),
             edits: None,
+            type_edits: Vec::new(),
         }
     }
 
@@ -940,6 +968,16 @@ impl Parser {
             }
             Tok::Ident(name) => {
                 self.bump();
+                if self.edits.is_some() && !name.bytes().any(|b| b.is_ascii_uppercase()) {
+                    if let Some(canonical) = [
+                        "U8", "U32", "U64", "I64", "F64", "Bool", "Str", "Bytes", "Unit",
+                    ]
+                    .into_iter()
+                    .find(|ty| ty.eq_ignore_ascii_case(&name))
+                    {
+                        self.type_edits.push((start, canonical));
+                    }
+                }
                 match name.as_str() {
                     "List" | "Option" => {
                         self.expect_punct("[")?;
@@ -1158,6 +1196,13 @@ impl Parser {
                     decreases = Some(expr);
                 } else {
                     break;
+                }
+                if self.edits.is_some() && self.check_punct(";") {
+                    let semi = self.bump();
+                    self.edits
+                        .as_mut()
+                        .unwrap()
+                        .push((semi.span, String::new()));
                 }
             }
             let body = self.parse_block()?;
@@ -1518,7 +1563,19 @@ impl Parser {
     // -- expressions --------------------------------------------------------
 
     fn parse_expr(&mut self) -> Expr {
-        self.parse_binary(1)
+        let mut start = self.peek().span;
+        let mut expr = self.parse_binary(1);
+        // Recovery only. Implication binds more loosely than "or". Chained
+        // implications A ==> B ==> C become (not A) or (not B) or C.
+        while let Some(operator) = self.eat_punct("==>") {
+            let edits = self.edits.as_mut().expect("recovery-only token");
+            start.end = start.start;
+            edits.push((start, "not (".into()));
+            edits.push((operator.span, ") or ".into()));
+            start = self.peek().span;
+            expr = self.parse_binary(1);
+        }
+        expr
     }
 
     fn peek_binop(&self) -> Option<(BinOp, u8)> {
@@ -1966,6 +2023,41 @@ mod tests {
         );
         assert!(fix_syntax("fn f(x: Bool) -> Bool { return x!; }").is_err());
         assert!(fix_syntax("fn f(x: Bool) -> Bool { return x & !x; }").is_err());
+    }
+
+    #[test]
+    fn repair_preserves_custom_type_names_and_imports() {
+        for source in [
+            "fn f(x: bool) -> bool { return x; } type bool = U64;",
+            "struct bool { flag: Bool } fn f(x: bool) -> bool { return x; }",
+            "enum bool { True, False } fn f(x: bool) -> bool { return x; }",
+            r#"import "types.ax"; fn f(x: bool) -> bool { return x; }"#,
+        ] {
+            assert_eq!(fix_syntax(source).unwrap(), (source.to_owned(), Vec::new()));
+        }
+        let source = "fn f(bool: u8) -> Option[u8] { let a: bool = true; return Some(bool); }";
+        assert_eq!(
+            fix_syntax(source).unwrap().0,
+            "fn f(bool: U8) -> Option[U8] { let a: Bool = true; return Some(bool); }"
+        );
+    }
+
+    #[test]
+    fn repair_loop_clauses_and_implication_only_at_expression_boundaries() {
+        let source = "fn f(a: Bool, b: Bool) -> Bool {
+            while (false) invariant (!a || b ==> a ==> b); decreases (0); {}
+            return a != b;
+        }";
+        assert!(!parse(source).diagnostics.is_empty());
+        let (fixed, _) = fix_syntax(source).unwrap();
+        assert!(
+            fixed.contains("not ( not a  or  b ) or  not (a ) or  b"),
+            "{fixed}"
+        );
+        assert!(fixed.contains("return a != b;"));
+        assert_eq!(fix_syntax(&fixed).unwrap(), (fixed, Vec::new()));
+        assert!(fix_syntax("fn f() -> Bool { return true ==> ; }").is_err());
+        assert!(fix_syntax("fn f() -> Bool { return true;; }").is_err());
     }
 
     #[test]

@@ -236,3 +236,11 @@ The [four-ticket pilot and independent Opus review](LRU_PILOT.md) cover a new re
 **Evidence.** All six peer first responses pass. All four Axiom first responses fail. The template delivers 2/2 after a public repair and ordinary bodies deliver 1/2. A verified draft selected the smallest greater value, which violated the first-match requirement. All three successful Axiom drafts admit a mutation that counts ties. No counter bound was used.
 
 **Decision.** Preserve the checkpoint and keep the score separate from replays. Treat this as development work. Axiom still requires more repair on this sample. Continue measuring how well specifications distinguish plausible wrong answers, and retain private behavioral checks even for programs that prove.
+
+## Review 12 · 20 December 2026 · first-response failure analysis
+
+**Hypothesis.** Mechanical syntax repair and verified loop bounds can recover useful drafts while preserving the original proof obligations. [First-response analysis](FIRST_ATTEMPT.md) separates original grades, diagnostic replays and a fresh median-filter study.
+
+**Reviews 10–12 together.** Nine of 16 Axiom drafts stop at parsing or typing, four at proof and one at public behavior. The other two pass. On 12 development drafts the combined assistance recovers seven additional successes. On four fresh median-filter drafts it recovers zero. The examples reveal recurring friction when models express conditional values and when loop proofs require relations between variables. A correct algorithm still needs behavioral clauses strong enough to constrain the choices that matter.
+
+**Decision.** Keep the fixer opt-in. Retain ordinary bodies as the default and investigate conditional expressions as a general language feature. Compare against the same task with a statement-based example, track first-response accuracy separately from assisted results and require negative checks for lazy branches. Keep held-out examples independent of the syntax design.

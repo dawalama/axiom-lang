@@ -65,7 +65,9 @@ if __name__ == "__main__":
     p.add_argument("root", type=Path)
     p.add_argument("out", type=Path)
     tasks = p.add_mutually_exclusive_group()
-    tasks.add_argument("--task", choices=("runs", "records", "greater"), default="runs")
+    tasks.add_argument(
+        "--task", choices=("runs", "records", "greater", "median"), default="runs"
+    )
     tasks.add_argument("--records", dest="task", action="store_const", const="records")
     args = p.parse_args()
     replay(args.root, args.out, args.task)

@@ -33,9 +33,25 @@ Examples
 [5,5,6,9] -> [6,6,9,0]
 Values range from 0 through 65535. No input mutation, I/O, imports or external dependencies."""
 GREATER_PUBLIC = [([2, 1, 2, 4, 3], [4, 2, 4, 0, 0]), ([5, 5, 6, 9], [6, 6, 9, 0])]
-SPECS = {"runs": SPEC, "records": RECORDS_SPEC, "greater": GREATER_SPEC}
-EXAMPLES = {"runs": PUBLIC, "records": RECORDS_PUBLIC, "greater": GREATER_PUBLIC}
-SEEDS = {"runs": 29013, "records": 37917, "greater": 51823}
+MEDIAN_SPEC = """Apply a three-point median filter to a list of at most 16 unsigned integers. Return a list of the same length. Keep the first and last values unchanged. Each interior value becomes the middle value after sorting its original left neighbor, itself and its original right neighbor, counting duplicates. Lists shorter than three are unchanged.
+Examples
+[1,9,2,8,3] -> [1,2,8,3,3]
+[7,7,0,7] -> [7,7,7,7]
+Values range from 0 through 65535. No input mutation, I/O, imports or external dependencies."""
+MEDIAN_PUBLIC = [([1, 9, 2, 8, 3], [1, 2, 8, 3, 3]), ([7, 7, 0, 7], [7, 7, 7, 7])]
+SPECS = {
+    "median": MEDIAN_SPEC,
+    "runs": SPEC,
+    "records": RECORDS_SPEC,
+    "greater": GREATER_SPEC,
+}
+EXAMPLES = {
+    "median": MEDIAN_PUBLIC,
+    "runs": PUBLIC,
+    "records": RECORDS_PUBLIC,
+    "greater": GREATER_PUBLIC,
+}
+SEEDS = {"median": 63749, "runs": 29013, "records": 37917, "greater": 51823}
 HEAD = """pub fn calculate(xs: List[U64]) -> List[U64]
     requires (list_len(xs) <= 16)
     ensures (list_len(xs) != 0 or list_len(result) == 0)
@@ -76,6 +92,11 @@ KEYS = ("setup", "facts", "step", "finish")
 
 
 def expected(xs, task="runs"):
+    if task == "median":
+        return [
+            x if i == 0 or i + 1 == len(xs) else sorted(xs[i - 1 : i + 2])[1]
+            for i, x in enumerate(xs)
+        ]
     if task == "greater":
         return [next((y for y in xs[i + 1 :] if y > x), 0) for i, x in enumerate(xs)]
     if task == "records":
@@ -350,12 +371,22 @@ if __name__ == "__main__":
     tasks.add_argument("--task", choices=SPECS, default="runs")
     tasks.add_argument("--records", dest="task", action="store_const", const="records")
     parser.add_argument("--bounds", action="store_true")
+    parser.add_argument(
+        "--first-only",
+        action="store_true",
+        help="Report only turn zero, without claiming a completed repair history",
+    )
     args = parser.parse_args()
+    if args.first_only and args.action != "report":
+        parser.error("--first-only applies to report")
+    turns = (
+        ([0] if args.first_only else [0, 1]) if args.action == "report" else [args.turn]
+    )
     rows = []
     for model in args.models:
         for arm in args.arms:
             root = args.root / model / arm
-            for turn in [0, 1] if args.action == "report" else [args.turn]:
+            for turn in turns:
                 msg = request(root, turn, args.task)
                 if msg is None:
                     continue
@@ -376,4 +407,6 @@ if __name__ == "__main__":
                     validate(folder, row, model, arm, turn, args.bounds, args.task)
                     rows.append(row)
     if args.action == "report":
-        (args.root / "report.json").write_text(json.dumps(rows, indent=2) + "\n")
+        (args.root / ("first.json" if args.first_only else "report.json")).write_text(
+            json.dumps(rows, indent=2) + "\n"
+        )

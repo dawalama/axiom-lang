@@ -132,3 +132,5 @@ See the [four-ticket LRU pilot](LRU_PILOT.md) for the separate sequential benchm
 See the [order and algorithm transfer probes](TRANSFER.md) for Tinfoil inference, the two-ticket interval experiment and separate contract controls.
 
 See the [sequence experiments](SEQUENCE.md) for local type inference, structured loops and optional checked counter bounds.
+
+See [first-response analysis](FIRST_ATTEMPT.md) for the failure categories, mechanical repair replay and fresh median filter.

@@ -2399,3 +2399,21 @@ fn while_entry_guard_preserves_initial_values_only_when_skipped() {
         );
     }
 }
+
+#[test]
+fn repaired_implication_preserves_guards_and_truth_conditions() {
+    let program = "fn check(a: Bool, b: Bool, c: Bool, x: Option[U64]) -> bool
+        ensures (result == (not (a or b) or not c or a))
+        ensures (is_some(x) ==> unwrap_some(x) == unwrap_some(x))
+    { return a || b ==> c ==> a; }";
+    let (fixed, _) = axiom_parser::fix_syntax(program).unwrap();
+    let ok = verify_source(&fixed);
+    assert!(!ok.has_errors(), "{:?}", ok.diagnostics);
+    let wrong = program.replace("c ==> a;", "c ==> b;");
+    let bad = verify_source(&axiom_parser::fix_syntax(&wrong).unwrap().0);
+    assert!(
+        bad.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+        "{:?}",
+        bad.diagnostics
+    );
+}

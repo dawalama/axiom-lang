@@ -153,3 +153,47 @@ class Sequence(unittest.TestCase):
                     result[stack.pop()] = x
                 stack.append(i)
             self.assertEqual(result, ys)
+
+    def test_median_matches_sum_minus_extremes(self):
+        from sequence_probe import MEDIAN_PUBLIC
+
+        data = cases("median")
+        self.assertGreater(len(data), 4000)
+        for xs, ys in MEDIAN_PUBLIC:
+            self.assertEqual(expected(xs, "median"), ys)
+        for _, (xs,), ys in data:
+            self.assertNotIn(xs, [x for x, _ in MEDIAN_PUBLIC])
+            out = xs.copy()
+            for i, window in enumerate(zip(xs, xs[1:], xs[2:]), 1):
+                out[i] = sum(window) - min(window) - max(window)
+            self.assertEqual(ys, out)
+
+    def test_replay_rejects_incomplete_evidence(self):
+        from first_attempt import stage
+        from sequence_probe import HEAD
+
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            source = HEAD + "return xs;\n}"
+            with self.assertRaises(ValueError):
+                stage(folder, "changed declaration")
+            with patch("first_attempt.inspect", return_value="rejected"):
+                for code, ids in [
+                    (None, ["AX-PROOF-006"]),
+                    (1, []),
+                    (1, ["AX-PROOF-006", "AX-SMT-005"]),
+                ]:
+                    check = dict(
+                        exit_code=code,
+                        result=dict(
+                            diagnostics=[dict(id=i, severity="error") for i in ids]
+                        ),
+                    )
+                    (folder / "check.json").write_text(json.dumps(check))
+                    with self.assertRaises(ValueError):
+                        stage(folder, source)
+            with (
+                patch("first_attempt.inspect", return_value="audit_incomplete"),
+                self.assertRaises(ValueError),
+            ):
+                stage(folder, source)

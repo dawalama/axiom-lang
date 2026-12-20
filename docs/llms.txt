@@ -113,8 +113,12 @@ directly. Generated guards have no editable source span.
 
 - All proof runs require Z3. In dev, `--no-proofs` explicitly skips SMT verification.
 - Preview mechanical edits with `axiomc fix file.ax --format=json`. The fixer can close
-  generic types with `]`, remove a trailing semicolon after a control block, remove
-  `mut` from a binding, translate `!`, `&&` and `||` to `not`, `and` and `or`, and expand a standalone increment. It leaves the file
+  generic types with `]`, remove trailing semicolons after control blocks or loop clauses,
+  remove `mut` from a binding, and expand a standalone increment. It translates
+  `!`, `&&` and `||` to `not`, `and` and `or`. In repair mode, `A ==> B` becomes
+  `not (A) or B`. Implication binds more loosely than `or` and groups from the right.
+  Lowercase primitive type names such as `bool` are capitalized in type positions
+  unless the file imports declarations or defines that name. The fixer leaves the file
   alone unless you pass `--in-place`. If syntax errors remain, it rejects the edits.
   Status `parsed` means syntax only. Check the edited source under verified-release.
 - For a short repair cycle, use `axiomc check file.ax --profile=verified-release --format=agent`.
