@@ -18,22 +18,28 @@ earlier cases separately from lost builds.
 
 ## Measure a specification-first workflow
 
-[decisions.py](decisions.py) compares two ways to write a decision function in
+[decisions.py](decisions.py) compares three ways to write a decision function in
 Axiom with a Python function. Run it with an Axiom build that supports conditional
 values, such as [46aeb6f](https://github.com/dawalama/axiom-lang/commit/46aeb6f763e0e27fea287e930b4f313d731500c8).
 Use the Tinfoil environment below for generation. Keep provider credentials out
 of the offline grader. Both environments need the same compiler binary and
 run directory.
 
-- **Joint** asks for the result rule and implementation in one response.
-- **Separate** asks for an exact result expression first. The grader proves it
-  against a separately authored policy, then inserts the accepted expression
-  into the implementation prompt and contract. The body cannot replace it.
-- **Python** asks for a complete function. All workflows allow one corrective
-  call per trial, including a correction at the rule stage.
+A rule states the required output. The implementation computes it. For example,
+the shipping rule says the cheaper affordable carrier wins, even if both
+carriers fit the budget.
 
-Both Axiom arms use the same expression subset, independent policy proof and
-strict implementation proof. The compiled functions and Python run against
+- **Axiom, one reply** asks the model for both the rule and the implementation.
+- **Axiom, two replies** asks for the rule first. The runner checks and locks
+  it before asking the same model for the implementation.
+- **Axiom, rule supplied** gives the model a fixed, independently written
+  contract and asks only for the implementation.
+- **Python** asks for a complete function in one reply.
+
+Every workflow allows one additional repair call per trial. All Axiom answers
+use the same expression subset. The first two workflows prove the generated
+rule against the independent contract. The third verifies the implementation
+directly against that contract. The compiled functions and Python run against
 10,000 inputs per task. A single surrounding code fence is accepted. Responses
 with surrounding prose fail the requested format. A separate check extracts
 Python blocks from rejected answers without changing the scores.
@@ -48,7 +54,7 @@ python3 -B decisions.py grade runs/decisions
 ```
 
 In the offline grader, run `python3 -B decisions.py report runs/decisions`.
-It checks the full 24-trial matrix, regrades submissions and emits aggregate
+It checks the full 32-trial matrix, regrades submissions and emits aggregate
 counts for each model, task and workflow. Verification evidence stays with
 the source. Review surviving mutations before interpreting a proof.
 Use the total input and output tokens across all trials divided by final

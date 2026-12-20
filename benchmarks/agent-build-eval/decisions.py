@@ -14,7 +14,7 @@ from run import save
 from verify_artifacts import compiler_digest, inspect
 
 MODELS = ("gemma4-31b", "gpt-oss-120b")
-ARMS = ("joint", "separate", "python")
+ARMS = ("joint", "separate", "provided", "python")
 TASKS = {
     "badge": """A badge grants access at minute a if the building is open and the badge has not expired. Opening minute b is included, closing minute c excluded. If b > c the open interval wraps past midnight. Equal endpoints mean closed all day. The badge is valid through minute t inclusive. Every minute must be in 0..1439. Return 1 for access or 0 for denial, including if any input is invalid.""",
     "shipping": """Two carriers offer delivery. Carrier 1 charges a plus surcharge c. Carrier 2 charges b. Choose the cheapest affordable carrier, breaking ties in favor of carrier 1. A price is affordable when at most budget t. Return 1 or 2 for that carrier or 0 if neither qualifies. Use mathematical prices even if a + c exceeds the largest input.""",
@@ -37,6 +37,12 @@ def prompt(task, phase, rule=None):
             intro + "Python 3. Write def calculate(a, b, c, t): returning an integer."
         )
     intro += CARD + "\n" + HEADER + "\n"
+    if phase == "provided":
+        return (
+            intro
+            + POLICY[task]
+            + "\nThe contract above is fixed. Implement this function. Output only the expression replacing VALUE in return VALUE;"
+        )
     if phase == "rule":
         return (
             intro
@@ -69,7 +75,7 @@ def generate(item):
     print(folder, flush=True)
 
 
-# Independent requirements. The model never receives these or the case oracle.
+# Independent requirements. Only the provided arm sees the policy. No arm sees the case oracle.
 POLICY = {
     "shipping": """ensures ((result == 0) == ((a > t or c > t - a) and b > t))
 ensures ((result == 1) == (a <= t and c <= t - a and a <= b and c <= b - a))
@@ -127,7 +133,7 @@ def parse_answer(phase, answer):
             raise grade.Rejected(
                 "Use only an expression in the specified subset with and, or, not. Check parentheses on every if. No header or statements."
             )
-    return (parts[0] if phase != "body" else None), (
+    return (parts[0] if phase in ("joint", "rule") else None), (
         parts[-1] if phase != "rule" else None
     )
 
@@ -176,7 +182,10 @@ def evaluate(folder, task, phase, answer, rule):
         source = body
     else:
         language = "axiom"
-        source = f"{HEADER}\nensures (result == ({rule}))\n{{ return {body}; }}\n"
+        contract = (
+            POLICY[task] if phase == "provided" else f"ensures (result == ({rule}))"
+        )
+        source = f"{HEADER}\n{contract}\n{{ return {body}; }}\n"
         verify(folder, source, "implementation")
     with tempfile.TemporaryDirectory() as tmp:
         cwd = Path(tmp)

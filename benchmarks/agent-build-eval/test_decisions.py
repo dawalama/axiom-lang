@@ -56,6 +56,23 @@ class Decisions(unittest.TestCase):
                 [c.args[2] for c in evaluate.call_args_list], ["rule", "rule"]
             )
 
+    def test_supplied_rule_is_visible_only_in_implementation_only_workflow(self):
+        for task, policy in d.POLICY.items():
+            self.assertIn(policy, d.prompt(task, "provided"))
+            for phase in ("joint", "rule", "body", "python"):
+                self.assertNotIn(policy, d.prompt(task, phase, "1"))
+        self.assertEqual(d.parse_answer("provided", "1"), (None, "1"))
+        with self.assertRaises(d.grade.Rejected):
+            d.parse_answer("provided", "ensures (true) { return 1; }")
+
+    @unittest.skipUnless(d.grade.AX.is_file(), "requires compiled Axiom")
+    def test_supplied_contract_cannot_be_replaced_by_an_answer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(d.grade.Rejected, "AX-PROOF-001"):
+                d.evaluate(Path(tmp), "shipping", "provided", "1", "1")
+            source = (Path(tmp) / "implementation" / "solution.ax").read_text()
+            self.assertIn(d.POLICY["shipping"], source)
+
     def test_expected_values(self):
         shipping = dict((k, v) for _, k, v in d.cases("shipping"))
         self.assertEqual(len(shipping), 10000)
