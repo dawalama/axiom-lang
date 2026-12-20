@@ -837,6 +837,15 @@ impl Parser {
         e.id = self.next_id();
         e.span.end = e.span.start;
         match &mut e.kind {
+            ExprKind::If {
+                cond,
+                then_value,
+                else_value,
+            } => {
+                self.mark_generated(cond);
+                self.mark_generated(then_value);
+                self.mark_generated(else_value);
+            }
             ExprKind::Field { base, .. } => self.mark_generated(base),
             ExprKind::Call { callee, args } => {
                 self.mark_generated(callee);
@@ -1838,10 +1847,51 @@ impl Parser {
         expr
     }
 
+    fn parse_if_value(&mut self, start: Span, id: NodeId) -> Option<Expr> {
+        self.expect_punct("(")?;
+        let cond = Box::new(self.parse_expr());
+        self.expect_punct(")")?;
+        self.expect_punct("{")?;
+        let then_value = Box::new(self.parse_expr());
+        self.expect_punct("}")?;
+        if self.eat_kw("else").is_none() {
+            self.error(
+                "AX-PARSE-001",
+                "an if expression needs an else value",
+                self.peek().span,
+            );
+            return None;
+        }
+        let (else_value, end) = if let Some(next) = self.eat_kw("if") {
+            let id = self.next_id();
+            let nested = self.parse_if_value(next.span, id)?;
+            let end = nested.span;
+            (nested, end)
+        } else {
+            self.expect_punct("{")?;
+            let value = self.parse_expr();
+            (value, self.expect_punct("}")?.span)
+        };
+        Some(Expr {
+            id,
+            span: start.merge(end),
+            kind: ExprKind::If {
+                cond,
+                then_value,
+                else_value: Box::new(else_value),
+            },
+        })
+    }
+
     fn parse_primary(&mut self) -> Expr {
         let token = self.peek().clone();
         let id = self.next_id();
         match token.tok {
+            Tok::Kw("if") => {
+                self.bump();
+                self.parse_if_value(token.span, id)
+                    .unwrap_or_else(|| self.error_expr(token.span, id))
+            }
             Tok::Int(value) => {
                 self.bump();
                 Expr {

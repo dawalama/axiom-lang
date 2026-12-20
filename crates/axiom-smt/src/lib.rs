@@ -1495,6 +1495,15 @@ impl<'a> Builder<'a> {
             }
             Op::Struct(name, fields) => self.translate_struct_lit(name, fields, &ty),
             Op::Constructor(_, variant, payload) => self.translate_ctor(variant, payload, &ty),
+            Op::If(cond, then_value, else_value) => {
+                let guard = self.translate(cond).smt;
+                let yes = self.translate_guarded(&guard, then_value, None);
+                let no = self.translate_guarded(&format!("(not {guard})"), else_value, None);
+                Term {
+                    smt: format!("(ite {guard} {yes} {no})"),
+                    ty,
+                }
+            }
             Op::Binary(BinOp::And, width, left, right) => {
                 return self.translate_binary(BinOp::And, width, left, right, &ty, parts)
             }
@@ -1626,6 +1635,25 @@ impl<'a> Builder<'a> {
         sym
     }
 
+    // Obligations are checked on the selected path. Facts learned from a
+    // conditional call hold only on that path, even after the expression joins.
+    fn translate_guarded(
+        &mut self,
+        guard: &str,
+        expr: &Expr,
+        parts: Option<&mut Vec<Conjunct>>,
+    ) -> String {
+        let mark = self.assumptions.len();
+        self.assume(guard);
+        let result = self.translate_recording(expr, parts).smt;
+        let facts = self.assumptions.split_off(mark + 1);
+        self.assumptions.truncate(mark);
+        for fact in facts {
+            self.assume(&format!("(=> {guard} {fact})"));
+        }
+        result
+    }
+
     fn translate_binary(
         &mut self,
         op: BinOp,
@@ -1642,17 +1670,7 @@ impl<'a> Builder<'a> {
                 BinOp::Or => format!("(not {l})"),
                 _ => unreachable!(),
             };
-            let mark = self.assumptions.len();
-            self.assume(&guard);
-            let r = self.translate_recording(right, parts).smt;
-            // Keep any assumptions produced while translating `right` (such as
-            // pure callee postconditions), but strictly guard them by `guard` so
-            // they never leak into paths where `right` is not evaluated.
-            let rhs_assumptions = self.assumptions.split_off(mark + 1);
-            self.assumptions.truncate(mark);
-            for a in rhs_assumptions {
-                self.assume(&format!("(=> {guard} {a})"));
-            }
+            let r = self.translate_guarded(&guard, right, parts);
             let smt = match op {
                 BinOp::And => format!("(and {l} {r})"),
                 BinOp::Or => format!("(or {l} {r})"),

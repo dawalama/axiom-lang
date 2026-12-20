@@ -1613,3 +1613,106 @@ fn edges() -> Unit {
     assert_eq!(report["spec_approval_required"], true);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn conditional_values_are_lazy_in_contracts_and_compiled_code() {
+    let dir = unique_temp_dir("if_value");
+    let src = r#"
+fn distance(a: U64, b: U64) -> U64
+    ensures (result == (if (a >= b) { a - b } else { b - a }))
+{
+    return if (a < b) { b - a } else { a - b };
+}
+fn valid(x: U64) -> Bool = if (x == 0) { false } else { 8 / x > 0 };
+pub fn price(x: U64) -> U64
+    ensures (result == (if (x == 0) { 1 } else if (x <= 8) { 2 } else { 3 }))
+{
+    let tier: U64 = if (valid(x)) { 2 } else if (x == 0) { 1 } else { 3 };
+    return tier;
+}
+@test
+fn examples() -> Unit {
+    assert(distance(0, 9) == 9);
+    assert(distance(9, 0) == 9);
+    assert(price(0) == 1);
+    assert(price(8) == 2);
+    assert(price(9) == 3);
+    return ();
+}
+"#;
+    let invoke = |args: &[&str]| {
+        Command::new(axiomc())
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    fs::write(dir.join("rules.ax"), src).unwrap();
+    for cmd in ["check", "test"] {
+        let out = invoke(&[cmd, "rules.ax", "--profile=verified-release"]);
+        assert!(out.status.success(), "{out:?}");
+    }
+    let out = invoke(&[
+        "audit",
+        "--mutations",
+        "rules.ax",
+        "--profile=verified-release",
+        "--format=json",
+    ]);
+    assert!(out.status.success(), "{out:?}");
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["mutants_inconclusive"], 0);
+    assert!(report["mutants_total"].as_u64().unwrap() >= 5);
+    fs::write(dir.join("changed.ax"), src.replace("x <= 8", "x <= 7")).unwrap();
+    let out = invoke(&["diff", "rules.ax", "changed.ax", "--format=json"]);
+    assert_eq!(out.status.code(), Some(1));
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["spec_approval_required"], true);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn conditional_values_reject_invalid_or_unsafe_branches() {
+    let dir = unique_temp_dir("if_value_errors");
+    let invalid = [
+        ("fn f(b: Bool) -> U64 { return if (b) { 1 }; }", "AX-PARSE-"),
+        ("fn f(b: Bool) -> U64 { return if (b) { 1 } else { false }; }", "AX-TYPE-"),
+        ("fn f(x: U64) -> U64 { return if (x) { 1 } else { 0 }; }", "AX-TYPE-"),
+        ("fn f(b: Bool, x: U64) -> U64 { return if (b) { 0 } else { 9 / x }; }", "AX-PROOF-003"),
+        ("fn f(x: U64) -> U64 { return if (x == 0) { x - 1 } else { 0 }; }", "AX-PROOF-006"),
+        ("fn safe(x: U64) -> U64 requires (x > 0) { return x; } fn f(x: U64) -> U64 { return if (x == 0) { safe(x) } else { 0 }; }", "AX-PROOF-002"),
+        ("fn f(b: Bool) -> Bool = if (b) { true } else { f(b) };", "AX-PROOF-010"),
+        ("fn f(b: Bool) -> Bool = if (b) { true } else { clock_now() > 0 };", "AX-CAP-002"),
+        // An early return from `x?` establishes is_some(x) only on the selected path.
+        (
+            "fn f(b: Bool, x: Option[U64]) -> Option[U64] ensures (b or is_some(result)) {
+                let n: U64 = if (b) { x? } else { 0 };
+                return x;
+            }",
+            "AX-PROOF-001",
+        ),
+        (
+            "fn f(b: Bool) -> U64 { return if (b) { 0 } else { 18446744073709551615 + 1 }; }",
+            "AX-PROOF-006",
+        ),
+    ];
+    for (src, code) in invalid {
+        fs::write(dir.join("bad.ax"), src).unwrap();
+        let out = Command::new(axiomc())
+            .current_dir(&dir)
+            .args([
+                "check",
+                "bad.ax",
+                "--profile=verified-release",
+                "--format=json",
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1), "{src}: {out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains(code),
+            "{src}: {out:?}"
+        );
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
