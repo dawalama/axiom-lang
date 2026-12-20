@@ -8,14 +8,14 @@ from sequence_probe import MODELS, read, behavior, digest, request, render
 from verify_artifacts import compiler_digest
 
 
-def replay(root, out, records=False):
+def replay(root, out, task="runs"):
     rows = []
     out.mkdir(parents=True)
     for model in MODELS:
         for arm in ("axiom", "loop"):
             for turn in (0, 1):
                 d = root / model / arm / str(turn)
-                msg = request(d.parent, turn, records)
+                msg = request(d.parent, turn, task)
                 if msg is None:
                     continue
                 grade = read(d / "grade.json")
@@ -49,7 +49,7 @@ def replay(root, out, records=False):
                         mutations=audit["mutants_total"],
                     )
                     row["status"], _ = behavior(
-                        "axiom", (folder / "solution.ax").read_text(), row, records
+                        "axiom", (folder / "solution.ax").read_text(), row, task
                     )
                 else:
                     row["status"] = "unproved"
@@ -64,6 +64,8 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("root", type=Path)
     p.add_argument("out", type=Path)
-    p.add_argument("--records", action="store_true")
+    tasks = p.add_mutually_exclusive_group()
+    tasks.add_argument("--task", choices=("runs", "records", "greater"), default="runs")
+    tasks.add_argument("--records", dest="task", action="store_const", const="records")
     args = p.parse_args()
-    replay(args.root, args.out, args.records)
+    replay(args.root, args.out, args.task)

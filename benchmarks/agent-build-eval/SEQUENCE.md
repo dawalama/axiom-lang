@@ -45,3 +45,23 @@ python3 -B sequence_recheck.py runs/example runs/example-recheck
 ```
 
 Add `--records` to each command in a separate directory for the second task. To test the optional bound search during a fresh study, pass `--bounds` to both grade commands and the report command. Generation reads the public verdict. A successful assisted attempt uses no model repair. Use sequence_replay.py with the original binary and sequence_recheck.py for an independently labeled compiler replay. For one file, run `python3 -B loop_bounds.py path/to/input.ax runs/proposals`. Review the audit even when a candidate proves.
+
+## Held-out task · next greater value
+
+This study uses compiler checkpoint `ae61f53`, Axiom 0.9.1, SHA-256 `33075076a1e583250577edc1dba7eb98b6bfb6e5bf75e493a328f1331e3f7e76`, with Z3 5.5.0. The task and oracle were added after the compiler checkpoint. The runner SHA-256 was `d3fd64421254e2b5c09fb5b0cb3c9b325bc08b474f4adc48ace40de4165f0f86` before generation. No compiler, template, guide or repair changes were made in response to this task. All ten submissions and four repairs were generated afresh through Tinfoil.
+
+For each input element, return the first strictly greater value to its right, or zero if there is none. This tests lookup, ordering and ties outside the counting tasks. It shares the bounded list interface and input distribution with the preceding studies. A forward scan and an independent monotone stack agree on all 4,051 private inputs. Grades below count the two models, with one history each. The [attempt records](results/greater.json) preserve prompt and response hashes, proof status where applicable, token counts and grading outcomes.
+
+| Interface | First response | After at most one repair |
+| --- | ---: | ---: |
+| Python | 2/2 | 2/2 |
+| Rust | 2/2 | 2/2 |
+| TypeScript | 2/2 | 2/2 |
+| Axiom body | 0/2 | 1/2 |
+| Axiom loop template | 0/2 | 2/2 |
+
+Gemma corrected a Boolean operator in the ordinary body. GPT-OSS retained an unsupported implication operator in its repair. Both template repairs passed. The optional bound search was enabled and contributed no accepted invariant. The experiment gives no evidence about that rule's effectiveness on other tasks.
+
+Gemma's initial template solution passed strict verification and returned `[3,2,3,0,0]` for `[2,1,2,4,3]`. The expected output is `[4,2,4,0,0]`. It chose the smallest greater value. Public feedback identified the discrepancy and triggered repair. The fixed empty-input contract says nothing about firstness or ties. Changing strict comparison to inclusive comparison survived mutation testing in all three successful Axiom drafts. The sample supports continued testing with explicit behavioral checks. First-response parity remains unproven.
+
+For reproduction, use the generation, grading and report commands above in a new root with `--task greater --bounds` on each command. The two earlier tasks are selectable as `--task runs` and `--task records`. The original `--records` option remains available.

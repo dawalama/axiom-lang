@@ -27,6 +27,15 @@ Examples
 [0,0,1] -> [1,1,2]
 Values range from 0 through 65535. No input mutation, I/O, imports or external dependencies."""
 RECORDS_PUBLIC = [([4, 4, 9, 8, 10, 2], [1, 1, 2, 2, 3, 3]), ([0, 0, 1], [1, 1, 2])]
+GREATER_SPEC = """Given at most 16 unsigned integers, return a list of the same length. For each position, output the first value strictly greater than the current one anywhere to its right. Output 0 at that position if no such value exists. Return an empty list for empty input.
+Examples
+[2,1,2,4,3] -> [4,2,4,0,0]
+[5,5,6,9] -> [6,6,9,0]
+Values range from 0 through 65535. No input mutation, I/O, imports or external dependencies."""
+GREATER_PUBLIC = [([2, 1, 2, 4, 3], [4, 2, 4, 0, 0]), ([5, 5, 6, 9], [6, 6, 9, 0])]
+SPECS = {"runs": SPEC, "records": RECORDS_SPEC, "greater": GREATER_SPEC}
+EXAMPLES = {"runs": PUBLIC, "records": RECORDS_PUBLIC, "greater": GREATER_PUBLIC}
+SEEDS = {"runs": 29013, "records": 37917, "greater": 51823}
 HEAD = """pub fn calculate(xs: List[U64]) -> List[U64]
     requires (list_len(xs) <= 16)
     ensures (list_len(xs) != 0 or list_len(result) == 0)
@@ -66,17 +75,19 @@ return out;
 KEYS = ("setup", "facts", "step", "finish")
 
 
-def expected(xs, records=False):
-    if records:
+def expected(xs, task="runs"):
+    if task == "greater":
+        return [next((y for y in xs[i + 1 :] if y > x), 0) for i, x in enumerate(xs)]
+    if task == "records":
         return [
             len({max(xs[: i + 1]) for i in range(end)}) for end in range(1, len(xs) + 1)
         ]
     return [len(list(g)) for _, g in groupby(xs)]
 
 
-def cases(records=False):
+def cases(task="runs"):
     inputs = {xs for n in range(8) for xs in product((0, 1, 65535), repeat=n)}
-    rng = random.Random(37917 if records else 29013)
+    rng = random.Random(SEEDS[task])
     for _ in range(768):
         vals = []
         for i in range(rng.randint(8, 16)):
@@ -84,13 +95,13 @@ def cases(records=False):
         inputs.add(tuple(vals))
     inputs.update([(0,) * 16, (65535,) * 16, (1, 2) * 8])
     return [
-        ("private", [list(xs)], expected(xs, records))
+        ("private", [list(xs)], expected(xs, task))
         for xs in sorted(inputs)
-        if list(xs) not in [x for x, _ in (RECORDS_PUBLIC if records else PUBLIC)]
+        if list(xs) not in [x for x, _ in EXAMPLES[task]]
     ]
 
 
-def prompt(arm, records=False):
+def prompt(arm, task="runs"):
     lang = "axiom" if arm == "loop" else arm
     direction = "Return only the body statements. The header and closing brace or Python indentation are supplied."
     if arm == "loop":
@@ -98,7 +109,7 @@ def prompt(arm, records=False):
     return "\n\n".join(
         [
             "Use no tools. Write " + lang + ". No prose or fences.",
-            RECORDS_SPEC if records else SPEC,
+            SPECS[task],
             direction,
             API[arm] + (TEMPLATE + "}" if arm == "loop" else ""),
             GUIDE if lang == "axiom" else "",
@@ -131,9 +142,9 @@ def digest(data):
     return hashlib.sha256(data.encode()).hexdigest()
 
 
-def request(root, turn, records=False):
+def request(root, turn, task="runs"):
     arm = root.name
-    msg = prompt(arm, records)
+    msg = prompt(arm, task)
     if turn:
         first = root / "0"
         feedback = read(first / "public.json")
@@ -160,7 +171,7 @@ def generate(folder, model, msg):
     save(folder / "usage.json", usage)
 
 
-def evaluate(folder, arm, answer, row, records=False, bounds=False):
+def evaluate(folder, arm, answer, row, task="runs", bounds=False):
     try:
         source = render(arm, answer)
     except ValueError as e:
@@ -202,10 +213,10 @@ def evaluate(folder, arm, answer, row, records=False, bounds=False):
         row.update(
             survivors=audit["mutants_survived"], mutations=audit["mutants_total"]
         )
-    return behavior(lang, source, row, records)
+    return behavior(lang, source, row, task)
 
 
-def behavior(lang, source, row, records=False):
+def behavior(lang, source, row, task="runs"):
     CALLS["sequence"] = """
         let (xs,)=serde_json::from_str(&line).unwrap();
         serde_json::json!(solution::calculate(xs))
@@ -221,17 +232,12 @@ def behavior(lang, source, row, records=False):
         cwd = Path(temp)
         try:
             cmd = build(cwd, "sequence", lang, source)
-            public = run(
-                [
-                    ("public", [xs], ys)
-                    for xs, ys in (RECORDS_PUBLIC if records else PUBLIC)
-                ]
-            )
+            public = run([("public", [xs], ys) for xs, ys in EXAMPLES[task]])
         except Rejected as e:
             return "public_failure", str(e)[:1200]
         if public:
             return "public_failure", json.dumps(public[0])
-        private = cases(records)
+        private = cases(task)
         errors = run(private)
         row.update(
             cases=len(private),
@@ -241,7 +247,7 @@ def behavior(lang, source, row, records=False):
         return ("escape" if errors else "pass"), ""
 
 
-def grade(folder, model, arm, msg, turn, records=False, bounds=False):
+def grade(folder, model, arm, msg, turn, task="runs", bounds=False):
     answer = (folder / "answer.txt").read_text()
     usage = read(folder / "usage.json")
     if usage["model"] != model or (folder / "prompt.txt").read_text() != msg:
@@ -262,7 +268,7 @@ def grade(folder, model, arm, msg, turn, records=False, bounds=False):
         ):
             raise ValueError("Changed grading settings during repair")
     row["bounds"] = bounds
-    status, feedback = evaluate(folder, arm, answer, row, records, bounds)
+    status, feedback = evaluate(folder, arm, answer, row, task, bounds)
     row["status"] = status
     save(folder / "grade.json", row)
     save(
@@ -272,7 +278,7 @@ def grade(folder, model, arm, msg, turn, records=False, bounds=False):
     print(model, arm, turn, status, row.get("errors"), flush=True)
 
 
-def validate(folder, row, model, arm, turn, bounds, records):
+def validate(folder, row, model, arm, turn, bounds, task):
     if (row["model"], row["arm"], row["turn"], row.get("bounds", False)) != (
         model,
         arm,
@@ -289,7 +295,7 @@ def validate(folder, row, model, arm, turn, bounds, records):
     ):
         raise ValueError("Inconsistent public acceptance")
     if accepted:
-        private = cases(records)
+        private = cases(task)
         failures = row.get("failures")
         if (
             row.get("cases") != len(private)
@@ -340,7 +346,9 @@ if __name__ == "__main__":
     parser.add_argument("--turn", type=int, choices=[0, 1], default=0)
     parser.add_argument("--arms", choices=API, nargs="+", default=list(API))
     parser.add_argument("--models", choices=MODELS, nargs="+", default=list(MODELS))
-    parser.add_argument("--records", action="store_true")
+    tasks = parser.add_mutually_exclusive_group()
+    tasks.add_argument("--task", choices=SPECS, default="runs")
+    tasks.add_argument("--records", dest="task", action="store_const", const="records")
     parser.add_argument("--bounds", action="store_true")
     args = parser.parse_args()
     rows = []
@@ -348,14 +356,14 @@ if __name__ == "__main__":
         for arm in args.arms:
             root = args.root / model / arm
             for turn in [0, 1] if args.action == "report" else [args.turn]:
-                msg = request(root, turn, args.records)
+                msg = request(root, turn, args.task)
                 if msg is None:
                     continue
                 folder = root / str(turn)
                 if args.action == "generate":
                     generate(folder, model, msg)
                 elif args.action == "grade":
-                    grade(folder, model, arm, msg, turn, args.records, args.bounds)
+                    grade(folder, model, arm, msg, turn, args.task, args.bounds)
                 else:
                     row = read(folder / "grade.json")
                     if (
@@ -365,7 +373,7 @@ if __name__ == "__main__":
                         or row["compiler_sha256"] != compiler_digest()
                     ):
                         raise ValueError("Stale evidence")
-                    validate(folder, row, model, arm, turn, args.bounds, args.records)
+                    validate(folder, row, model, arm, turn, args.bounds, args.task)
                     rows.append(row)
     if args.action == "report":
         (args.root / "report.json").write_text(json.dumps(rows, indent=2) + "\n")

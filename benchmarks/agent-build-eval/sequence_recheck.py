@@ -8,7 +8,7 @@ from sequence_probe import behavior, digest, read, render, request
 from verify_artifacts import compiler_digest, inspect
 
 
-def recheck(root, out, records):
+def recheck(root, out, task):
     rows = []
     out.mkdir(parents=True)
     for old in read(root / "report.json"):
@@ -18,7 +18,7 @@ def recheck(root, out, records):
         src = root / path
         answer = (src / "answer.txt").read_text()
         if (
-            digest(request(src.parent, old["turn"], records)) != old["prompt_sha256"]
+            digest(request(src.parent, old["turn"], task)) != old["prompt_sha256"]
             or digest(answer) != old["answer_sha256"]
         ):
             raise ValueError("Source history mismatch")
@@ -61,7 +61,7 @@ def recheck(root, out, records):
                 mutations=audit["mutants_total"],
             )
             row["status"], _ = behavior(
-                "axiom", (case / "solution.ax").read_text(), row, records
+                "axiom", (case / "solution.ax").read_text(), row, task
             )
         elif status == "rejected":
             row["status"] = "rejected"
@@ -78,6 +78,8 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("root", type=Path)
     p.add_argument("out", type=Path)
-    p.add_argument("--records", action="store_true")
+    tasks = p.add_mutually_exclusive_group()
+    tasks.add_argument("--task", choices=("runs", "records", "greater"), default="runs")
+    tasks.add_argument("--records", dest="task", action="store_const", const="records")
     args = p.parse_args()
-    recheck(args.root, args.out, args.records)
+    recheck(args.root, args.out, args.task)

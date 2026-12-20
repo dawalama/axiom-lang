@@ -71,8 +71,8 @@ class Sequence(unittest.TestCase):
     def test_oracles(self):
         for records, public in [(False, PUBLIC), (True, RECORDS_PUBLIC)]:
             for xs, ys in public:
-                self.assertEqual(expected(xs, records), ys)
-            private = cases(records)
+                self.assertEqual(expected(xs, "records" if records else "runs"), ys)
+            private = cases("records" if records else "runs")
             self.assertEqual(len(private), 4050 if records else 4051)
             for _, (xs,), ys in private:
                 self.assertNotIn(xs, [x for x, _ in public])
@@ -130,9 +130,26 @@ class Sequence(unittest.TestCase):
                         "axiom",
                         0,
                         False,
-                        False,
+                        "runs",
                     )
             with self.assertRaises(FileNotFoundError):
                 validate(
-                    folder, dict(row, failures=0), "test", "axiom", 0, False, False
+                    folder, dict(row, failures=0), "test", "axiom", 0, False, "runs"
                 )
+
+    def test_next_greater_oracle_against_monotone_stack(self):
+        from sequence_probe import GREATER_PUBLIC
+
+        rows = cases("greater")
+        self.assertGreater(len(rows), 4000)
+        for xs, ys in GREATER_PUBLIC:
+            self.assertEqual(expected(xs, "greater"), ys)
+        for _, (xs,), ys in rows:
+            self.assertNotIn(xs, [x for x, _ in GREATER_PUBLIC])
+            stack = []
+            result = [0] * len(xs)
+            for i, x in enumerate(xs):
+                while stack and xs[stack[-1]] < x:
+                    result[stack.pop()] = x
+                stack.append(i)
+            self.assertEqual(result, ys)

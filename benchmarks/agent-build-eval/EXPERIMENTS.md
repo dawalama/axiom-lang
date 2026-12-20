@@ -228,3 +228,11 @@ The [four-ticket pilot and independent Opus review](LRU_PILOT.md) cover a new re
 **Evidence.** The ordinary body and four-section template each deliver 1/4 within one repair on fresh runs. A fixed bound proposal transfers to one first submission on a second task. A separate verifier change preserves entry values on skipped loops. Combined replay of ordinary bodies reaches 4/4 within the original response budget. Incorrect comparisons survive mutation testing. The prompt gives the verifier a broader input domain than the behavioral cases.
 
 **Root cause and decision.** The agent can implement the intended counter correctly while omitting a relationship needed to prove its safety. Extra syntax markers also add failure paths. Retain unambiguous local inference, the skipped-loop reasoning and opt-in checked bound proposals. Keep ordinary bodies as the default. Freeze the assisted pipeline before new evaluation, use a fresh task outside counting, and measure behavioral specification coverage separately. Do not promote the replay scores into the live baseline.
+
+## Review 11 · 20 December 2026 · transfer outside counting
+
+**Hypothesis.** The frozen compiler and proof assistance may let agents deliver a lookahead algorithm with the same reliability as mainstream languages. The [next-greater-value probe](SEQUENCE.md#held-out-task--next-greater-value) uses one new history per model and interface.
+
+**Evidence.** All six peer first responses pass. All four Axiom first responses fail. The template delivers 2/2 after a public repair and ordinary bodies deliver 1/2. A verified draft selected the smallest greater value, which violated the first-match requirement. All three successful Axiom drafts admit a mutation that counts ties. No counter bound was used.
+
+**Decision.** Preserve the checkpoint and keep the score separate from replays. Treat this as development work. Axiom still requires more repair on this sample. Continue measuring how well specifications distinguish plausible wrong answers, and retain private behavioral checks even for programs that prove.
