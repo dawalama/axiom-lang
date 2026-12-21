@@ -1,0 +1,21 @@
+struct Stock { units: U64, listed: Bool }
+
+pub fn restock(catalog: Map[U64, Stock], id: U64, units: U64) -> Map[U64, Stock]
+    ensures (map_get(result, id) == Some(Stock { units: units, listed: units > 0 }))
+    ensures (result == map_insert(catalog, id, Stock { units: units, listed: units > 0 }))
+{
+    let item: Stock = Stock { units: units, listed: units > 0 };
+    return map_insert(catalog, id, item);
+}
+
+@test
+fn stock_examples() -> Unit {
+    let empty: Map[U64, Stock] = map_new();
+    let first: Map[U64, Stock] = restock(empty, 1, 3);
+    let both: Map[U64, Stock] = restock(first, 2, 7);
+    let updated: Map[U64, Stock] = restock(both, 1, 0);
+    assert(map_get(updated, 1) == Some(Stock { units: 0, listed: false }));
+    assert(map_get(updated, 2) == Some(Stock { units: 7, listed: true }));
+    assert(map_get(updated, 3) == None);
+    return ();
+}

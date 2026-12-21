@@ -121,6 +121,11 @@ directly. Generated guards have no editable source span.
 - Maps (SMT array theory): `map_new() -> Map[K, V]`, `map_insert(m: Map[K, V], k: K, v: V) -> Map[K, V]`,
   `map_get(m: Map[K, V], k: K) -> Option[V]`, `map_contains(m: Map[K, V], k: K) -> Bool`,
   `map_remove(m: Map[K, V], k: K) -> Map[K, V]`, `map_len(m: Map[K, V]) -> U64`.
+  For a struct with only Bool, U8, U32, U64, I64, Str or Bytes fields, use
+  `ensures (map_get(result, key) == Some(item))` to require presence and equality of every field.
+  `map_contains` alone checks only presence. Use `ensures (result == map_insert(m, key, item))`
+  to require the entire update, including preservation of other keys. See examples/05_stock.ax.
+  For nested payloads, check presence and the specific fields explicitly.
 - Integer conversions:
   - Infallible widening: `u8_to_u32`, `u8_to_u64`, `u8_to_i64`, `u32_to_u64`, `u32_to_i64`.
   - Checked narrowing/signedness (return `Option[Target]`): `u64_to_i64`, `i64_to_u64`, `u64_to_u32`, `u64_to_u8`, `u32_to_u8`, `i64_to_u32`, `i64_to_u8`.

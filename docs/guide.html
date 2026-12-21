@@ -36,6 +36,7 @@
       <a href="#visualize">Explore a graph</a>
       <a href="#embedding">Build a library</a>
       <a href="#reference">Reference</a>
+      <a href="#stock">Check a map update</a>
     </div>
 
     <section id="quickstart">
@@ -260,6 +261,22 @@ jobs:
         <li id="diagnostics"><a href="#diagnostic-examples">Examples of failed checks</a> and <a href="llms.txt">diagnostic codes</a>.</li>
         <li><a href="roadmap.html">Supported targets and proof limits</a> for planning a project.</li>
       </ul>
+    </section>
+
+    <section id="stock">
+      <h2>Check what a map stores</h2>
+      <p>Suppose a product sells out. Its key still exists in the catalog, but its stock must read zero and the listing must be hidden. A check for the key alone would miss a stale listing.</p>
+      <pre><code>struct Stock { units: U64, listed: Bool }
+
+pub fn restock(catalog: Map[U64, Stock], id: U64, units: U64) -&gt; Map[U64, Stock]
+    ensures (map_get(result, id) == Some(Stock { units: units, listed: units &gt; 0 }))
+    ensures (result == map_insert(catalog, id, Stock { units: units, listed: units &gt; 0 }))
+{
+    let item: Stock = Stock { units: units, listed: units &gt; 0 };
+    return map_insert(catalog, id, item);
+}</code></pre>
+      <p>The first rule says exactly what the customer sees when looking up the product. The second says that every other entry stays intact. The <a href="https://github.com/dawalama/axiom-lang/blob/main/examples/05_stock.ax">stock example</a> tests both products and a missing key.</p>
+      <pre><code>./target/debug/axiomc test examples/05_stock.ax --profile=verified-release</code></pre>
     </section>
 
     <section id="examples">
