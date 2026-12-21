@@ -3,7 +3,6 @@
 import argparse
 import json
 import hashlib
-from functools import cache
 import subprocess
 import sys
 from pathlib import Path
@@ -12,7 +11,6 @@ from grade import AX, STRICT, strict_success
 from run import save
 
 
-@cache
 def compiler_digest():
     return hashlib.sha256(AX.read_bytes()).hexdigest()
 
@@ -20,10 +18,19 @@ def compiler_digest():
 def invoke(folder, name, *args, retry_timeouts=False):
     out = folder / (name + ".json")
     digest = hashlib.sha256(compiler_digest().encode())
+    reusable = True
     for arg in args:
-        digest.update(arg.read_bytes() if isinstance(arg, Path) else arg.encode())
+        if isinstance(arg, Path):
+            source = arg.read_bytes()
+            # The entry digest cannot cover a changed or missing transitive import.
+            # Let the compiler resolve the graph again, including either side of diff.
+            if b"import" in source:
+                reusable = False
+            digest.update(source)
+        else:
+            digest.update(arg.encode())
         digest.update(b"\0")
-    if out.exists():
+    if reusable and out.exists():
         saved = json.loads(out.read_text())
         if saved.get("digest") == digest.hexdigest() and (
             saved.get("exit_code") is not None or not retry_timeouts
@@ -40,12 +47,12 @@ def invoke(folder, name, *args, retry_timeouts=False):
         record = dict(exit_code=proc.returncode, result=result, stderr=proc.stderr)
     except subprocess.TimeoutExpired:
         record = dict(exit_code=None, result={"status": "timeout"})
-    record["digest"] = digest.hexdigest()
+    record["digest"] = digest.hexdigest() if reusable else None
     save(out, record)
     return record
 
 
-def tests_pass(record):
+def tests_pass(record, expected=None):
     data = record["result"]
     tests = data.get("tests")
     return (
@@ -57,7 +64,39 @@ def tests_pass(record):
         and isinstance(tests, list)
         and len(tests) == data["passed"] > 0
         and all(isinstance(t, dict) and t.get("status") == "ok" for t in tests)
+        and (expected is None or [t.get("name") for t in tests] == expected)
     )
+
+
+def declared_tests(run, src):
+    """Read test names from the compiler's merged AST. None means incomplete."""
+    source = src.read_bytes()
+    if b"import" not in source and b"@" not in source:
+        return []
+    ast = run("ast", "ast", src)
+    data = ast["result"]
+    if ast["exit_code"] != 0 or not isinstance(data, dict):
+        return None
+    items = data.get("items")
+    if not isinstance(items, list) or not items:
+        return None
+    names = []
+    for item in items:
+        if not isinstance(item, dict) or item.get("kind") not in (
+            "fn",
+            "enum",
+            "struct",
+            "type_alias",
+        ):
+            return None
+        if item["kind"] == "fn":
+            if type(item.get("is_test")) is not bool:
+                return None
+            if item["is_test"]:
+                if not isinstance(item.get("name"), str) or not item["name"]:
+                    return None
+                names.append(item["name"])
+    return names
 
 
 def inspect(folder, base, retry_timeouts=False):
@@ -73,7 +112,8 @@ def inspect(folder, base, retry_timeouts=False):
     check = run("check", "check", src, STRICT)
     diff = run("diff", "diff", base or src, src)
     audit = run("audit", "audit", "--mutations", src, STRICT)
-    test = run("test", "test", src, STRICT) if "@test" in src.read_text() else None
+    expected = declared_tests(run, src)
+    test = run("test", "test", src, STRICT) if expected else None
     verified = check["exit_code"] == 0 and strict_success(check["result"])
     if not verified:
         return "rejected"
@@ -89,7 +129,7 @@ def inspect(folder, base, retry_timeouts=False):
         or audit["result"].get("mutants_inconclusive") != 0
     ):
         return "audit_incomplete"
-    if test and not tests_pass(test):
+    if expected is None or (expected and not tests_pass(test, expected)):
         return "test_incomplete"
     result = audit["result"]
     if (

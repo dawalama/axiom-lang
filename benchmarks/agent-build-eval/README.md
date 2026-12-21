@@ -190,7 +190,25 @@ python3 -B replay.py runs/full /path/to/other/axiomc runs/full/replay.csv --task
 
 Reporting rejects incomplete trials. Artifact verification checks strict proofs,
 contract compatibility and surviving mutations separately from behavioral scores.
+For a program with imports, keep the entry file and its dependencies together
+in a separate snapshot for each revision. The evidence runner checks imported
+sources afresh and uses the merged AST to identify runtime tests. A compatible
+diff alone cannot establish that an implementation satisfies its contract.
 Keep replays of saved submissions separate from fresh generations.
+
+## Check a ledger implementation offline
+
+[The ledger adapter](ledger_adapter.py) builds a single-file implementation in
+Python, TypeScript, Rust or Axiom. Run it inside a disposable offline sandbox.
+Use a fresh build directory for each source. Axiom requires a successful
+verified-release check. Supply the previous source to check compatibility.
+
+Pass `score_batch` a nonempty mapping from history IDs to records with
+`commands` and `expected` arrays. Each history starts with an empty ledger.
+The [drivers](ledger_drivers) receive commands only. The adapter compares
+every error, account counter and transfer after each command. Only a complete
+set of `pass` results counts as a behavioral success. Report process failures
+and incomplete evidence separately. Keep private scores out of repair prompts.
 
 ## Compare against a fixed reference
 
