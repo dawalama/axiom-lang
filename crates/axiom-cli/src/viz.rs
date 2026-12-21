@@ -578,7 +578,7 @@ fn build_flow_view(
         };
         let (coords, lane_w, lane_h) =
             place_grid(fns.len(), max_rows, col_x, node_w, row_step, top_pad);
-        for (f, (x, y)) in fns.iter().zip(coords.into_iter()) {
+        for (f, (x, y)) in fns.iter().zip(coords) {
             nodes.push(make_fn_node(
                 f,
                 x,
@@ -611,7 +611,7 @@ fn build_flow_view(
             row_step,
             top_pad,
         );
-        for (f, (x, y)) in standalone_fns.iter().zip(coords.into_iter()) {
+        for (f, (x, y)) in standalone_fns.iter().zip(coords) {
             nodes.push(make_fn_node(
                 f,
                 x,
@@ -639,7 +639,7 @@ fn build_flow_view(
         let cap_list: Vec<String> = caps.iter().cloned().collect();
         let (coords, lane_w, lane_h) =
             place_grid(cap_list.len(), max_rows, col_x, 200.0, row_step, top_pad);
-        for (cap, (x, y)) in cap_list.iter().zip(coords.into_iter()) {
+        for (cap, (x, y)) in cap_list.iter().zip(coords) {
             nodes.push(VizNode {
                 id: format!("cap:{cap}"),
                 title: cap.clone(),
@@ -755,7 +755,7 @@ fn build_flow_view(
     if !test_fns.is_empty() {
         let (coords, lane_w, lane_h) =
             place_grid(test_fns.len(), max_rows, col_x, node_w, row_step, top_pad);
-        for (f, (x, y)) in test_fns.iter().zip(coords.into_iter()) {
+        for (f, (x, y)) in test_fns.iter().zip(coords) {
             nodes.push(make_fn_node(
                 f,
                 x,
@@ -1016,7 +1016,7 @@ fn build_states_view(
     for e in &enums {
         let (coords, lane_w, lane_h) =
             place_grid(e.variants.len(), 6, col_x, 200.0, row_step, 48.0);
-        for (v, (x, y)) in e.variants.iter().zip(coords.into_iter()) {
+        for (v, (x, y)) in e.variants.iter().zip(coords) {
             variant_to_enum.insert(v.name.clone(), e.name.clone());
             let lower = v.name.to_lowercase();
             let cls = if lower.contains("fail")
