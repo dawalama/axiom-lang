@@ -59,6 +59,12 @@
       <p>Axiom excludes <code>F64</code> expressions from specifications. It does not prove floating-point rounding, memory use or execution time.</p>
     </section>
 
+    <section id="review">
+      <h2>How can I review an agent’s changes?</h2>
+      <p>Use <a href="guide.html#visualize"><code>axiomc viz</code></a> to trace calls and read the contracts an edit affects. A caller’s proof can depend on the body of a helper, even when the helper’s contract stays the same. Check the full program with its imports and test the behavior your contracts leave open.</p>
+      <p>The <a href="agents.html">AI coding benchmarks</a> measure how often agents deliver a correct change on the first attempt, how many repairs they need and how many tokens they use. Results depend on the task, model and requirements supplied to the agent.</p>
+    </section>
+
     <section id="responsibilities">
       <h2>What remains my responsibility?</h2>
       <ul class="readiness-list">

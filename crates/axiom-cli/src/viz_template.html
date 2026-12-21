@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__ — Axiom Flow</title>
+<style>
+:root {
+  --bg:#f7f7f5; --panel:#fff; --ink:#1d1d1b; --muted:#6b6b66; --line:#e4e3df;
+  --accent:#3b5bdb; --soft:#f1f0ec;
+  --flow:#338ced; --flow-soft:rgba(51,140,237,.28);
+  --ok:#2b8a3e; --ok-soft:rgba(43,138,62,.22);
+  --int:#dc3c3d; --int-soft:rgba(220,60,61,.30);
+  --amb:#e8a10c; --amb-soft:rgba(232,161,12,.32);
+  --nodata:#9b9a94;
+  --code-bg:#f3f2ee;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg:#131312; --panel:#1c1c1b; --ink:#ecebe6; --muted:#9b9a94; --line:#2e2e2c;
+    --accent:#8ea2ff; --soft:#232321;
+    --flow:#519ced; --flow-soft:rgba(81,156,237,.30);
+    --ok:#51cf66; --ok-soft:rgba(81,207,102,.22);
+    --int:#ff6b6b; --int-soft:rgba(255,107,107,.30);
+    --amb:#fbb315; --amb-soft:rgba(251,179,21,.30);
+    --code-bg:#242422;
+  }
+}
+* { box-sizing:border-box; }
+html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:14px/1.45 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; }
+a { color:var(--accent); text-decoration:none; } a:hover { text-decoration:underline; }
+header { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:10px 18px; border-bottom:1px solid var(--line); background:var(--panel); position:relative; z-index:10; }
+header h1 { font-size:16px; margin:0; font-weight:650; }
+.badge { font-size:12px; padding:2px 8px; border-radius:999px; border:1px solid var(--line); background:var(--soft); color:var(--muted); font-variant-numeric:tabular-nums; }
+.badge.ok { border-color:var(--ok); color:var(--ok); background:var(--ok-soft); }
+.badge.bad { border-color:var(--int); color:var(--int); background:var(--int-soft); }
+.tabs, .tools { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+.tabs button, .tools button { font:inherit; font-size:12.5px; padding:5px 11px; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--ink); cursor:pointer; }
+.tabs button[aria-selected="true"] { background:var(--ink); color:var(--panel); border-color:var(--ink); }
+.tools button.on { outline:2px solid var(--accent); }
+.tools .sep { width:1px; height:18px; background:var(--line); margin:0 2px; }
+.muted { color:var(--muted); font-size:12px; }
+#stage { position:absolute; top:var(--hdr, 54px); left:0; right:0; bottom:0; overflow:hidden; cursor:grab; touch-action:none; }
+#stage.dragging { cursor:grabbing; }
+svg#canvas { width:100%; height:100%; display:block; user-select:none; }
+svg text { font-family:inherit; fill:var(--ink); }
+.node rect { fill:var(--panel); stroke:var(--line); stroke-width:1.5; transition:stroke .15s, stroke-width .15s; }
+.node.pub rect { stroke:var(--flow); stroke-width:2.2; }
+.node.proved rect { stroke:var(--ok); stroke-width:2.2; }
+.node.warn rect { stroke:var(--amb); stroke-width:2.5; stroke-dasharray:6 4; }
+.node.failed rect { stroke:var(--int); stroke-width:2.6; }
+.node.cap rect { fill:var(--soft); stroke:var(--amb); stroke-width:2; stroke-dasharray:5 3; }
+.node.test rect { fill:var(--soft); stroke:var(--muted); stroke-dasharray:3 3; }
+.node.state rect { stroke:var(--flow); stroke-width:2; }
+.node.state.terminal rect { stroke:var(--int); stroke-width:2.2; }
+.node.state.goal rect { stroke:var(--ok); stroke-width:2.2; }
+.node.type rect { fill:var(--soft); stroke:var(--line); stroke-width:1.5; }
+.node .title { font-size:14px; font-weight:650; }
+.node .num { font-size:17px; font-weight:700; font-variant-numeric:tabular-nums; fill:var(--flow); }
+.node.warn .num { fill:var(--amb); }
+.node .sub { font-size:11.5px; fill:var(--muted); }
+.node .tag { font-size:10.5px; font-weight:600; fill:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+.node .deep-line { font-size:10.5px; fill:var(--muted); font-family:ui-monospace, SFMono-Regular, Menlo, monospace; }
+.node:hover rect, .node:focus rect { stroke:var(--accent); stroke-width:3; }
+.node { cursor:pointer; outline:none; }
+.edge path.band { fill:none; stroke:var(--flow-soft); transition:stroke .15s, stroke-opacity .15s; }
+.edge.cap path.band { stroke:var(--amb-soft); }
+.edge.failed path.band { stroke:var(--int-soft); }
+.edge.test path.band { stroke:var(--nodata); stroke-dasharray:5 5; stroke-opacity:.65; }
+.edge.nodata path.band { stroke:var(--nodata); stroke-dasharray:6 6; stroke-opacity:.7; }
+.edge.type-edge path.band { stroke:var(--ok-soft); stroke-opacity:.35; }
+svg.hide-types .edge.type-edge { display:none; }
+.edge.ok path.band { stroke:var(--ok-soft); }
+.edge:hover path.band, .edge.lit path.band { stroke:var(--flow); stroke-opacity:.85; }
+.edge.cap:hover path.band, .edge.cap.lit path.band { stroke:var(--amb); }
+.edge.failed:hover path.band, .edge.failed.lit path.band { stroke:var(--int); }
+.edge.ok:hover path.band, .edge.ok.lit path.band { stroke:var(--ok); }
+.edge .lbl { font-size:11.5px; fill:var(--muted); paint-order:stroke; stroke:var(--bg); stroke-width:4px; stroke-linejoin:round; }
+.edge.cap .lbl { fill:var(--amb); }
+.edge.failed .lbl { fill:var(--int); }
+.lane rect { fill:none; stroke:var(--line); stroke-width:1.5; stroke-dasharray:5 5; }
+.lane text { font-size:12px; font-weight:650; fill:var(--muted); letter-spacing:.05em; text-transform:uppercase; }
+.dim { opacity:.12; transition:opacity .2s; }
+.particle { pointer-events:none; }
+/* semantic zoom */
+.far-only { display:none; }
+svg.far .far-only { display:inline; }
+svg.far .node text:not(.far-only), svg.far .edge .lbl { display:none; }
+svg.far .lane text { font-size:22px; }
+svg.far .detail, svg.far .deep { display:none; }
+svg.mid .deep { display:none; }
+#tip { position:fixed; z-index:20; max-width:380px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px; font-size:12.5px; box-shadow:0 8px 28px rgba(0,0,0,.22); pointer-events:none; display:none; }
+#tip b { font-size:13px; } #tip .m { color:var(--muted); }
+#panel { position:absolute; right:14px; top:calc(var(--hdr, 54px) + 14px); width:min(390px, calc(100vw - 28px)); max-height:calc(100% - var(--hdr, 54px) - 28px); overflow:auto; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px 16px; display:none; box-shadow:0 8px 28px rgba(0,0,0,.18); z-index:15; }
+#panel h2 { font-size:15px; margin:0 0 6px; padding-right:24px; }
+#panel h3 { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:12px 0 4px; }
+#panel p { margin:6px 0; font-size:12.5px; }
+#panel ul { padding-left:18px; margin:4px 0; }
+#panel li { margin:3px 0; font-size:12px; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; }
+#panel pre { background:var(--code-bg); border:1px solid var(--line); border-radius:8px; padding:10px; overflow:auto; font-size:11.5px; line-height:1.4; margin:6px 0 0; }
+#panel .close { float:right; background:none; border:none; color:var(--muted); cursor:pointer; font-size:16px; }
+#legend { position:absolute; left:14px; bottom:14px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:8px 12px; font-size:12px; max-width:620px; z-index:10; }
+#legend .row { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+#legend i { display:inline-block; width:18px; height:7px; border-radius:4px; vertical-align:middle; margin-right:5px; }
+#note { margin-top:4px; color:var(--muted); font-size:11.5px; }
+@media (prefers-reduced-motion: reduce) { .dim { transition:none; } }
+@media (max-width: 640px) {
+  header { gap:8px; padding:10px 12px; }
+  header .muted, #note { display:none; }
+  #legend { right:14px; font-size:11px; }
+  .tools button, .tabs button { padding:6px 8px; }
+}
+</style>
+</head>
+<body>
+<header id="hdr">
+  <h1 id="title">Axiom Flow</h1>
+  <span id="status-badge" class="badge"></span>
+  <span id="otel-badge" class="badge" style="display:none"></span>
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tab-states" aria-selected="true">State references</button>
+    <button role="tab" id="tab-flow" aria-selected="false">Program Flow</button>
+  </div>
+  <div class="tools" id="tools"></div>
+  <span class="muted" style="margin-left:auto">Scroll to zoom · Drag to pan · <b>F</b> to fit · Zoom in for contracts</span>
+</header>
+<div id="stage"><svg id="canvas" role="img" aria-label="Axiom flow diagram"><defs></defs><g id="world"></g></svg></div>
+<div id="legend"></div>
+<aside id="panel" aria-live="polite"></aside>
+<div id="tip" role="tooltip"></div>
+<script>
+window.AXIOM_VIZ = __DATA_JSON__;
+</script>
+<script>
+(() => {
+  const DATA = window.AXIOM_VIZ;
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const svg = document.getElementById('canvas'), world = document.getElementById('world');
+  const stage = document.getElementById('stage'), tip = document.getElementById('tip'), panel = document.getElementById('panel');
+  const tools = document.getElementById('tools'), legend = document.getElementById('legend');
+
+  document.getElementById('title').textContent = DATA.title || DATA.file;
+  const fmt = n => n == null ? '' : Math.round(n).toLocaleString('en-US');
+  const badge = document.getElementById('status-badge');
+  if (DATA.summary.status === 'error') {
+    badge.className = 'badge bad';
+    badge.textContent = `Check failed · ${DATA.summary.failed} failed · ${DATA.summary.unknown} unknown`;
+  } else if (DATA.summary.status === 'verified') {
+    badge.className = 'badge ok';
+    badge.textContent = `${DATA.summary.proved} proved · ${DATA.summary.profile}`;
+  } else {
+    badge.className = 'badge';
+    badge.textContent = `proofs skipped`;
+  }
+  const otelBadge = document.getElementById('otel-badge');
+  if (DATA.otel && DATA.otel.enabled) {
+    otelBadge.style.display = 'inline-block';
+    otelBadge.style.borderColor = 'var(--flow)';
+    otelBadge.style.color = 'var(--flow)';
+    const win = DATA.otel.window ? ` · ${DATA.otel.window}` : '';
+    otelBadge.textContent = `OTel: ${fmt(DATA.otel.total_calls)} calls${win}`;
+  }
+  svg.classList.add('hide-types');
+  const header = document.getElementById('hdr');
+  function resize() {
+    document.documentElement.style.setProperty('--hdr', header.offsetHeight + 'px');
+    fit();
+  }
+
+  const el = (name, attrs = {}, parent) => {
+    const e = document.createElementNS(SVGNS, name);
+    for (const [k, v] of Object.entries(attrs)) if (v != null) e.setAttribute(k, v);
+    if (parent) parent.appendChild(e);
+    return e;
+  };
+
+  // ---------------- pan & zoom ----------------
+  const view = { k: 1, x: 0, y: 0 };
+  function apply() {
+    world.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`);
+    svg.classList.toggle('far', view.k < 0.55);
+    svg.classList.toggle('mid', view.k >= 0.55 && view.k < 1.15);
+  }
+  function zoomAt(px, py, factor) {
+    const k = Math.min(5, Math.max(0.15, view.k * factor));
+    view.x = px - (px - view.x) * (k / view.k);
+    view.y = py - (py - view.y) * (k / view.k);
+    view.k = k; apply();
+  }
+  function fit() {
+    const b = world.getBBox();
+    if (!b.width || !b.height) return;
+    const W = stage.clientWidth, H = stage.clientHeight - legend.offsetHeight - 24, pad = Math.min(32, W / 22);
+    const k = Math.max(0.05, Math.min(1.4, (W - pad * 2) / b.width, (H - pad * 2) / b.height));
+    view.k = k;
+    view.x = (W - b.width * k) / 2 - b.x * k;
+    view.y = (H - b.height * k) / 2 - b.y * k;
+    apply();
+  }
+  stage.addEventListener('wheel', e => {
+    e.preventDefault();
+    const r = stage.getBoundingClientRect();
+    zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
+  }, { passive: false });
+  let drag = null;
+  stage.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    drag = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false };
+  });
+  addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+    drag.moved = true; stage.classList.add('dragging'); hideTip();
+    view.x = drag.vx + dx; view.y = drag.vy + dy; apply();
+  });
+  addEventListener('pointerup', () => { setTimeout(() => { drag = null; }, 0); stage.classList.remove('dragging'); });
+  addEventListener('keydown', e => {
+    if (e.target.closest('input,textarea')) return;
+    const r = stage.getBoundingClientRect();
+    if (e.key === 'f' || e.key === 'F') fit();
+    if (e.key === '+' || e.key === '=') zoomAt(r.width / 2, r.height / 2, 1.25);
+    if (e.key === '-') zoomAt(r.width / 2, r.height / 2, 0.8);
+    if (e.key === 'Escape') { panel.style.display = 'none'; clearFocus(); }
+  });
+
+  // ---------------- tooltip & panel ----------------
+  function showTip(html, x, y) {
+    tip.innerHTML = html; tip.style.display = 'block';
+    const r = tip.getBoundingClientRect();
+    tip.style.left = Math.min(x + 14, innerWidth - r.width - 8) + 'px';
+    tip.style.top = (y + 16 + r.height > innerHeight ? y - r.height - 12 : y + 16) + 'px';
+  }
+  function hideTip() { tip.style.display = 'none'; }
+  function openPanel(html) {
+    panel.innerHTML = '<button class="close" aria-label="Close">✕</button>' + html;
+    panel.style.display = 'block';
+    panel.querySelector('.close').onclick = () => { panel.style.display = 'none'; clearFocus(); };
+  }
+
+  function wrap(text, maxW, charW) {
+    const words = String(text || '').split(/\s+/).filter(Boolean);
+    const lines = []; let cur = '';
+    const maxC = Math.max(10, Math.floor(maxW / charW));
+    for (const w of words) {
+      if ((cur + ' ' + w).trim().length > maxC && cur) { lines.push(cur); cur = w; }
+      else cur = (cur + ' ' + w).trim();
+    }
+    if (cur) lines.push(cur);
+    return lines;
+  }
+
+  // ---------------- drawing ----------------
+  let particles = [], edgesDrawn = [], rafId = 0, particlesOn = !reduced, focusedId = null;
+  let allNodeEls = new Map(), allEdgeEls = [];
+
+  function clearFocus() {
+    focusedId = null;
+    for (const g of allNodeEls.values()) g.classList.remove('dim');
+    for (const e of allEdgeEls) { e.g.classList.remove('dim', 'lit'); }
+  }
+
+  function focusNode(id) {
+    focusedId = id;
+    const connected = new Set([id]);
+    for (const e of allEdgeEls) {
+      const hit = e.from === id || e.to === id;
+      e.g.classList.toggle('dim', !hit);
+      e.g.classList.toggle('lit', hit);
+      if (hit) { connected.add(e.from); connected.add(e.to); }
+    }
+    for (const [nid, g] of allNodeEls.entries()) g.classList.toggle('dim', !connected.has(nid));
+  }
+
+  function nodeDetailHtml(n) {
+    let h = `<h2>${esc(n.title)}</h2>`;
+    if (n.subtitle) h += `<p class="m">${esc(n.subtitle)}</p>`;
+    if (n.signature) h += `<pre>${esc(n.signature)}</pre>`;
+    if (n.requires && n.requires.length) {
+      h += `<h3>Requires (${n.requires.length})</h3><ul>` + n.requires.map(r => `<li>${esc(r)}</li>`).join('') + `</ul>`;
+    }
+    if (n.ensures && n.ensures.length) {
+      h += `<h3>Ensures (${n.ensures.length})</h3><ul>` + n.ensures.map(r => `<li>${esc(r)}</li>`).join('') + `</ul>`;
+    }
+    if (n.diagnostics && n.diagnostics.length) {
+      h += `<h3>Diagnostics</h3><ul>` + n.diagnostics.map(d => `<li style="color:var(--int)">${esc(d)}</li>`).join('') + `</ul>`;
+    }
+    if (n.source) {
+      h += `<h3>Source</h3><pre>${esc(n.source)}</pre>`;
+    }
+    return h;
+  }
+
+  function edgeDetailHtml(e, a, b) {
+    let h = `<h2>${esc(a.title)} → ${esc(b.title)}</h2>`;
+    h += `<p><b>${esc(e.label)}</b></p>`;
+    if (e.detail) h += `<p class="m">${esc(e.detail)}</p>`;
+    if (e.guard) h += `<h3>Guard / Contract</h3><pre>${esc(e.guard)}</pre>`;
+    return h;
+  }
+
+  function draw(spec) {
+    cancelAnimationFrame(rafId);
+    world.textContent = '';
+    particles = []; edgesDrawn = [];
+    allNodeEls = new Map(); allEdgeEls = [];
+
+    const lanesG = el('g', {}, world);
+    const edgesG = el('g', {}, world);
+    const nodesG = el('g', {}, world);
+    const partG = el('g', {}, world);
+
+    const nodes = Object.fromEntries(spec.nodes.map(n => [n.id, { ...n, out: [], in: [] }]));
+    const maxLive = Math.max(1, ...spec.edges.map(e => e.live_count || 0));
+    const edgeW = e => {
+      if (e.live_count != null && DATA.otel && DATA.otel.enabled) {
+        if (e.live_count === 0) return 2;
+        return Math.max(2.5, Math.min(18, 2.5 + 15.5 * (e.live_count / maxLive)));
+      }
+      return Math.max(2.5, Math.min(9, (e.weight || 1) * 2.8));
+    };
+    const edges = spec.edges.filter(e => nodes[e.from] && nodes[e.to]).map(e => ({ ...e, w: edgeW(e) }));
+    for (const e of edges) { nodes[e.from].out.push(e); nodes[e.to].in.push(e); }
+
+    for (const l of spec.lanes || []) {
+      const g = el('g', { class: 'lane' }, lanesG);
+      el('rect', { x: l.x, y: l.y, width: l.w, height: l.h, rx: 14 }, g);
+      el('text', { x: l.x + 14, y: l.y + 22 }, g).textContent = l.label;
+    }
+
+    const GAP = 4;
+    for (const n of Object.values(nodes)) {
+      const deepLines = n.deep || [];
+      const subLines = wrap(n.subtitle || '', n.w - 24, 6.8);
+      n.h = Math.max(n.h || 72, 34 + (n.tag ? 14 : 0) + (n.calls != null ? 22 : 0) + subLines.length * 14 + deepLines.length * 13 + 12);
+      n.top = n.y - n.h / 2;
+      n.out.sort((a, b) => nodes[a.to].y - nodes[b.to].y);
+      n.in.sort((a, b) => nodes[a.from].y - nodes[b.from].y);
+      const outSpan = n.out.reduce((s, e) => s + e.w + GAP, 0);
+      const inSpan = n.in.reduce((s, e) => s + e.w + GAP, 0);
+      let o = n.y - (outSpan - GAP) / 2; for (const e of n.out) { e.sy = o + e.w / 2; o += e.w + GAP; }
+      let i = n.y - (inSpan - GAP) / 2; for (const e of n.in) { e.ty = i + e.w / 2; i += e.w + GAP; }
+    }
+
+    for (const e of edges) {
+      const a = nodes[e.from], b = nodes[e.to];
+      let d;
+      if (a.id === b.id) {
+        const cx = a.x + a.w / 2, top = a.top;
+        d = `M${cx - 18},${top} C${cx - 38},${top - 48} ${cx + 38},${top - 48} ${cx + 18},${top}`;
+      } else {
+        const sx = a.x + a.w, tx = b.x;
+        if (tx > sx + 20) {
+          const dx = Math.max(55, (tx - sx) * 0.45);
+          d = `M${sx},${e.sy} C${sx + dx},${e.sy} ${tx - dx},${e.ty} ${tx},${e.ty}`;
+        } else {
+          // backward or same-column edge: arc smoothly
+          const midY = Math.min(a.top, b.top) - 120;
+          d = `M${a.x + a.w / 2},${a.top} C${a.x + a.w / 2},${midY} ${b.x + b.w / 2},${midY} ${b.x + b.w / 2},${b.top}`;
+        }
+      }
+      const g = el('g', { class: 'edge ' + (e.cls || '') }, edgesG);
+      const p = el('path', { class: 'band', d, 'stroke-width': e.w }, g);
+      el('path', { d, stroke: 'transparent', 'stroke-width': Math.max(e.w, 14), fill: 'none' }, g);
+      const len = p.getTotalLength();
+      const mid = p.getPointAtLength(len * 0.5);
+      if (e.label) {
+        const t = el('text', { class: 'lbl detail', x: mid.x, y: mid.y - e.w / 2 - 5, 'text-anchor': 'middle' }, g);
+        t.textContent = e.label;
+      }
+      g.addEventListener('mousemove', ev => { if (!drag?.moved) showTip(`<b>${esc(a.title)} → ${esc(b.title)}</b><br>${esc(e.label || '')}${e.detail ? `<br><span class="m">${esc(e.detail)}</span>` : ''}`, ev.clientX, ev.clientY); });
+      g.addEventListener('mouseleave', hideTip);
+      g.addEventListener('click', () => { if (!drag?.moved) openPanel(edgeDetailHtml(e, a, b)); });
+      edgesDrawn.push({ p, len, cls: e.cls || '', from: e.from, to: e.to });
+      allEdgeEls.push({ g, from: e.from, to: e.to });
+    }
+
+    for (const n of Object.values(nodes)) {
+      const g = el('g', { class: 'node ' + (n.cls || ''), tabindex: 0 }, nodesG);
+      el('rect', { x: n.x, y: n.top, width: n.w, height: n.h, rx: 10 }, g);
+      let cy = n.top + 18;
+      if (n.tag) {
+        el('text', { class: 'tag', x: n.x + 12, y: cy }, g).textContent = n.tag;
+        cy += 15;
+      }
+      el('text', { class: 'title', x: n.x + 12, y: cy + 2 }, g).textContent = n.title;
+      el('text', { class: 'title far-only', x: n.x + n.w / 2, y: n.y + 5, 'text-anchor': 'middle' }, g).textContent = n.title;
+      cy += 18;
+      if (n.calls != null) {
+        el('text', { class: 'num detail', x: n.x + 12, y: cy + 4 }, g).textContent = fmt(n.calls);
+        cy += 21;
+      }
+      for (const line of wrap(n.subtitle || '', n.w - 24, 6.8)) {
+        el('text', { class: 'sub detail', x: n.x + 12, y: cy }, g).textContent = line;
+        cy += 14;
+      }
+      for (const dl of (n.deep || []).slice(0, 4)) {
+        el('text', { class: 'deep-line deep', x: n.x + 12, y: cy }, g).textContent = dl.length > 34 ? dl.slice(0, 33) + '…' : dl;
+        cy += 13;
+      }
+      g.addEventListener('mousemove', ev => { if (!drag?.moved) showTip(`<b>${esc(n.title)}</b>${n.subtitle ? `<br><span class="m">${esc(n.subtitle)}</span>` : ''}`, ev.clientX, ev.clientY); });
+      g.addEventListener('mouseleave', () => { hideTip(); if (panel.style.display !== 'block') clearFocus(); });
+      g.addEventListener('mouseenter', () => { if (!drag?.moved) focusNode(n.id); });
+      g.addEventListener('click', () => { if (!drag?.moved) { focusNode(n.id); openPanel(nodeDetailHtml(n)); } });
+      g.setAttribute('role','button');
+      g.setAttribute('aria-label',n.title);
+      g.addEventListener('keydown', ev => {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          focusNode(n.id);
+          openPanel(nodeDetailHtml(n));
+        }
+      });
+      allNodeEls.set(n.id, g);
+    }
+
+    // particles
+    let last = performance.now();
+    function tick(now) {
+      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      if (particlesOn && edgesDrawn.length) {
+        const activeEdges = focusedId
+          ? edgesDrawn.filter(e => e.from === focusedId || e.to === focusedId)
+          : edgesDrawn.filter(e => !e.cls.includes('type-edge') || !svg.classList.contains('hide-types'));
+        if (activeEdges.length && particles.length < Math.min(40, activeEdges.length * 2) && Math.random() < dt * 6) {
+          const e = activeEdges[Math.floor(Math.random() * activeEdges.length)];
+          const color = e.cls.includes('failed') ? 'var(--int)' : e.cls.includes('cap') ? 'var(--amb)' : e.cls.includes('ok') ? 'var(--ok)' : 'var(--flow)';
+          const c = el('circle', { class: 'particle', r: 3, fill: color, opacity: 0.85 }, partG);
+          particles.push({ e, t: 0, speed: 95 / Math.max(80, e.len), c });
+        }
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const pt = particles[i];
+          if (focusedId && pt.e.from !== focusedId && pt.e.to !== focusedId) {
+            pt.c.remove(); particles.splice(i, 1); continue;
+          }
+          pt.t += pt.speed * dt;
+          if (pt.t >= 1) { pt.c.remove(); particles.splice(i, 1); continue; }
+          const pos = pt.e.p.getPointAtLength(pt.t * pt.e.len);
+          pt.c.setAttribute('cx', pos.x); pt.c.setAttribute('cy', pos.y);
+        }
+      }
+      rafId = requestAnimationFrame(tick);
+    }
+    rafId = requestAnimationFrame(tick);
+    fit();
+  }
+
+  // ---------------- tabs & toolbar ----------------
+  const tabStates = document.getElementById('tab-states');
+  const tabFlow = document.getElementById('tab-flow');
+  const hasStates = DATA.states && DATA.states.nodes && DATA.states.nodes.length > 0;
+  if (!hasStates) tabStates.style.display = 'none';
+
+  function renderTools() {
+    tools.innerHTML = '';
+    const mk = (label, fn, on) => {
+      const b = document.createElement('button');
+      b.textContent = label;
+      if (on) b.classList.add('on');
+      b.onclick = fn;
+      tools.appendChild(b);
+      return b;
+    };
+    mk('Fit', fit);
+    mk('Zoom in', () => zoomAt(stage.clientWidth / 2, stage.clientHeight / 2, 1.4));
+    mk('Zoom out', () => zoomAt(stage.clientWidth / 2, stage.clientHeight / 2, 1 / 1.4));
+    let showTypes = false;
+    const tBtn = mk('Type Links: Off', () => {
+      showTypes = !showTypes;
+      svg.classList.toggle('hide-types', !showTypes);
+      tBtn.textContent = showTypes ? 'Type Links: On' : 'Type Links: Off';
+      tBtn.classList.toggle('on', showTypes);
+    }, false);
+    const pBtn = mk(particlesOn ? 'Particles: On' : 'Particles: Off', () => {
+      particlesOn = !particlesOn;
+      pBtn.textContent = particlesOn ? 'Particles: On' : 'Particles: Off';
+      pBtn.classList.toggle('on', particlesOn);
+      if (!particlesOn) { for (const p of particles) p.c.remove(); particles = []; }
+    }, particlesOn);
+  }
+
+  function showTab(name) {
+    const useStates = name === 'states' && hasStates;
+    tabStates.setAttribute('aria-selected', String(useStates));
+    tabFlow.setAttribute('aria-selected', String(!useStates));
+    location.hash = useStates ? '#states' : '#flow';
+    panel.style.display = 'none';
+
+    legend.innerHTML = useStates
+      ? `<div class="row"><span><i style="background:var(--flow)"></i>Contract reference</span><span><i style="background:var(--ok)"></i>Goal</span><span><i style="background:var(--int)"></i>Reject / Terminal / Failed</span></div><div id="note">Arrows follow enum references in a postcondition. They do not establish reachable transitions. Click to inspect contracts and Axiom source.</div>`
+      : `<div class="row"><span><i style="background:var(--ok)"></i>Checked contract</span><span><i style="background:var(--flow)"></i>Public API / Call</span><span><i style="background:var(--amb)"></i>Capability Boundary</span><span><i style="background:var(--int)"></i>Diagnostic</span></div><div id="note">Zoom in to see requires/ensures contracts on nodes. Click any item to read its source.</div>`;
+    draw(useStates ? DATA.states : DATA.flow);
+  }
+
+  tabStates.onclick = () => showTab('states');
+  tabFlow.onclick = () => showTab('flow');
+  renderTools();
+  const initial = location.hash === '#states' && hasStates ? 'states' : 'flow';
+  showTab(initial);
+  resize();
+  new ResizeObserver(resize).observe(header);
+  addEventListener('resize', resize);
+})();
+</script>
+</body>
+</html>

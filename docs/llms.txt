@@ -149,6 +149,12 @@ directly. Generated guards have no editable source span.
   `axiomc check file.ax --format=json`
 - Strict release verification (overflow + termination + fail-closed Z3):
   `axiomc check file.ax --profile=verified-release --format=json`
+- Visualize calls, contracts, capabilities and enum references offline. HTML includes source.
+  `axiomc viz file.ax --profile=verified-release --out flow.html`
+  `axiomc viz file.ax --format=json --out graph.json`
+  Graph JSON includes flow, states, otel and summary. Require exit 0 and summary.status == "verified" for a verified graph. Check summary.profile separately. "error" exits 1 and can still write a diagram. "skipped" means dev --no-proofs and carries no proof evidence. Enum references are inferred from postconditions, not a reachability proof. Use axiomc check for the verification gate.
+  `axiomc viz file.ax --otel-schema --out otel-schema.json` writes the axiom-otel/v1 metric description instead of a graph.
+  `axiomc viz file.ax --metrics snapshot.json --out measured.html` overlays a local snapshot, e.g. {"functions":{"f":{"calls":5,"errors":0,"p95_ms":0.5}},"edges":{"fn:f->fn:g":2}}. No telemetry is collected. Do not combine --metrics and --otel-schema.
 - Build a Rust crate. The wasm-pkg scaffold includes TypeScript declarations and requires separate Wasm compilation and bindings.
   `axiomc build file.ax --profile=verified-release --target=rust-lib --out-dir ./pkg`
   `axiomc build file.ax --profile=verified-release --target=wasm-pkg --out-dir ./pkg`
