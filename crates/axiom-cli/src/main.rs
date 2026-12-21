@@ -13,6 +13,8 @@ use std::process::Command;
 use axiom_ast::{Diagnostic, Program, Severity};
 use axiom_types::CheckedProgram;
 
+mod viz;
+
 const RUNTIME_LIB: &str = include_str!("../../../runtime/axiom-rt/src/lib.rs");
 const WORKSPACE_LOCK: &str = include_str!("../../../Cargo.lock");
 const RUNTIME_CARGO: &str = r#"[package]
@@ -44,6 +46,7 @@ Usage:
   axiomc run <file>
   axiomc test <file> [--profile=dev|verified-release] [--format=json] [--no-proofs]
   axiomc audit --mutations <file.ax> [--profile=dev|verified-release] [--limit N] [--min-coverage=PCT] [--fail-on-survivors] [--format=json]
+  axiomc viz <file.ax> [--out <path>] [--format=html|json] [--otel-schema] [--metrics <otel.json>] [--profile=dev|verified-release] [--no-proofs] [--timeout-ms N] [--title TITLE]
   axiomc --version
 
 Exit codes: 0 success, 1 diagnostics or build failure, 2 usage error or incomplete diff.
@@ -73,6 +76,7 @@ fn main() {
         "run" => cmd_build(rest, true),
         "test" => cmd_test(rest),
         "audit" => cmd_audit(rest),
+        "viz" => cmd_viz(rest),
         other => {
             eprintln!("axiomc: unknown command `{other}`");
             eprintln!("{HELP}");
@@ -206,7 +210,7 @@ fn load_program(path: &Path) -> Result<Program, Vec<Diagnostic>> {
     let mut visited = std::collections::HashSet::new();
     let mut next_offset: axiom_ast::NodeId = 1;
     let mut sources = Vec::new();
-    load_program_rec(path, &mut visited, &mut next_offset, &mut sources)
+    load_program_rec(path, &mut visited, &mut next_offset, &mut sources, None)
 }
 
 type SourceDigest = (PathBuf, String);
@@ -215,7 +219,7 @@ fn load_program_with_sources(path: &Path) -> Result<(Program, Vec<SourceDigest>)
     let mut visited = std::collections::HashSet::new();
     let mut next_offset: axiom_ast::NodeId = 1;
     let mut sources = Vec::new();
-    let program = load_program_rec(path, &mut visited, &mut next_offset, &mut sources)?;
+    let program = load_program_rec(path, &mut visited, &mut next_offset, &mut sources, None)?;
     Ok((program, sources))
 }
 
@@ -224,6 +228,7 @@ fn load_program_rec(
     visited: &mut std::collections::HashSet<PathBuf>,
     next_offset: &mut axiom_ast::NodeId,
     sources: &mut Vec<(PathBuf, String)>,
+    mut snippets: Option<&mut viz::Sources>,
 ) -> Result<Program, Vec<Diagnostic>> {
     let canonical = fs::canonicalize(path).map_err(|err| {
         vec![Diagnostic::error(
@@ -260,6 +265,9 @@ fn load_program_rec(
     {
         return Err(parsed.diagnostics);
     }
+    if let Some(index) = snippets.as_deref_mut() {
+        index.insert(*next_offset, text);
+    }
     *next_offset = parsed.next_id;
     let mut program = parsed.program;
 
@@ -268,7 +276,13 @@ fn load_program_rec(
         let mut merged_items = Vec::new();
         for imp in &program.imports {
             let imp_path = base_dir.join(&imp.path);
-            let sub = load_program_rec(&imp_path, visited, next_offset, sources)?;
+            let sub = load_program_rec(
+                &imp_path,
+                visited,
+                next_offset,
+                sources,
+                snippets.as_deref_mut(),
+            )?;
             merged_items.extend(sub.items);
         }
         merged_items.extend(program.items);
@@ -2499,4 +2513,260 @@ fn cmd_audit(args: &[String]) -> i32 {
     } else {
         0
     }
+}
+
+fn cmd_viz(args: &[String]) -> i32 {
+    let mut file: Option<PathBuf> = None;
+    let mut out_path: Option<PathBuf> = None;
+    let mut format = "html".to_string();
+    let mut otel_schema = false;
+    let mut metrics_path: Option<PathBuf> = None;
+    let mut no_proofs = false;
+    let mut timeout_ms: u64 = 5_000;
+    let mut profile = "dev".to_string();
+    let mut title: Option<String> = None;
+
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        let (key, inline) = match arg.split_once('=') {
+            Some((k, v)) => (k, Some(v.to_string())),
+            None => (arg.as_str(), None),
+        };
+        let take_val = |idx: &mut usize| -> Result<String, String> {
+            if let Some(v) = inline.clone() {
+                return Ok(v);
+            }
+            *idx += 1;
+            args.get(*idx)
+                .cloned()
+                .ok_or_else(|| format!("missing value for `{key}`"))
+        };
+        match key {
+            "--out" | "-o" => match take_val(&mut i) {
+                Ok(v) => out_path = Some(PathBuf::from(v)),
+                Err(e) => {
+                    eprintln!("axiomc viz: {e}");
+                    return 2;
+                }
+            },
+            "--format" => match take_val(&mut i) {
+                Ok(v) if v == "html" || v == "json" => format = v,
+                Ok(v) => {
+                    eprintln!("axiomc viz: unknown format `{v}` (expected html or json)");
+                    return 2;
+                }
+                Err(e) => {
+                    eprintln!("axiomc viz: {e}");
+                    return 2;
+                }
+            },
+            "--no-proofs" | "--skip-proofs" => no_proofs = true,
+            "--otel-schema" | "--otel" => otel_schema = true,
+            "--metrics" => match take_val(&mut i) {
+                Ok(v) => metrics_path = Some(PathBuf::from(v)),
+                Err(e) => {
+                    eprintln!("axiomc viz: {e}");
+                    return 2;
+                }
+            },
+            "--profile" => match take_val(&mut i) {
+                Ok(v) if v == "dev" || v == "verified-release" => profile = v,
+                Ok(v) => {
+                    eprintln!("axiomc viz: unknown profile `{v}`");
+                    return 2;
+                }
+                Err(e) => {
+                    eprintln!("axiomc viz: {e}");
+                    return 2;
+                }
+            },
+            "--timeout-ms" => match take_val(&mut i).and_then(|v| {
+                v.parse::<u64>()
+                    .map_err(|_| format!("invalid --timeout-ms `{v}`"))
+            }) {
+                Ok(v) => timeout_ms = v,
+                Err(e) => {
+                    eprintln!("axiomc viz: {e}");
+                    return 2;
+                }
+            },
+            "--title" => match take_val(&mut i) {
+                Ok(v) => title = Some(v),
+                Err(e) => {
+                    eprintln!("axiomc viz: {e}");
+                    return 2;
+                }
+            },
+            other if other.starts_with('-') => {
+                eprintln!("axiomc viz: unknown flag `{other}`");
+                return 2;
+            }
+            path => {
+                if file.is_some() {
+                    eprintln!("axiomc viz: unexpected argument `{path}`");
+                    return 2;
+                }
+                file = Some(PathBuf::from(path));
+            }
+        }
+        i += 1;
+    }
+
+    let Some(path) = file else {
+        eprintln!("axiomc viz: missing <file.ax>");
+        return 2;
+    };
+    let file_str = path.to_string_lossy().to_string();
+    let strict = profile == "verified-release";
+    if strict && no_proofs {
+        eprintln!("axiomc viz: --no-proofs is forbidden under --profile=verified-release");
+        return 2;
+    }
+    if otel_schema && metrics_path.is_some() {
+        eprintln!("axiomc viz: --metrics needs a diagram, not --otel-schema");
+        return 2;
+    }
+    let mut sources = viz::Sources::default();
+    let mut digests = Vec::new();
+    let mut next_offset = 1;
+    let program = match load_program_rec(
+        &path,
+        &mut Default::default(),
+        &mut next_offset,
+        &mut digests,
+        Some(&mut sources),
+    ) {
+        Ok(p) => p,
+        Err(diags) => {
+            for d in diags {
+                eprintln!("error[{}]: {}", d.id, d.message);
+            }
+            return 1;
+        }
+    };
+
+    if let Some(out) = &out_path {
+        if let Ok(target) = fs::canonicalize(out) {
+            if digests
+                .iter()
+                .map(|(p, _)| p)
+                .chain(metrics_path.iter())
+                .any(|input| fs::canonicalize(input).is_ok_and(|p| p == target))
+            {
+                eprintln!("axiomc viz: output would overwrite an input");
+                return 2;
+            }
+        }
+    }
+    let outcome = check_program(&program, &file_str, no_proofs, timeout_ms, strict, strict);
+    let failed = outcome.has_errors()
+        || outcome.failed > 0
+        || outcome.unknown > 0
+        || (!no_proofs && outcome.solver.is_none());
+    if failed {
+        for d in &outcome.diagnostics {
+            eprintln!("error[{}]: {}", d.id, d.message);
+        }
+        if otel_schema {
+            return 1;
+        }
+    }
+    if otel_schema {
+        let schema = viz::build_otel_schema(&program, &file_str);
+        let output = match serde_json::to_string_pretty(&schema) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("axiomc viz: serialization failed: {e}");
+                return 1;
+            }
+        };
+        return write_viz(out_path, &output);
+    }
+
+    let metrics = match metrics_path {
+        Some(mp) => match fs::read_to_string(&mp).and_then(|s| {
+            serde_json::from_str::<serde_json::Value>(&s)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+        }) {
+            Ok(v) => match viz::OtelMetrics::from_json(&v) {
+                Ok(metrics) => Some(metrics),
+                Err(message) => {
+                    eprintln!("axiomc viz: invalid metrics: {message}");
+                    return 1;
+                }
+            },
+            Err(e) => {
+                eprintln!("axiomc viz: failed to read metrics `{}`: {e}", mp.display());
+                return 1;
+            }
+        },
+        None => None,
+    };
+
+    let summary = viz::VizSummary {
+        diagnostics: outcome.diagnostics.clone(),
+        status: if failed {
+            "error"
+        } else if no_proofs {
+            "skipped"
+        } else {
+            "verified"
+        },
+        profile,
+        proved: outcome.proved,
+        failed: outcome.failed,
+        unknown: outcome.unknown,
+        proofs_enabled: outcome.proofs_enabled,
+        solver: outcome.solver.clone(),
+    };
+    let data = viz::build_viz_data(
+        &program,
+        &file_str,
+        title.as_deref(),
+        &sources,
+        &outcome.diagnostics,
+        summary,
+        metrics.as_ref(),
+    );
+
+    let output = if format == "json" {
+        match serde_json::to_string_pretty(&data.to_json()) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("axiomc viz: serialization failed: {e}");
+                return 1;
+            }
+        }
+    } else {
+        match viz::render_html(&data) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("axiomc viz: render failed: {e}");
+                return 1;
+            }
+        }
+    };
+
+    write_viz(out_path, &output).max(i32::from(failed))
+}
+
+fn write_viz(out_path: Option<PathBuf>, output: &str) -> i32 {
+    if let Some(out) = out_path {
+        if let Some(parent) = out.parent() {
+            if !parent.as_os_str().is_empty() {
+                if let Err(e) = fs::create_dir_all(parent) {
+                    eprintln!("axiomc viz: failed to create directory: {e}");
+                    return 1;
+                }
+            }
+        }
+        if let Err(e) = fs::write(&out, output) {
+            eprintln!("axiomc viz: failed to write `{}`: {e}", out.display());
+            return 1;
+        }
+    } else {
+        println!("{output}");
+    }
+    0
 }

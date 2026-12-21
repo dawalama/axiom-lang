@@ -33,6 +33,7 @@
       <a href="#agent-prompt">Use an agent</a>
       <a href="#diagnostic-examples">Fix a failed check</a>
       <a href="#governance">Review an edit</a>
+      <a href="#visualize">Explore a graph</a>
       <a href="#embedding">Build a library</a>
       <a href="#reference">Reference</a>
     </div>
@@ -181,6 +182,29 @@ new=benchmarks/evolution-eval/step9_transformative_refactor.ax
       <pre><code>./target/debug/axiomc audit --mutations examples/04_median.ax --profile=verified-release</code></pre>
       <p>One change survives in this example. Replacing <code>a &lt;= b</code> with <code>a &lt; b</code> takes a different branch when the endpoints are equal. Both branches give the same answer in that case.</p>
       <p>For each survivor, look for an input that changes the answer. If the changed answer breaks a requirement, express that requirement in the contract. An inconclusive proof needs investigation.</p>
+    </section>
+
+    <section id="visualize">
+      <h2>Explore a program with <code>axiomc viz</code></h2>
+      <p>Before changing a helper, find the functions that depend on it. Generate a self-contained HTML file from the median example and open it in your browser.</p>
+      <pre><code>./target/debug/axiomc viz examples/04_median.ax --profile=verified-release --out median.html</code></pre>
+      <p>Select <code>between</code> to see its source. Follow the link from <code>median</code> to see how it uses the helper. The graph includes references in contracts, so an edge count can differ from the number of calls at runtime. Select <strong>Fit</strong> to show the whole graph.</p>
+      <p>For programs with enums, <strong>State references</strong> connects variants mentioned together in a postcondition. Read the contract on the edge to see when the rule applies. The arrows alone cannot establish which transitions are reachable.</p>
+      <p>The diagram can include source code, file paths and diagnostic details. Review it before sharing. A failed check can still produce a diagram. Check the exit status and use <code>axiomc check</code> for your release gate.</p>
+      <details>
+        <summary>Export JSON and overlay metrics</summary>
+        <p>Use <code>--format=json</code> for graph data. Use <code>--otel-schema</code> for a description of the OpenTelemetry metrics your host can collect. The command does not instrument a running application.</p>
+        <pre><code>./target/debug/axiomc viz examples/04_median.ax --format=json --out graph.json
+./target/debug/axiomc viz examples/04_median.ax --otel-schema --out otel-schema.json</code></pre>
+        <p>Save this sample as <code>snapshot.json</code>. The function count covers all callers. The edge count describes calls from one particular function.</p>
+        <pre><code>{
+  "window": "1h",
+  "functions": {"between": {"calls": 420, "errors": 0, "p95_ms": 0.5}},
+  "edges": {"fn:median-&gt;fn:between": 350}
+}</code></pre>
+        <pre><code>./target/debug/axiomc viz examples/04_median.ax --metrics snapshot.json --out measured.html</code></pre>
+        <p>The overlay shows one snapshot. Regenerate the diagram to see fresh data. Metrics do not affect verification.</p>
+      </details>
     </section>
 
     <section id="ci-action">
