@@ -1674,6 +1674,56 @@ impl<'a> Builder<'a> {
         result
     }
 
+    fn equality_scalar(&self, ty: &Type) -> bool {
+        matches!(
+            self.checked.resolve_named(ty),
+            Type::Bool | Type::U8 | Type::U32 | Type::U64 | Type::I64 | Type::Str | Type::Bytes
+        )
+    }
+
+    // Option constructors and lookups get fresh handles. Compare tags first,
+    // then compare the payloads only when both values are present.
+    fn option_equality(&mut self, inner: &Type, left: &str, right: &str) -> Option<String> {
+        let fields = match self.checked.resolve_named(inner) {
+            Type::Named(name) => {
+                let info = self.checked.structs.get(&name)?;
+                if !info.fields.iter().all(|(_, ty)| self.equality_scalar(ty)) {
+                    return None;
+                }
+                Some((name, info.fields.clone()))
+            }
+            ty if self.equality_scalar(&ty) => None,
+            _ => return None,
+        };
+        let sort = self.sort_of(inner);
+        let proj = format!("some_val_{}", sanitize(&sort));
+        self.declare_fun("tag_of", &["Int"], "Int");
+        self.declare_fun(&proj, &["Int"], &sort);
+        let lhs = format!("({proj} {left})");
+        let rhs = format!("({proj} {right})");
+        let payloads_equal = if let Some((name, fields)) = fields {
+            // Record literals have fresh handles too. Use the same projections
+            // as field access, including every field of the declared record.
+            let mut terms = Vec::new();
+            for (field, ty) in fields {
+                let key = format!("field_{}_{}", sanitize(&name), sanitize(&field));
+                let field_sort = self.sort_of(&ty);
+                self.declare_fun(&key, &[&sort], &field_sort);
+                terms.push(format!("(= ({key} {lhs}) ({key} {rhs}))"));
+            }
+            if terms.is_empty() {
+                "true".to_string()
+            } else {
+                format!("(and {})", terms.join(" "))
+            }
+        } else {
+            format!("(= {lhs} {rhs})")
+        };
+        Some(format!(
+            "(and (= (tag_of {left}) (tag_of {right})) (or (= (tag_of {left}) 0) {payloads_equal}))"
+        ))
+    }
+
     fn translate_binary(
         &mut self,
         op: BinOp,
@@ -1711,35 +1761,11 @@ impl<'a> Builder<'a> {
             // never be unsoundly proved equal to exact real arithmetic.
             return self.opaque(ty, "f64_op");
         }
-        // Option constructors and lookups get fresh SMT handles. Rust compares
-        // their variants and, only for two Some values, their payloads.
         if matches!(op, BinOp::Eq | BinOp::Ne) {
             if let Type::Option(inner) = self.checked.resolve_named(&l_term.ty) {
-                if matches!(
-                    self.checked.resolve_named(&inner),
-                    Type::Bool
-                        | Type::U8
-                        | Type::U32
-                        | Type::U64
-                        | Type::I64
-                        | Type::Str
-                        | Type::Bytes
-                ) {
-                    let sort = self.sort_of(&inner);
-                    let proj = format!("some_val_{}", sanitize(&sort));
-                    self.declare_fun("tag_of", &["Int"], "Int");
-                    self.declare_fun(&proj, &["Int"], &sort);
-                    let (l, r) = (l_term.smt, r_term.smt);
-                    let equal = format!(
-                        "(and (= (tag_of {l}) (tag_of {r})) \
-                         (or (= (tag_of {l}) 0) (= ({proj} {l}) ({proj} {r}))))"
-                    );
+                if let Some(equal) = self.option_equality(&inner, &l_term.smt, &r_term.smt) {
                     return Term {
-                        smt: if op == BinOp::Eq {
-                            equal
-                        } else {
-                            format!("(not {equal})")
-                        },
+                        smt: if op == BinOp::Eq { equal } else { neg(&equal) },
                         ty: Type::Bool,
                     };
                 }
@@ -1907,6 +1933,22 @@ impl<'a> Builder<'a> {
                 self.declare_fun(&fname, &[&sort], &fsort);
                 self.assume(&format!("(= ({fname} {sym}) {})", value.smt));
             }
+        }
+        // Equal flat record literals must remain interchangeable as arguments
+        // to pure functions such as map_insert. Use declaration order even when
+        // the source writes fields in a different order.
+        if !field_infos.is_empty() && field_infos.iter().all(|(_, ty)| self.equality_scalar(ty)) {
+            let ctor = format!("record_{}", sanitize(name));
+            let mut sorts = Vec::new();
+            let mut args = Vec::new();
+            for (field, field_ty) in &field_infos {
+                sorts.push(self.sort_of(field_ty));
+                let proj = format!("field_{}_{}", sanitize(name), sanitize(field));
+                args.push(format!("({proj} {sym})"));
+            }
+            let refs: Vec<_> = sorts.iter().map(String::as_str).collect();
+            self.declare_fun(&ctor, &refs, &sort);
+            self.assume(&format!("(= {sym} ({ctor} {}))", args.join(" ")));
         }
         let term = Term {
             smt: sym,

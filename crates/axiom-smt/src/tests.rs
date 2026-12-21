@@ -2484,3 +2484,69 @@ fn postcondition_hint_tracks_the_failed_conjunct_and_return_path() {
         assert!(!d.message.contains("`copy`"), "{d:?}");
     }
 }
+
+#[test]
+fn option_record_equality_compares_present_fields() {
+    if skip_without_z3() {
+        return;
+    }
+    let record = "struct Entry { amount: U64, held: Bool }";
+    for body in [
+        "fn store(m: Map[U64, Entry], k: U64, item: Entry) -> Map[U64, Entry]
+         ensures (map_get(result, k) == Some(item)) { return map_insert(m, k, item); }",
+        "fn copy(item: Entry) -> Option[Entry] ensures (result == Some(item))
+         { return Some(Entry { amount: item.amount, held: item.held }); }",
+        "fn absent(item: Option[Entry]) -> Bool ensures (result == is_none(item))
+         { return item == None; }",
+        "fn different(item: Entry) -> Option[Entry] ensures (result != Some(item))
+         { return Some(Entry { amount: item.amount, held: not item.held }); }",
+    ] {
+        let r = verify_source(&format!("{record} {body}"));
+        assert!(!r.has_errors(), "{body}: {:?}", r.diagnostics);
+    }
+    for body in [
+        "fn f(item: Entry) -> Option[Entry] ensures (result == Some(item))
+         { return Some(Entry { amount: 0, held: item.held }); }",
+        "fn f(item: Entry) -> Option[Entry] ensures (result == Some(item))
+         { return Some(Entry { amount: item.amount, held: not item.held }); }",
+        "fn f(item: Entry) -> Option[Entry] ensures (result == Some(item)) { return None; }",
+        "fn f(item: Entry) -> Option[Entry] ensures (result != Some(item)) { return Some(item); }",
+        "fn f(m: Map[U64, Entry], k: U64, item: Entry) -> Map[U64, Entry]
+         ensures (map_get(result, k) == Some(item)) { return m; }",
+    ] {
+        let r = verify_source(&format!("{record} {body}"));
+        assert!(
+            r.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+            "{body}: {:?}",
+            r.diagnostics
+        );
+    }
+}
+
+#[test]
+fn flat_record_literals_are_interchangeable_as_map_values() {
+    if skip_without_z3() {
+        return;
+    }
+    let src = "struct Stock { units: U64, listed: Bool }
+        fn store(catalog: Map[U64, Stock], id: U64, n: U64) -> Map[U64, Stock]
+            ensures (result == map_insert(catalog, id, Stock { units: n, listed: n > 0 }))
+        {
+            let item: Stock = Stock { listed: n > 0, units: n };
+            return map_insert(catalog, id, item);
+        }";
+    let ok = verify_source(src);
+    assert!(!ok.has_errors(), "{:?}", ok.diagnostics);
+    for changed in [
+        src.replace("listed: n > 0, units: n", "listed: true, units: n"),
+        src.replace("listed: n > 0, units: n", "listed: n > 0, units: 0"),
+        src.replace("id, item", "0, item"),
+    ] {
+        let r = verify_source(&changed);
+        assert!(
+            r.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+            "{changed}: {:?}",
+            r.diagnostics
+        );
+    }
+}
