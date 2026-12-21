@@ -50,6 +50,14 @@ fn main() {
 }
 """
 CALLS = {
+    "calendar": """
+        let (op,year,month,day) = serde_json::from_str(&line).unwrap();
+        serde_json::json!(solution::calculate(op,year,month,day))
+    """,
+    "search": """
+        let (op,xs,lo,hi) = serde_json::from_str(&line).unwrap();
+        serde_json::json!(solution::calculate(op,xs,lo,hi))
+    """,
     "decision": """
         let (a,b,c,t) = serde_json::from_str(&line).unwrap();
         serde_json::json!(solution::calculate(a,b,c,t))

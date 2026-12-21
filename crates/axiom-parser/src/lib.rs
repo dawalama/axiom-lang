@@ -769,6 +769,7 @@ impl Parser {
             } else {
                 break;
             }
+            self.repair_clause_terminator();
         }
         let body = if let Some(eq) = self.eat_punct("=") {
             if is_test
@@ -1294,13 +1295,7 @@ impl Parser {
                 } else {
                     break;
                 }
-                if self.edits.is_some() && self.check_punct(";") {
-                    let semi = self.bump();
-                    self.edits
-                        .as_mut()
-                        .unwrap()
-                        .push((semi.span, String::new()));
-                }
+                self.repair_clause_terminator();
             }
             let body = self.parse_block()?;
             return Some(Stmt {
@@ -1659,12 +1654,26 @@ impl Parser {
 
     // -- expressions --------------------------------------------------------
 
+    fn repair_clause_terminator(&mut self) {
+        if self.edits.is_some() && self.check_punct(";") {
+            let semi = self.bump();
+            self.edits
+                .as_mut()
+                .unwrap()
+                .push((semi.span, String::new()));
+        }
+    }
+
     fn parse_expr(&mut self) -> Expr {
         let mut start = self.peek().span;
         let mut expr = self.parse_binary(1);
         // Recovery only. Implication binds more loosely than "or". Chained
         // implications A ==> B ==> C become (not A) or (not B) or C.
-        while let Some(operator) = self.eat_punct("==>") {
+        while self.edits.is_some()
+            && (self.check_punct("==>")
+                || matches!(self.peek_tok(), Tok::Ident(name) if name == "implies"))
+        {
+            let operator = self.bump();
             let edits = self.edits.as_mut().expect("recovery-only token");
             start.end = start.start;
             edits.push((start, "not (".into()));
@@ -2196,6 +2205,19 @@ mod tests {
         assert_eq!(fix_syntax(&fixed).unwrap(), (fixed, Vec::new()));
         assert!(fix_syntax("fn f() -> Bool { return true ==> ; }").is_err());
         assert!(fix_syntax("fn f() -> Bool { return true;; }").is_err());
+    }
+
+    #[test]
+    fn repairs_contract_separators_and_contextual_implication() {
+        let source = "fn f(a: Bool, b: Bool) -> Bool requires (a); ensures (a or b implies result); { return a; }";
+        assert!(!parse(source).diagnostics.is_empty());
+        let fixed = fix_syntax(source).unwrap().0;
+        assert_eq!(fixed, "fn f(a: Bool, b: Bool) -> Bool requires (a) ensures (not (a or b ) or  result) { return a; }");
+        assert_eq!(fix_syntax(&fixed).unwrap(), (fixed, Vec::new()));
+        let valid = "fn implies(implies: Bool) -> Bool { return implies; }";
+        assert_eq!(fix_syntax(valid).unwrap(), (valid.to_owned(), Vec::new()));
+        assert!(fix_syntax("fn f() -> Bool ensures (true implies); { return true; }").is_err());
+        assert!(fix_syntax("fn f() -> Bool ensures (true);; { return true; }").is_err());
     }
 
     #[test]

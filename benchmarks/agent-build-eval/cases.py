@@ -199,6 +199,14 @@ def inventory_inputs(stage):
 
 
 def cases(task, stage):
+    if task == "calendar":
+        from calendar_task import cases as calendar_cases
+
+        return calendar_cases(stage)
+    if task == "search":
+        from search_task import cases as search_cases
+
+        return search_cases(stage)
     oracle, inputs = {
         "money": (money, money_inputs),
         "sessions": (sessions, session_inputs),

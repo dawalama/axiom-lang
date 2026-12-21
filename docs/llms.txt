@@ -130,9 +130,10 @@ directly. Generated guards have no editable source span.
 
 - All proof runs require Z3. In dev, `--no-proofs` explicitly skips SMT verification.
 - Preview mechanical edits with `axiomc fix file.ax --format=json`. The fixer can close
-  generic types with `]`, remove trailing semicolons after control blocks or loop clauses,
-  remove `mut` from a binding, and expand a standalone increment. It translates
-  `!`, `&&` and `||` to `not`, `and` and `or`. In repair mode, `A ==> B` becomes
+  generic types with `]`, remove trailing semicolons after control blocks, loop clauses,
+  `requires` or `ensures`, remove `mut` from a binding, and expand a standalone
+  increment. It translates
+  `!`, `&&` and `||` to `not`, `and` and `or`. In repair mode, `A ==> B` and `A implies B` become
   `not (A) or B`. Implication binds more loosely than `or` and groups from the right.
   Lowercase primitive type names such as `bool` are capitalized in type positions
   unless the file imports declarations or defines that name. The fixer leaves the file

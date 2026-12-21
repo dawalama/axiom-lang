@@ -16,6 +16,101 @@ Passing requires a build and all public and hidden cases. Axiom also requires
 `verified-release`. A complete trial passes all three stages. Track regressions on
 earlier cases separately from lost builds.
 
+## Test a growing calendar API
+
+Use `--tasks calendar` for a three-stage comparison. Each language gets one
+request for a complete file at each stage and the same opportunity to repair.
+Python's `calendar.monthrange` and `datetime.date` supply the expected answers.
+The implementations use integer arithmetic without calendar libraries.
+
+| Stage | New operation | Cumulative hidden cases |
+| --- | --- | ---: |
+| 1 | Return the length of a Gregorian month | 670 |
+| 2 | Check whether a date exists | 8,060 |
+| 3 | Return the day of the year | 15,450 |
+
+A separate Axiom run uses `--languages axiom --fixed-rules` on all three
+commands. The agent returns only a function body. The runner supplies the
+signature, input domain and [contract](calendar_task.py). Each stage adds
+13 postconditions for the new operation while retaining every earlier clause.
+The agent sees the public requirements, including the input bounds. The runner
+keeps the formal clauses outside the prompt. The time spent writing the contract
+is outside the measurement. This experiment changes both the response format
+and who writes the contract.
+
+### Reproduce the calendar and sorted lookup measurements
+
+Use compiler revision `46aeb6f` and Z3 5.5.0. Generate the measured short
+reference from the shared template. The example runs one model. Use a separate
+directory for each model and workflow. Run generation and offline grading in
+separate environments as described [below](#run-a-comparison).
+
+```sh
+mkdir -p runs
+sed '1s/0.9.1/0.10.0/' short-reference.txt > runs/reference.txt
+model=tinfoil:deepseek-v4-1-flash
+runs/tinfoil-env/bin/python -B run.py generate runs/calendar --models "$model" --tasks calendar --trials 1 --reference runs/reference.txt --tinfoil-max-tokens 32768 --follow
+python3 -B run.py grade runs/calendar --models "$model" --tasks calendar --trials 1 --follow
+python3 -B run.py report runs/calendar --models "$model" --tasks calendar --trials 1
+python3 -B verify_artifacts.py runs/calendar
+```
+
+For calendar, the other model IDs are `tinfoil:kimi-k3-1-pro`,
+`gpt-6.3-astra` (Codex CLI) and `openrouter:anthropic:claude-opus-5.5`.
+Sorted lookup uses the two Tinfoil models and `tinfoil:glm-5-3`. Tokenizers
+and provider overhead differ. Compare usage within a model, including cached
+input and failed calls.
+
+For OpenRouter, install `httpx` and `python-dotenv` in the generator environment
+on macOS or Linux. Set `OPENROUTER_API_KEY` there or in the repository root
+`.env`. Pass `--openrouter-ledger runs/spend.usd --openrouter-budget 2` to
+generation to share a local USD budget across runs. The worker requests high
+reasoning effort and a maximum of 16,384 completion tokens. It limits endpoint
+prices to $4 per million input tokens and $20 per million output tokens.
+It reserves an estimated upper cost before each request and replaces the
+reservation with reported cost. Uncertain charges stay reserved. Use a
+provider key limit for a hard cap.
+
+## Test changes to sorted lookup
+
+Use `--tasks search` to evolve a single function from an insertion point to
+duplicate counts, inclusive ranges and nearest matches. Python’s `bisect` supplies
+the reference bounds. A separate scan checks that ties choose the earliest index.
+[Search cases](search_task.py) cover empty inputs, repeated values and reversed ranges.
+
+For Tinfoil, use the [generator environment](#measure-first-attempts-on-sequence-tasks)
+and pass `--models tinfoil:gemma4-31b` or another available model to generation,
+grading and reporting. Use matching options and the same run directory throughout.
+A truncated response consumes a turn and fails that attempt. The next turn retains
+the last complete source.
+
+With `--follow`, the generator saves a provider cooldown on a temporary rate limit.
+It uses Tinfoil’s `Retry-After` when available and otherwise waits five hours.
+The grader waits through the cooldown. Restart both commands with their original
+options to resume after a process exits. Completed attempts stay on disk.
+This controls benchmark workers only.
+
+Set `--tinfoil-max-tokens 32768` on the generator to allow longer responses
+for reasoning models. The default is 8,192. The generator records the ceiling
+in the run directory and rejects changes on resume. Report cutoffs separately
+from compiler and test failures.
+
+### Compare supplied requirements
+
+For a separate Axiom experiment, use `--tasks search --languages axiom`.
+Run one group with the model writing its own contract. For the second group,
+add `--preserve-search` to generation, grading and reporting in a fresh
+directory. Use the same `--reference` for both groups, for example
+`--reference list-reference.txt`. Both groups return a full function and
+receive the same repair budget.
+
+The second group receives [the public declaration](search-requirements.txt).
+The grader checks that the function starts with this exact declaration and
+rejects any additional precondition. Strict verification proves the insertion
+point conditions and a bound on every result. The insertion point is unique
+on sorted inputs. Independent behavioral tests check the other operations.
+Use `--stages 1` for the insertion point alone.
+
 ## Measure a specification-first workflow
 
 [decisions.py](decisions.py) compares three ways to write a decision function in

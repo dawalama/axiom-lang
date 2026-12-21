@@ -65,6 +65,11 @@ def inspect(folder, base, retry_timeouts=False):
 
     run = partial(invoke, folder, retry_timeouts=retry_timeouts)
     src = folder / "solution.ax"
+    usage = folder / "usage.json"
+    if (
+        usage.exists() and json.loads(usage.read_text()).get("truncated")
+    ) or not src.read_text().strip():
+        return "missing_source"
     check = run("check", "check", src, STRICT)
     diff = run("diff", "diff", base or src, src)
     audit = run("audit", "audit", "--mutations", src, STRICT)
@@ -119,6 +124,8 @@ if __name__ == "__main__":
                 continue
             status = inspect(folder, previous, args.retry_timeouts)
             counts[status] += 1
+            if status == "missing_source":
+                continue
             diff = json.loads((folder / "diff.json").read_text())["result"]
             if diff.get("spec_approval_required") is True:
                 approvals.append(diff)

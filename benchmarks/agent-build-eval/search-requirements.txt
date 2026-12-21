@@ -1,0 +1,6 @@
+
+Use the following public signature and independently supplied requirements verbatim. Implement the function in full, with these clauses. No requires. The two neighboring values determine the insertion point on the specified sorted inputs.
+pub fn calculate(op: U64, xs: List[U64], lo: U64, hi: U64) -> U64
+    ensures (result <= list_len(xs))
+    ensures (op != 1 or result == list_len(xs) or (is_some(list_get(xs, result)) and unwrap_some(list_get(xs, result)) >= lo))
+    ensures (op != 1 or result == 0 or (is_some(list_get(xs, result - 1)) and unwrap_some(list_get(xs, result - 1)) < lo))
