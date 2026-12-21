@@ -68,9 +68,11 @@ Axiom does not prove execution time, memory consumption or floating-point roundi
 
 ## How do AI agents perform?
 
-The [AI coding benchmarks](https://dawalama.github.io/axiom-lang/agents.html)
-compare first-attempt accuracy, repair calls and tokens per working solution.
-Filter by model or task to see where the results differ.
+The [AI coding benchmarks](https://dawalama.github.io/axiom-lang/agents.html) compare Axiom, Python, Rust and
+TypeScript as agents add features to a calendar and a sorted lookup library.
+See first-draft accuracy, repair calls and token use by model. A separate
+experiment checks whether independently written requirements preserve earlier
+behavior. [Run the comparisons](benchmarks/agent-build-eval/README.md).
 
 ## Working on Axiom
 
