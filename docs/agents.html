@@ -36,12 +36,12 @@
       <p>The agent calculates month length, adds date validation, then returns the day of the year. Python’s standard library supplies the expected answers. The final stage includes 15,450 hidden cases.</p>
       <div class="table-wrap"><table>
         <caption>Four models × three stages. Each agent writes a complete file.</caption>
-        <thead><tr><th scope="col">Language</th><th scope="col">First draft</th><th scope="col">Final passes</th><th scope="col">Repairs</th></tr></thead>
+        <thead><tr><th scope="col">Language</th><th scope="col">First draft</th><th scope="col">Final passes</th><th scope="col">Retries</th></tr></thead>
         <tbody>
-          <tr><th scope="row">Axiom</th><td data-label="First draft">11/12</td><td data-label="Final passes">12/12</td><td data-label="Repairs">1</td></tr>
-          <tr><th scope="row">Python</th><td data-label="First draft">12/12</td><td data-label="Final passes">12/12</td><td data-label="Repairs">0</td></tr>
-          <tr><th scope="row">Rust</th><td data-label="First draft">12/12</td><td data-label="Final passes">12/12</td><td data-label="Repairs">0</td></tr>
-          <tr><th scope="row">TypeScript</th><td data-label="First draft">12/12</td><td data-label="Final passes">12/12</td><td data-label="Repairs">0</td></tr>
+          <tr><th scope="row">Axiom</th><td data-label="First draft">11/12</td><td data-label="Final passes">12/12</td><td data-label="Retries">1</td></tr>
+          <tr><th scope="row">Python</th><td data-label="First draft">12/12</td><td data-label="Final passes">12/12</td><td data-label="Retries">0</td></tr>
+          <tr><th scope="row">Rust</th><td data-label="First draft">12/12</td><td data-label="Final passes">12/12</td><td data-label="Retries">0</td></tr>
+          <tr><th scope="row">TypeScript</th><td data-label="First draft">12/12</td><td data-label="Final passes">12/12</td><td data-label="Retries">0</td></tr>
         </tbody>
       </table></div>
       <p>DeepSeek reaches the response limit on the second Axiom stage and succeeds on repair. Every other first draft passes. A passing stage requires all public and hidden cases to succeed.</p>
@@ -62,19 +62,22 @@
 
     <section id="lookup">
       <h2>Sorted lookup</h2>
-      <p>The agent finds an insertion point, adds duplicate counts, then handles ranges and nearest matches. DeepSeek and Kimi pass every Axiom stage on the first draft. GLM reaches the output limit on all three Axiom stages and their repairs.</p>
+      <p>The agent finds an insertion point, counts duplicates, then adds range counts and nearest matches. DeepSeek and Kimi pass all three stages on the first draft in every language. GLM accounts for all three missed Axiom stages.</p>
       <div class="table-wrap"><table>
-        <caption>Three models × three stages. Each agent writes a complete file.</caption>
-        <thead><tr><th scope="col">Language</th><th scope="col">First draft</th><th scope="col">Final passes</th><th scope="col">Repairs</th></tr></thead>
+        <caption>Each row covers three models × three stages. Final passes include first-draft passes. Each retry is one additional attempt.</caption>
+        <thead><tr><th scope="col">Language and setup</th><th scope="col">First draft</th><th scope="col">Final passes</th><th scope="col">Retries</th></tr></thead>
         <tbody>
-          <tr><th scope="row">Axiom</th><td data-label="First draft">6/9</td><td data-label="Final passes">6/9</td><td data-label="Repairs">3</td></tr>
-          <tr><th scope="row">Python</th><td data-label="First draft">9/9</td><td data-label="Final passes">9/9</td><td data-label="Repairs">0</td></tr>
-          <tr><th scope="row">Rust</th><td data-label="First draft">9/9</td><td data-label="Final passes">9/9</td><td data-label="Repairs">0</td></tr>
-          <tr><th scope="row">TypeScript</th><td data-label="First draft">9/9</td><td data-label="Final passes">9/9</td><td data-label="Repairs">0</td></tr>
+          <tr><th scope="row">Axiom, agent writes rules</th><td data-label="First draft">6/9</td><td data-label="Final passes">6/9</td><td data-label="Retries">3</td></tr>
+          <tr><th scope="row">Python</th><td data-label="First draft">9/9</td><td data-label="Final passes">9/9</td><td data-label="Retries">0</td></tr>
+          <tr><th scope="row">Rust</th><td data-label="First draft">9/9</td><td data-label="Final passes">9/9</td><td data-label="Retries">0</td></tr>
+          <tr><th scope="row">TypeScript</th><td data-label="First draft">9/9</td><td data-label="Final passes">9/9</td><td data-label="Retries">0</td></tr>
+          <tr><th scope="row">Axiom, supplied rules</th><td data-label="First draft">8/9</td><td data-label="Final passes">9/9</td><td data-label="Retries">1</td></tr>
         </tbody>
       </table></div>
-      <p>With a supplied declaration, Axiom passes 8 of 9 first drafts and all 9 after one repair. This contract protects the insertion point and bounds the result for every operation. It leaves the nearest-match tie rule to the behavioral tests.</p>
-      <p>In a separate check, changing the tie rule to prefer the last equal match still passes verification in all three final programs. Each altered program fails 303 hidden cases. A proof only covers what the contract states.</p>
+      <p>When GLM writes its own Axiom rules, all three first drafts and all three retries hit the 32,768-token output limit. None produces a complete program to check. In the separate run with supplied rules, GLM hits the limit once, succeeds on retry and passes the next two stages on the first draft. Each attempt still asks for a complete file.</p>
+      <h3>What does the supplied contract miss?</h3>
+      <p>The contract checks the insertion point on sorted inputs and bounds the result for every operation. It leaves ties unspecified. For example, when looking for the value closest to <code>4</code> in <code>[2, 2, 6]</code>, all three values are equally close. The task requires the earliest index, <code>0</code>.</p>
+      <p>All three original programs with supplied rules pass. We then change each one to choose the <em>last</em> tied index, <code>2</code> in this example. Each altered program still verifies, but fails this public example and 303 of the 584 hidden nearest-match cases. The full final suite contains 4,672 hidden cases.</p>
       <div class="table-wrap"><table>
         <caption>Input and output tokens across all three stages, including repairs</caption>
         <thead><tr><th scope="col">Model</th><th scope="col">Axiom</th><th scope="col">Python</th><th scope="col">Rust</th><th scope="col">TypeScript</th><th scope="col">Axiom with supplied rules</th></tr></thead>

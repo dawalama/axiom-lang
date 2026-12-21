@@ -236,6 +236,7 @@ struct Obligation {
     span: Span,
     expected: String,
     fix: String,
+    returned_helper: Option<Rc<str>>,
     /// Top-level `and` parts. The obligation itself is still one query so a
     /// proof that succeeds does not become several solver calls. On failure,
     /// report the first false part in the same counterexample.
@@ -244,6 +245,7 @@ struct Obligation {
 
 #[derive(Clone, Debug)]
 struct Conjunct {
+    returned_helper: Option<Rc<str>>,
     goal: String,
     node: NodeId,
     span: Span,
@@ -278,6 +280,9 @@ struct Builder<'a> {
     declared_sorts: HashSet<String>,
     declared_funs: HashSet<String>,
     env: HashMap<String, Term>,
+    // Diagnostic provenance only. Exact terms follow aliases, but not arithmetic
+    // or a join of different results. Never use this map as a proof assumption.
+    opaque_calls: HashMap<String, Rc<str>>,
     assumptions: Vec<Rc<str>>,
     entry_assumptions: Vec<Rc<str>>,
     obligations: Vec<Obligation>,
@@ -316,6 +321,7 @@ impl<'a> Builder<'a> {
             declared_sorts: HashSet::new(),
             declared_funs: HashSet::new(),
             env: HashMap::new(),
+            opaque_calls: HashMap::new(),
             assumptions: Vec::new(),
             entry_assumptions: Vec::new(),
             obligations: Vec::new(),
@@ -651,6 +657,7 @@ impl<'a> Builder<'a> {
             span,
             expected,
             fix: fix.to_string(),
+            returned_helper: None,
             conjuncts: Vec::new(),
         });
     }
@@ -1128,6 +1135,17 @@ impl<'a> Builder<'a> {
         }
     }
 
+    fn returned_helper(&self, predicate: &Expr) -> Option<Rc<str>> {
+        let result = self.env.get("result")?;
+        let helper = self.opaque_calls.get(&result.smt)?;
+        let mut uses_result = false;
+        axiom_ast::visit::visit_expr(predicate, &mut |e| {
+            uses_result |=
+                matches!(&e.kind, axiom_ast::ExprKind::Ident { name } if name == "result");
+        });
+        uses_result.then(|| Rc::clone(helper))
+    }
+
     /// Preserve short-circuit assumptions and keep one proof obligation.
     fn prove_predicate(&mut self, expr: &Expr, kind: ObligationKind, fix: &str) {
         let mut conjuncts = Vec::new();
@@ -1140,6 +1158,7 @@ impl<'a> Builder<'a> {
             span: expr.span,
             expected: expr.to_source(),
             fix: fix.to_string(),
+            returned_helper: self.returned_helper(expr),
             conjuncts: if conjuncts.len() > 1 {
                 conjuncts
             } else {
@@ -1586,6 +1605,7 @@ impl<'a> Builder<'a> {
         };
         if let Some(parts) = parts {
             parts.push(Conjunct {
+                returned_helper: self.returned_helper(expr),
                 goal: term.smt.clone(),
                 node: expr.id,
                 span: expr.span,
@@ -2048,6 +2068,7 @@ impl<'a> Builder<'a> {
                     self.assuming.remove(&assume_key);
                 }
                 self.assume_refinement(&result);
+                let mut used_body = false;
                 // Path-scoped SMT body unfolding for small, loop-free pure helpers
                 // (e.g. enum-to-int lookup tables, predicate helpers, small guards).
                 if is_pure
@@ -2070,12 +2091,16 @@ impl<'a> Builder<'a> {
                                 self.in_spec = prev_spec;
                                 self.obligations.truncate(obl_mark);
                                 if let Some(body_smt) = unfolded {
+                                    used_body = true;
                                     self.assume(&format!("(= {} {body_smt})", result.smt));
                                 }
                             }
                         }
                         self.assuming.remove(&unfold_key);
                     }
+                }
+                if !self.in_spec && !used_body {
+                    self.opaque_calls.insert(result.smt.clone(), Rc::from(name));
                 }
             }
             return result;
@@ -2520,6 +2545,18 @@ fn make_diagnostic(
             format!("Cannot prove struct invariant `{}`.", expected),
         ),
     };
+    let mut message = message;
+    if let ObligationKind::Ensures(_) = obligation.kind {
+        let helper = match part {
+            Some(p) => &p.returned_helper,
+            None => &obligation.returned_helper,
+        };
+        if let Some(name) = helper {
+            message.push_str(&format!(
+                " This return uses the result of `{name}`. Check whether `{name}` computes the required value and whether its `ensures` clauses guarantee it."
+            ));
+        }
+    }
     let mut diagnostic = Diagnostic::error(id, obligation.kind.category(), message)
         .at(node, span)
         .with_predicate(expected.clone())

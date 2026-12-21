@@ -2417,3 +2417,70 @@ fn repaired_implication_preserves_guards_and_truth_conditions() {
         bad.diagnostics
     );
 }
+
+#[test]
+fn postcondition_identifies_a_returned_helper_without_assuming_its_body() {
+    if skip_without_z3() {
+        return;
+    }
+    let src = "fn copy(x: U64) -> U64 ensures (x != 0 or result == 0) {
+            let out: U64 = 0; out = x; return out;
+        }
+        fn relay(x: U64) -> U64 ensures (result == x) {
+            let y: U64 = copy(x); return y;
+        }";
+    let weak = verify_source(src);
+    let diag = weak
+        .diagnostics
+        .iter()
+        .find(|d| d.id == "AX-PROOF-001")
+        .unwrap();
+    assert!(diag.message.contains("`copy`"), "{diag:?}");
+    assert_eq!(diag.expected_predicate.as_deref(), Some("result == x"));
+    assert!(diag.solver_counterexample.is_some());
+    let strong = src.replace("x != 0 or result == 0", "result == x");
+    assert!(!verify_source(&strong).has_errors());
+    // With a real helper defect, the proof fails inside copy itself.
+    let broken = verify_source(&strong.replace("out = x;", "out = 0;"));
+    assert!(broken
+        .diagnostics
+        .iter()
+        .any(|d| d.id == "AX-PROOF-001" && !d.message.contains("`copy`")));
+}
+
+#[test]
+fn postcondition_hint_tracks_the_failed_conjunct_and_return_path() {
+    if skip_without_z3() {
+        return;
+    }
+    let helper = "fn copy(x: U64) -> U64 { let y: U64 = 0; y = x; return y; }";
+    let branches = verify_source(&format!(
+        "{helper}
+        fn relay(x: U64) -> U64 ensures (result == x) {{
+            let y: U64 = copy(x);
+            if (x == 1) {{ return y; }}
+            y = 0; return y;
+        }}"
+    ));
+    let failures: Vec<_> = branches
+        .diagnostics
+        .iter()
+        .filter(|d| d.id == "AX-PROOF-001")
+        .collect();
+    assert_eq!(failures.len(), 2);
+    assert_eq!(
+        failures
+            .iter()
+            .filter(|d| d.message.contains("`copy`"))
+            .count(),
+        1
+    );
+    for src in [
+        format!("{helper} fn relay(x: U64) -> U64 ensures (result >= 0 and x == 1) {{ return copy(x); }}"),
+        "fn copy(x: U64) -> U64 { return 0; } fn relay(x: U64) -> U64 ensures (result == x) { return copy(x); }".to_string(),
+    ] {
+        let r = verify_source(&src);
+        let d = r.diagnostics.iter().find(|d| d.id == "AX-PROOF-001").unwrap();
+        assert!(!d.message.contains("`copy`"), "{d:?}");
+    }
+}

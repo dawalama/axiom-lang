@@ -177,7 +177,7 @@ directly. Generated guards have no editable source span.
 - `AX-PARSE-001` / `AX-PARSE-002`: Syntax error / unsupported construct (e.g., `forall`).
 - `AX-TYPE-003` / `AX-TYPE-009` / `AX-TYPE-011` / `AX-TYPE-016`: Type mismatch, dropped non-Unit value, unary `-` on unsigned, out-of-range integer literal/pattern.
 - `AX-CAP-002` / `AX-REGION-002`: Missing capability / local region borrow escape.
-- For `AX-PROOF-001`, the diagnostic points to the postcondition and the message identifies the return being checked. Inspect the path to that return.
+- For `AX-PROOF-001`, the diagnostic points to the postcondition and the message identifies the return being checked. Inspect the path to that return. When the failed predicate uses result and the returned value comes directly or through an alias from a helper whose body was not unfolded, the message can name that helper. Check its implementation and its ensures clauses. Prove any missing guarantee without weakening the caller. A named helper is a lead, not a diagnosis.
 - `AX-PROOF-001` through `AX-PROOF-006` cover postconditions, preconditions, division by zero, refinements, index bounds and arithmetic overflow.
 - `AX-PROOF-007` and `AX-PROOF-008` cover loop invariant entry and preservation. `AX-PROOF-009` covers struct invariants and `AX-PROOF-010` covers cyclic dependencies.
 - `AX-TERM-001` through `AX-TERM-003` cover a missing metric, a negative metric, or a metric that does not strictly decrease while the loop continues.
