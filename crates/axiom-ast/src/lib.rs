@@ -384,6 +384,11 @@ pub enum ExprKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         payload: Option<Box<Expr>>,
     },
+    If {
+        cond: Box<Expr>,
+        then_value: Box<Expr>,
+        else_value: Box<Expr>,
+    },
     Binary {
         op: BinOp,
         left: Box<Expr>,
@@ -527,6 +532,16 @@ impl Expr {
                 format!("{}[{}]", base.to_source(), index.to_source())
             }
             ExprKind::Try { expr } => format!("{}?", expr.to_source()),
+            ExprKind::If {
+                cond,
+                then_value,
+                else_value,
+            } => format!(
+                "if ({}) {{ {} }} else {{ {} }}",
+                cond.to_source(),
+                then_value.to_source(),
+                else_value.to_source()
+            ),
             ExprKind::Paren { inner } => format!("({})", inner.to_source()),
         }
     }

@@ -1584,6 +1584,36 @@ impl<'a> BodyChecker<'a> {
                     }
                 }
             }
+            ExprKind::If {
+                cond,
+                then_value,
+                else_value,
+            } => {
+                self.expect_condition(cond);
+                let (first, second) =
+                    if self.is_int_literal(then_value) && !self.is_int_literal(else_value) {
+                        (else_value, then_value)
+                    } else {
+                        (then_value, else_value)
+                    };
+                let a = self.check_expr(first, expected);
+                let b = self.check_expr(second, Some(&a));
+                let ty = self.env.resolve_named(&a);
+                if a.is_error() || b.is_error() {
+                    Type::Error
+                } else if ty == self.env.resolve_named(&b) && (ty.is_integer() || ty == Type::Bool)
+                {
+                    ty
+                } else {
+                    self.error(
+                        "AX-TYPE-011",
+                        format!("if branches must both be Bool or the same integer type, found `{a}` and `{b}`"),
+                        expr.id,
+                        expr.span,
+                    );
+                    Type::Error
+                }
+            }
             ExprKind::Paren { inner } => self.check_expr(inner, expected),
         }
     }

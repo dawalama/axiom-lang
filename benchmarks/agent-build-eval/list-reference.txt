@@ -1,0 +1,23 @@
+Axiom 0.10.0 verified library subset
+Keep the public signature. State the result's behavior with ensures clauses. Each is a Boolean expression. Guard optional values and unsigned subtraction using short-circuit and/or. Never exclude valid inputs with requires.
+List[T] and Option[T] are built in. list_len(xs) returns U64. list_get(xs, i) returns Option[T]. is_some and unwrap_some are builtins. Use match as a statement in a function body. Example of a total function:
+pub fn read_or(xs: List[U64], i: U64, fallback: U64) -> U64
+    ensures (not is_some(list_get(xs, i)) or result == unwrap_some(list_get(xs, i)))
+    ensures (is_some(list_get(xs, i)) or result == fallback)
+{
+    match (list_get(xs, i)) {
+        Some(value) => { return value; },
+        None => { return fallback; }
+    }
+}
+
+Use explicit return, parentheses on conditions and semicolons after assignments. Bindings are mutable. No shadowing, recursion or methods.
+let n: U64 = list_len(xs);
+let i: U64 = 0;
+while (i < n)
+    invariant (i <= n)
+    decreases (n - i)
+{
+    i = i + 1;
+}
+Use one invariant clause per fact that must hold before and after each iteration. To prove an ensures about a loop result, retain the facts relating it to the input throughout the loop. Check each return path, including empty inputs.

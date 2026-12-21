@@ -907,6 +907,12 @@ impl<'a> Generator<'a> {
                     None => head,
                 }
             }
+            Op::If(cond, then_value, else_value) => format!(
+                "(if {} {{ {} }} else {{ {} }})",
+                self.expr(cond),
+                self.expr(then_value),
+                self.expr(else_value)
+            ),
             Op::Binary(op, width, left, right) => self.binary(op, width, left, right),
             Op::Unary(op, inner) => {
                 let is_i64 = self

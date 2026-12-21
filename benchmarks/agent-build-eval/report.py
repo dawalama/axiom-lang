@@ -8,7 +8,7 @@ import hashlib
 from tasks import LANGUAGES
 
 
-def summarize(root, lang, stages, turns):
+def summarize(root, lang, stages, turns, *, preserve_search=False):
     previous_pass = False
     for stage in range(1, stages + 1):
         tokens = output = cached = seconds = 0
@@ -19,6 +19,15 @@ def summarize(root, lang, stages, turns):
                 return
             usage = json.loads((path / "usage.json").read_text())
             grade = json.loads((path / "grade.json").read_text())
+            if usage.get("truncated", False) != (grade.get("status") == "truncated"):
+                raise ValueError(f"Truncation and grade disagree at {path}")
+            if grade.get("preserve_search", False) is not preserve_search:
+                raise ValueError(f"Search contract settings differ at {path}")
+            if preserve_search and grade["correct"]:
+                from search_task import check_requirements
+
+                if not check_requirements((path / "solution.ax").read_text()):
+                    raise ValueError(f"Changed search declaration at {path}")
             if type(grade["correct"]) is not bool or (
                 grade["correct"]
                 and (
@@ -78,7 +87,15 @@ def report(args, jobs):
     groups = collections.defaultdict(list)
     for model, task, lang, trial in jobs:
         root = args.out / model / task / lang / str(trial)
-        entries = list(summarize(root, lang, args.stages, args.turns))
+        entries = list(
+            summarize(
+                root,
+                lang,
+                args.stages,
+                args.turns,
+                preserve_search=getattr(args, "preserve_search", False),
+            )
+        )
         rows.extend(
             dict(model=model, task=task, language=lang, trial=trial, **e)
             for e in entries

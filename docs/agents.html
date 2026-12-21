@@ -27,13 +27,76 @@
   <main class="agent-results">
     <a href="benchmarks.html">&larr; All benchmarks</a>
     <h1>How often do AI agents get it right?</h1>
-    <p class="lead">For the language comparison, each model gets one request to solve a task in Axiom and one to solve it in Python. Each solution gets at most one repair. A second comparison tests different ways to request Axiom code.</p>
+    <p class="lead">Can an agent add a feature without breaking earlier behavior? Each model works through three stages, one feature at a time. Each stage allows one repair after a build error, a public test failure or a response that reaches the token limit. Hidden tests never provide repair hints.</p>
+    <p>Each language gets the same requirements and behavioral tests. Axiom also has to pass strict verification. A separate experiment gives Axiom an independently written contract. Each model runs once per language and workflow, so these figures describe individual runs.</p>
+    <p class="run-label">Axiom 0.10.0 development build <a href="https://github.com/dawalama/axiom-lang/commit/46aeb6f763e0e27fea287e930b4f313d731500c8">46aeb6f</a> &middot; Z3 5.5.0 &middot; <a href="https://github.com/dawalama/axiom-lang/tree/26d51ee8b0958614f8a0c7fb4b0b59ab1d6bcd49/benchmarks/agent-build-eval#reproduce-the-calendar-and-sorted-lookup-measurements">Reproduce these runs</a></p>
+
+    <section id="calendar">
+      <h2>Calendar arithmetic</h2>
+      <p>The agent calculates month length, adds date validation, then returns the day of the year. Python’s standard library supplies the expected answers. The final stage includes 15,450 hidden cases.</p>
+      <div class="table-wrap"><table>
+        <caption>Four models × three stages. Each agent writes a complete file.</caption>
+        <thead><tr><th scope="col">Language</th><th scope="col">First draft</th><th scope="col">Final passes</th><th scope="col">Repairs</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Axiom</th><td data-label="First draft">11/12</td><td data-label="Final passes">12/12</td><td data-label="Repairs">1</td></tr>
+          <tr><th scope="row">Python</th><td data-label="First draft">12/12</td><td data-label="Final passes">12/12</td><td data-label="Repairs">0</td></tr>
+          <tr><th scope="row">Rust</th><td data-label="First draft">12/12</td><td data-label="Final passes">12/12</td><td data-label="Repairs">0</td></tr>
+          <tr><th scope="row">TypeScript</th><td data-label="First draft">12/12</td><td data-label="Final passes">12/12</td><td data-label="Repairs">0</td></tr>
+        </tbody>
+      </table></div>
+      <p>DeepSeek reaches the response limit on the second Axiom stage and succeeds on repair. Every other first draft passes. A passing stage requires all public and hidden cases to succeed.</p>
+      <h3>What changes when the requirements grow with the code?</h3>
+      <p>In a separate run, the agent writes only the function body. The runner adds a formal requirement for each new operation and keeps every earlier clause. All 12 stages pass on the first draft. The compiler flags no contract changes for review, and the mutation audit catches all 349 mutations it tries. These checks cannot establish that the requirements cover every intended behavior.</p>
+      <p>When agents write their own contracts, the compiler flags all eight stage transitions for review. The reported examples involve new operations or inputs outside the requested range. Earlier behavioral tests still pass.</p>
+      <div class="table-wrap"><table>
+        <caption>Input and output tokens across all three stages, including repairs</caption>
+        <thead><tr><th scope="col">Model</th><th scope="col">Axiom</th><th scope="col">Python</th><th scope="col">Rust</th><th scope="col">TypeScript</th><th scope="col">Axiom with supplied rules</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">GPT-6.3 Astra</th><td data-label="Axiom">42,909</td><td data-label="Python">38,694</td><td data-label="Rust">38,848</td><td data-label="TypeScript">38,375</td><td data-label="Axiom with supplied rules">40,387</td></tr>
+          <tr><th scope="row">Claude Opus 5.5</th><td data-label="Axiom">17,076</td><td data-label="Python">2,448</td><td data-label="Rust">2,852</td><td data-label="TypeScript">3,210</td><td data-label="Axiom with supplied rules">6,202</td></tr>
+          <tr><th scope="row">DeepSeek V4.1 Flash</th><td data-label="Axiom">62,132</td><td data-label="Python">3,403</td><td data-label="Rust">3,823</td><td data-label="TypeScript">5,318</td><td data-label="Axiom with supplied rules">12,154</td></tr>
+          <tr><th scope="row">Kimi K3.1 Pro</th><td data-label="Axiom">37,195</td><td data-label="Python">3,990</td><td data-label="Rust">4,749</td><td data-label="TypeScript">4,092</td><td data-label="Axiom with supplied rules">14,087</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+
+    <section id="lookup">
+      <h2>Sorted lookup</h2>
+      <p>The agent finds an insertion point, adds duplicate counts, then handles ranges and nearest matches. DeepSeek and Kimi pass every Axiom stage on the first draft. GLM reaches the output limit on all three Axiom stages and their repairs.</p>
+      <div class="table-wrap"><table>
+        <caption>Three models × three stages. Each agent writes a complete file.</caption>
+        <thead><tr><th scope="col">Language</th><th scope="col">First draft</th><th scope="col">Final passes</th><th scope="col">Repairs</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Axiom</th><td data-label="First draft">6/9</td><td data-label="Final passes">6/9</td><td data-label="Repairs">3</td></tr>
+          <tr><th scope="row">Python</th><td data-label="First draft">9/9</td><td data-label="Final passes">9/9</td><td data-label="Repairs">0</td></tr>
+          <tr><th scope="row">Rust</th><td data-label="First draft">9/9</td><td data-label="Final passes">9/9</td><td data-label="Repairs">0</td></tr>
+          <tr><th scope="row">TypeScript</th><td data-label="First draft">9/9</td><td data-label="Final passes">9/9</td><td data-label="Repairs">0</td></tr>
+        </tbody>
+      </table></div>
+      <p>With a supplied declaration, Axiom passes 8 of 9 first drafts and all 9 after one repair. This contract protects the insertion point and bounds the result for every operation. It leaves the nearest-match tie rule to the behavioral tests.</p>
+      <p>In a separate check, changing the tie rule to prefer the last equal match still passes verification in all three final programs. Each altered program fails 303 hidden cases. A proof only covers what the contract states.</p>
+      <div class="table-wrap"><table>
+        <caption>Input and output tokens across all three stages, including repairs</caption>
+        <thead><tr><th scope="col">Model</th><th scope="col">Axiom</th><th scope="col">Python</th><th scope="col">Rust</th><th scope="col">TypeScript</th><th scope="col">Axiom with supplied rules</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">DeepSeek V4.1 Flash</th><td data-label="Axiom">36,291</td><td data-label="Python">5,850</td><td data-label="Rust">5,584</td><td data-label="TypeScript">7,657</td><td data-label="Axiom with supplied rules">21,883</td></tr>
+          <tr><th scope="row">Kimi K3.1 Pro</th><td data-label="Axiom">52,086</td><td data-label="Python">6,703</td><td data-label="Rust">5,866</td><td data-label="TypeScript">6,619</td><td data-label="Axiom with supplied rules">27,710</td></tr>
+          <tr><th scope="row">GLM-5.3</th><td data-label="Axiom">200,895</td><td data-label="Python">9,627</td><td data-label="Rust">16,317</td><td data-label="TypeScript">10,678</td><td data-label="Axiom with supplied rules">100,152</td></tr>
+        </tbody>
+      </table></div>
+      <details><summary>How to read the token totals</summary>
+        <p>Compare columns within one model. Tokens include cached input, reported reasoning and unsuccessful attempts. Providers use different tokenizers and system prompts. Codex includes its session context. Writing the supplied contracts and running the compiler are outside these counts.</p>
+        <p>Tinfoil allows 32,768 completion tokens per request in these runs. OpenRouter requests high reasoning effort and allows 16,384 for Opus. Astra uses the Codex CLI defaults. A response limit counts as a failed attempt even if no source arrives.</p>
+      </details>
+    </section>
+
+    <h2 id="decisions">Small decision functions</h2>
+    <p>For badge access and shipping quotes, each model gets one request per language and up to one repair. The filters below apply only to these tasks.</p>
     <p class="run-label">32 trials &middot; 51 model calls &middot; Axiom development build <a href="https://github.com/dawalama/axiom-lang/commit/46aeb6f763e0e27fea287e930b4f313d731500c8">46aeb6f</a></p>
 
     <section aria-labelledby="results">
       <h2 id="results">Axiom vs. Python with one initial reply</h2>
       <p>The Axiom reply contains a rule describing the required result and the code that computes it. The Python reply contains a function. Both run against the same 10,000 input combinations per task. Axiom must also prove the rule and its implementation.</p>
-      <p>These filters apply to both tables.</p>
       <div class="filters" hidden>
         <label>Model
           <select id="model">

@@ -2054,6 +2054,15 @@ fn collect_mutants_stmt(fn_name: &str, stmt: &axiom_ast::Stmt, out: &mut Vec<Ast
 fn collect_mutants_expr(fn_name: &str, expr: &axiom_ast::Expr, out: &mut Vec<AstMutantSite>) {
     use axiom_ast::{BinOp, ExprKind};
     match &expr.kind {
+        ExprKind::If {
+            cond,
+            then_value,
+            else_value,
+        } => {
+            collect_mutants_expr(fn_name, cond, out);
+            collect_mutants_expr(fn_name, then_value, out);
+            collect_mutants_expr(fn_name, else_value, out);
+        }
         ExprKind::Binary { op, left, right } => {
             let flipped = match op {
                 BinOp::Lt => Some((BinOp::Le, "< -> <=")),
@@ -2197,6 +2206,15 @@ fn apply_mutant_expr(expr: &mut axiom_ast::Expr, site: &AstMutantSite) -> bool {
     }
     use axiom_ast::ExprKind;
     match &mut expr.kind {
+        ExprKind::If {
+            cond,
+            then_value,
+            else_value,
+        } => {
+            apply_mutant_expr(cond, site)
+                || apply_mutant_expr(then_value, site)
+                || apply_mutant_expr(else_value, site)
+        }
         ExprKind::Binary { left, right, .. } => {
             apply_mutant_expr(left, site) || apply_mutant_expr(right, site)
         }

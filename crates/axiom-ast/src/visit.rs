@@ -109,6 +109,15 @@ pub fn visit_expr(expr: &Expr, out: &mut impl FnMut(&Expr)) {
                 visit_expr(arg, out);
             }
         }
+        ExprKind::If {
+            cond,
+            then_value,
+            else_value,
+        } => {
+            visit_expr(cond, out);
+            visit_expr(then_value, out);
+            visit_expr(else_value, out);
+        }
         ExprKind::Binary { left, right, .. } => {
             visit_expr(left, out);
             visit_expr(right, out);

@@ -20,7 +20,8 @@ when it succeeds and what each outcome contains.
 2. In block bodies, explicitly return a value on every path (use `return ();` for `Unit`). For a pure Boolean rule, use `fn name(x: U64) -> Bool = x < 10;`.
 3. Parenthesize all conditions. Use `not (A) or (B)` for implication.
    - `match (value) { Some(x) => { return x; }, None => { return 0; } }`
-   - `if (cond) { ... } else { ... }`
+   - As a statement, `if (cond) { return x; } else { return y; }`.
+   - As a value, `let n: U64 = if (enabled) { 1 } else { 0 };`. Each branch contains a single expression without a semicolon. Supply an `else`. Both values must be Bool or the same integer type. Only the selected branch evaluates. Use this form in predicates and contracts too, for example `ensures (result == (if (enabled) { 1 } else { 0 }))`.
    - `while (cond) invariant (inv) decreases (metric) { ... }`
 4. Forbidden constructs: no `null`, no ternary `?:`, no `++`/`--`, no variable shadowing,
    no method calls (`x.len()` is invalid; use builtins like `utf8_len(s)`, `list_len(xs)`).
@@ -129,9 +130,10 @@ directly. Generated guards have no editable source span.
 
 - All proof runs require Z3. In dev, `--no-proofs` explicitly skips SMT verification.
 - Preview mechanical edits with `axiomc fix file.ax --format=json`. The fixer can close
-  generic types with `]`, remove trailing semicolons after control blocks or loop clauses,
-  remove `mut` from a binding, and expand a standalone increment. It translates
-  `!`, `&&` and `||` to `not`, `and` and `or`. In repair mode, `A ==> B` becomes
+  generic types with `]`, remove trailing semicolons after control blocks, loop clauses,
+  `requires` or `ensures`, remove `mut` from a binding, and expand a standalone
+  increment. It translates
+  `!`, `&&` and `||` to `not`, `and` and `or`. In repair mode, `A ==> B` and `A implies B` become
   `not (A) or B`. Implication binds more loosely than `or` and groups from the right.
   Lowercase primitive type names such as `bool` are capitalized in type positions
   unless the file imports declarations or defines that name. The fixer leaves the file

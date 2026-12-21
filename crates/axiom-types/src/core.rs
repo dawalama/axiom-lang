@@ -88,6 +88,7 @@ pub enum Op<'a> {
     Boundary(&'a str, &'a [Expr]),
     Struct(&'a str, &'a [FieldInit]),
     Constructor(Option<&'a str>, &'a str, Option<&'a Expr>),
+    If(&'a Expr, &'a Expr, &'a Expr),
     Binary(BinOp, Option<Integer>, &'a Expr, &'a Expr),
     Unary(UnOp, &'a Expr),
     Index(IndexKind, &'a Expr, &'a Expr),
@@ -149,6 +150,15 @@ impl CoreExpr {
             (Unary { op, expr }, Resolution::Plain) => Op::Unary(*op, expr),
             (Index { base, index }, Resolution::Index(kind)) => Op::Index(kind, base, index),
             (Try { expr }, _) => Op::Try(expr),
+            (
+                If {
+                    cond,
+                    then_value,
+                    else_value,
+                },
+                Resolution::Plain,
+            ) => Op::If(cond, then_value, else_value),
+            (If { .. }, _) => return None,
             (Paren { inner }, _) => Op::Paren(inner),
             (IntLit { .. } | Call { .. } | Unary { .. } | Binary { .. } | Index { .. }, _) => {
                 return None

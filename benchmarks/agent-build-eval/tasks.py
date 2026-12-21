@@ -1,11 +1,15 @@
 """Public requirements. Each stage adds behavior to the previous stages."""
 
 from pathlib import Path
+
 import cache_contract
+import calendar_task
 import inventory_contract
+import search_task
 import session_contract
 
 RULES = {
+    "calendar": calendar_task,
     "inventory": inventory_contract,
     "sessions": session_contract,
     "cache": cache_contract,
@@ -15,6 +19,8 @@ ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = (ROOT / "docs/llms.txt").read_text()
 LANGUAGES = {"python": "py", "typescript": "ts", "rust": "rs", "axiom": "ax"}
 STAGES = {
+    "calendar": calendar_task.STAGES,
+    "search": search_task.STAGES,
     "inventory": inventory_contract.STAGES,
     "cache": cache_contract.STAGES,
     "money": [
@@ -102,7 +108,9 @@ pub fn step(server: U64, sessions: Map[Str, U64], event: U64, key: Str) -> State
 
 
 def interface(task):
-    if task in ("cache", "inventory"):
+    if task == "search":
+        return search_task.API["axiom"] + "\n"
+    if task in ("cache", "inventory", "calendar"):
         return RULES[task].API["axiom"] + "\n"
     return API["axiom"][1 if task == "money" else 2] + "\n"
 
@@ -124,8 +132,10 @@ def prompt(
         "Return only complete single-file source, no prose, no main or I/O. "
         "Preserve all earlier requirements. No external packages.",
         API[lang][0],
-        RULES[task].API[lang]
-        if task in ("cache", "inventory")
+        search_task.API[lang]
+        if task == "search"
+        else RULES[task].API[lang]
+        if task in ("cache", "inventory", "calendar")
         else API[lang][1 if task == "money" else 2],
         *STAGES[task][:stage],
     ]
@@ -136,8 +146,9 @@ def prompt(
             )
         parts.append(RULES[task].public_rules(stage))
         if lang == "axiom":
+            function = "calculate" if task == "calendar" else "step"
             parts[0] = (
-                "Return only the contents of the step function body, without outer braces. Preserve all earlier requirements. No helpers, imports or I/O."
+                f"Return only the contents of the {function} function body, without outer braces. Preserve all earlier requirements. No helpers, imports or I/O."
             )
             parts[1] = (
                 "Axiom verified-release. The runner supplies the declaration, braces and immutable postconditions for the public rules."
@@ -185,6 +196,6 @@ You can nest this inside a Some(current) arm of a match on map_get.""")
         )
     if fixed_rules and lang == "axiom":
         parts.append(
-            "Write only statements inside step, including return. Omit the declaration, contracts and outer braces."
+            f"Write only statements inside {function}, including return. Omit the declaration, contracts and outer braces."
         )
     return "\n\n".join(parts)
