@@ -102,6 +102,7 @@ Report the actual proof counts and any errors. Keep the contracts intact.</code>
     <section id="diagnostic-examples">
       <h2>Diagnose a failed check</h2>
       <p>Read the first error and find the condition the compiler could not prove. If you see a counterexample, trace those inputs through the function. Check the intended rule before changing the code.</p>
+      <p>If <code>AX-PROOF-001</code> names a helper, trace its return value first. For example, a caller might need an exact refund amount while the helper promises only an upper bound. If the helper computes the wrong amount, fix the calculation. If it computes the right amount, state the exact relationship in its <code>ensures</code> clause and prove it. Keep the caller’s requirement intact.</p>
       <p>Each example shows a rejected function and a version that passes <code>axiomc check</code> under <code>verified-release</code>. The title and buffer examples change the return type. For an existing API, <code>axiomc diff</code> flags both changes for approval (<code>AX-COMPAT-002</code>).</p>
       <details>
         <summary>Validate a title &middot; AX-PROOF-004</summary>
