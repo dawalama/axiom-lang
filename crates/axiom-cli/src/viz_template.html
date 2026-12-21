@@ -88,6 +88,7 @@ svg.far .far-only { display:inline; }
 svg.far .node text:not(.far-only), svg.far .edge .lbl { display:none; }
 svg.far .lane text { font-size:22px; }
 svg.far .detail, svg.far .deep { display:none; }
+svg.far .edge .lbl.count { display:inline; font-size:26px; }
 svg.mid .deep { display:none; }
 #tip { position:fixed; z-index:20; max-width:380px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px; font-size:12.5px; box-shadow:0 8px 28px rgba(0,0,0,.22); pointer-events:none; display:none; }
 #tip b { font-size:13px; } #tip .m { color:var(--muted); }
@@ -369,6 +370,7 @@ window.AXIOM_VIZ = __DATA_JSON__;
       if (e.label) {
         const t = el('text', { class: 'lbl detail', x: mid.x, y: mid.y - e.w / 2 - 5, 'text-anchor': 'middle' }, g);
         t.textContent = e.label;
+        if (/^×[0-9]{1,2}$/.test(e.label)) t.classList.add('count');
       }
       g.addEventListener('mousemove', ev => { if (!drag?.moved) showTip(`<b>${esc(a.title)} → ${esc(b.title)}</b><br>${esc(e.label || '')}${e.detail ? `<br><span class="m">${esc(e.detail)}</span>` : ''}`, ev.clientX, ev.clientY); });
       g.addEventListener('mouseleave', hideTip);
@@ -386,7 +388,9 @@ window.AXIOM_VIZ = __DATA_JSON__;
         cy += 15;
       }
       el('text', { class: 'title', x: n.x + 12, y: cy + 2 }, g).textContent = n.title;
-      el('text', { class: 'title far-only', x: n.x + n.w / 2, y: n.y + 5, 'text-anchor': 'middle' }, g).textContent = n.title;
+      const compact = el('text', { class: 'title far-only', x: n.x + n.w / 2, y: n.y + 8, 'text-anchor': 'middle' }, g);
+      compact.textContent = n.title;
+      compact.style.fontSize = Math.min(30, (n.w - 20) / (0.65 * Math.max(1, n.title.length))) + 'px';
       cy += 18;
       if (n.calls != null) {
         el('text', { class: 'num detail', x: n.x + 12, y: cy + 4 }, g).textContent = fmt(n.calls);

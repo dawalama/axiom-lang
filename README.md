@@ -1,4 +1,4 @@
-# Axiom 0.10.0
+# Axiom 0.11.0
 
 Axiom is a programming language for writing verifiable software with AI agents.
 You describe what a function must do. The compiler uses [Z3](https://github.com/Z3Prover/z3)
@@ -48,7 +48,7 @@ A successful check reports **11 proved, 0 failed, 0 unknown**. If a check fails,
 [read the diagnostic](https://dawalama.github.io/axiom-lang/guide.html#diagnostic-examples)
 or [try the task with an agent](https://dawalama.github.io/axiom-lang/guide.html#agent-prompt).
 
-To explore the same program visually, run
+[Explore the interactive graph](https://dawalama.github.io/axiom-lang/median.html) or generate it locally with
 `./target/debug/axiomc viz examples/04_median.ax --profile=verified-release --out median.html`.
 Open `median.html` and select `median` to inspect its contract and source.
 The [visualization guide](https://dawalama.github.io/axiom-lang/guide.html#visualize)

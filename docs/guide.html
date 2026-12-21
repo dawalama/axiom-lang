@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Developer guide — Axiom v0.10.0</title>
+  <title>Developer guide — Axiom v0.11.0</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -11,7 +11,7 @@
     <div class="nav-inner">
       <a class="brand" href="index.html">
         <span class="brand-badge">Ax</span>
-        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.10.0</span></span>
+        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.11.0</span></span>
       </a>
       <nav>
         <a href="index.html">Overview</a>
@@ -186,9 +186,12 @@ new=benchmarks/evolution-eval/step9_transformative_refactor.ax
 
     <section id="visualize">
       <h2>Explore a program with <code>axiomc viz</code></h2>
-      <p>Before changing a helper, find the functions that depend on it. Generate a self-contained HTML file from the median example and open it in your browser.</p>
+      <p>Why does the arrow from <code>median</code> to <code>between</code> say <strong>×5</strong>? Select <code>median</code> in the graph. Three references appear in its contract and two in its body. The number counts references in the source, so a single execution can call the helper fewer times.</p>
+      <p><a href="median.html" class="btn btn-primary">Open the interactive graph</a></p>
+      <iframe class="viz-example" src="median.html" title="Interactive graph of the median function, its helper and its tests" loading="lazy" sandbox="allow-scripts"></iframe>
+      <p>Select <code>between</code> to inspect the rule that <code>median</code> depends on. Select <strong>Fit</strong> to see the whole graph again.</p>
+      <p>Generate the same self-contained page locally from <a href="https://github.com/dawalama/axiom-lang/blob/main/examples/04_median.ax">the median example</a>.</p>
       <pre><code>./target/debug/axiomc viz examples/04_median.ax --profile=verified-release --out median.html</code></pre>
-      <p>Select <code>between</code> to see its source. Follow the link from <code>median</code> to see how it uses the helper. The graph includes references in contracts, so an edge count can differ from the number of calls at runtime. Select <strong>Fit</strong> to show the whole graph.</p>
       <p>For programs with enums, <strong>State references</strong> connects variants mentioned together in a postcondition. Read the contract on the edge to see when the rule applies. The arrows alone cannot establish which transitions are reachable.</p>
       <p>The diagram can include source code, file paths and diagnostic details. Review it before sharing. A failed check can still produce a diagram. Check the exit status and use <code>axiomc check</code> for your release gate.</p>
       <details>
@@ -270,7 +273,7 @@ jobs:
     </section>
 
     <footer>
-      <span>Axiom v0.10.0 &bull; <a href="index.html">Overview</a> &bull; <a href="benchmarks.html">Benchmarks</a> &bull; <a href="roadmap.html">Readiness &amp; limits</a></span>
+      <span>Axiom v0.11.0 &bull; <a href="index.html">Overview</a> &bull; <a href="benchmarks.html">Benchmarks</a> &bull; <a href="roadmap.html">Readiness &amp; limits</a></span>
       <span><a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener">github.com/dawalama/axiom-lang</a></span>
     </footer>
   </main>
