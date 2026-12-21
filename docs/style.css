@@ -688,3 +688,11 @@ footer {
   .agent-results td::before { content: attr(data-label); color: var(--muted); font-weight: normal; }
   .agent-results tr { padding-bottom: 12px; }
 }
+
+.viz-example {
+  display: block;
+  width: 100%;
+  height: clamp(460px, 65vh, 620px);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}

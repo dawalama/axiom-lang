@@ -38,6 +38,12 @@ jobs:
           for example in examples/*.ax; do
             cargo run -p axiom-cli -- check "$example" --profile=verified-release
           done
+      - name: Check the published interactive example
+        run: |
+          target/debug/axiomc viz examples/04_median.ax --profile=verified-release --out "$RUNNER_TEMP/median.html"
+          # The published artifact records the local Z3 build. Compare everything else.
+          normalize_solver() { sed -E 's/"solver":"Z3 version [^"]+"/"solver":"Z3"/' "$1"; }
+          diff -u <(normalize_solver docs/median.html) <(normalize_solver "$RUNNER_TEMP/median.html")
       - name: Test the median library and smoke-test native examples
         run: |
           target/debug/axiomc test examples/04_median.ax --profile=verified-release
