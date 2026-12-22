@@ -31,6 +31,7 @@
       <a href="#quickstart">Install and run</a>
       <a href="#predicates">Read the rule</a>
       <a href="#agent-prompt">Use an agent</a>
+      <a href="#edit">Edit a function</a>
       <a href="#diagnostic-examples">Fix a failed check</a>
       <a href="#governance">Review an edit</a>
       <a href="#visualize">Explore a graph</a>
@@ -98,6 +99,23 @@ Implement the function and prove its contract.
 Run ./target/debug/axiomc check balance.ax --profile=verified-release --format=json
 Report the actual proof counts and any errors. Keep the contracts intact.</code></pre>
       </div>
+    </section>
+
+    <section id="edit">
+      <h2>Give an agent one function to edit</h2>
+      <p>Start with the smallest change that solves the problem. Run <code>axiomc edit</code> to get the function source and a snapshot of the file and its imports. Ask the agent for exact text replacements. The compiler can then check the result before anything is written.</p>
+      <p>Try renaming a local variable in <code>restock</code>. From the repository root, run these commands with Python 3 and Z3 available.</p>
+      <div class="copy-wrap">
+        <button class="copy-btn" data-copy="edit-code" aria-live="polite">Copy commands</button>
+        <pre><code id="edit-code">file=examples/05_stock.ax
+snapshot=$(./target/debug/axiomc edit "$file" restock |
+  python3 -c 'import json, sys; print(json.load(sys.stdin)["snapshot"])')
+printf '%s\n' '[["let item:", "let stock:"], ["id, item);", "id, stock);"]]' |
+  ./target/debug/axiomc edit "$file" restock --snapshot "$snapshot" --edits -</code></pre>
+      </div>
+      <p>Look for <code>"status":"preview"</code> and review the returned source. To save the change, repeat the last pipeline with the same snapshot and add <code>--in-place</code>. If the file or an import changes, inspect again and review the new source.</p>
+      <p>Each original fragment must match exactly once, in source order. If two functions need to change together, select both by name, for example <code>free,reserve</code>. The compiler checks the changes together. It preserves the signature and existing contracts and allows additional <code>ensures</code> clauses.</p>
+      <p>The original program must type-check. The edited file and its imports must pass <code>verified-release</code> and contract compatibility checks. Check other files that call this code separately. Run tests and a mutation audit to catch behavior the contracts leave open.</p>
     </section>
 
     <section id="diagnostic-examples">

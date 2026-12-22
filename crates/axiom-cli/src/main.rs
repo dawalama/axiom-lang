@@ -13,6 +13,7 @@ use std::process::Command;
 use axiom_ast::{Diagnostic, Program, Severity};
 use axiom_types::CheckedProgram;
 
+mod edit;
 mod viz;
 
 const RUNTIME_LIB: &str = include_str!("../../../runtime/axiom-rt/src/lib.rs");
@@ -39,6 +40,7 @@ Usage:
   axiomc check-compat <old.ax> <new.ax> [--format=json] [--timeout-ms N]
   axiomc diff <old.ax> <new.ax> [--format=json] [--timeout-ms N]
   axiomc query <summary|contract|callers|capabilities> <file.ax> [fn_name]
+  axiomc edit <file.ax> <function[,function...]> [--snapshot <hash> --edits <changes.json|-> [--in-place]]
   axiomc patch <file.ax> --node <node_id> --expr <expr> [--expected-sha256 <hex>] [--in-place] [--format=json]
   axiomc fix <file.ax> [--in-place] [--format=json]
   axiomc ast <file.ax>
@@ -69,6 +71,7 @@ fn main() {
         "check-compat" => cmd_check_compat(rest),
         "diff" => cmd_diff(rest),
         "query" => cmd_query(rest),
+        "edit" => edit::command(rest),
         "patch" => cmd_patch(rest),
         "fix" => cmd_fix(rest),
         "ast" => cmd_ast(rest),
@@ -207,19 +210,31 @@ fn parse_flags(args: &[String], command: &str) -> Result<Flags, String> {
 // ---------------------------------------------------------------------------
 
 fn load_program(path: &Path) -> Result<Program, Vec<Diagnostic>> {
-    let mut visited = std::collections::HashSet::new();
-    let mut next_offset: axiom_ast::NodeId = 1;
-    let mut sources = Vec::new();
-    load_program_rec(path, &mut visited, &mut next_offset, &mut sources, None)
+    load_program_with_sources(path).map(|(program, _)| program)
 }
 
 type SourceDigest = (PathBuf, String);
 
 fn load_program_with_sources(path: &Path) -> Result<(Program, Vec<SourceDigest>), Vec<Diagnostic>> {
-    let mut visited = std::collections::HashSet::new();
-    let mut next_offset: axiom_ast::NodeId = 1;
+    load_root(path, None)
+}
+
+// A proposed edit replaces only the root text. Resolve imports from the
+// original directory, with the same cycle detection and node ID allocation.
+fn load_root(
+    path: &Path,
+    text: Option<String>,
+) -> Result<(Program, Vec<SourceDigest>), Vec<Diagnostic>> {
     let mut sources = Vec::new();
-    let program = load_program_rec(path, &mut visited, &mut next_offset, &mut sources, None)?;
+    let mut offset = 1;
+    let program = load_program_rec(
+        path,
+        &mut Default::default(),
+        &mut offset,
+        &mut sources,
+        None,
+        text,
+    )?;
     Ok((program, sources))
 }
 
@@ -229,6 +244,7 @@ fn load_program_rec(
     next_offset: &mut axiom_ast::NodeId,
     sources: &mut Vec<(PathBuf, String)>,
     mut snippets: Option<&mut viz::Sources>,
+    root_source: Option<String>,
 ) -> Result<Program, Vec<Diagnostic>> {
     let canonical = fs::canonicalize(path).map_err(|err| {
         vec![Diagnostic::error(
@@ -240,13 +256,15 @@ fn load_program_rec(
     if !visited.insert(canonical) {
         return Ok(Program::default());
     }
-    let text = fs::read_to_string(path).map_err(|error| {
-        vec![Diagnostic::error(
-            "AX-IO-001",
-            "io_error",
-            format!("cannot read `{}`: {error}", path.display()),
-        )]
-    })?;
+    let text = root_source
+        .map_or_else(|| fs::read_to_string(path), Ok)
+        .map_err(|error| {
+            vec![Diagnostic::error(
+                "AX-IO-001",
+                "io_error",
+                format!("cannot read `{}`: {error}", path.display()),
+            )]
+        })?;
     sources.push((path.to_path_buf(), sha256_hex(text.as_bytes())));
     let file = path.display().to_string();
     if path.extension().and_then(|e| e.to_str()) != Some("ax") {
@@ -282,6 +300,7 @@ fn load_program_rec(
                 next_offset,
                 sources,
                 snippets.as_deref_mut(),
+                None,
             )?;
             merged_items.extend(sub.items);
         }
@@ -2636,6 +2655,7 @@ fn cmd_viz(args: &[String]) -> i32 {
         &mut next_offset,
         &mut digests,
         Some(&mut sources),
+        None,
     ) {
         Ok(p) => p,
         Err(diags) => {
