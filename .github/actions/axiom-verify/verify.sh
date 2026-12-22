@@ -134,10 +134,16 @@ d=json.load(open(sys.argv[1]))
 if d["status"] not in ("ok", "warning") or d["mutants_inconclusive"] != 0 or d["mutants_total"] != d["mutants_killed"] + d["mutants_survived"]:
     sys.exit("invalid or incomplete mutation audit")
 p=d["spec_coverage_pct"]
-print(d["mutants_killed"], d["mutants_total"], "N/A" if p is None else f"{p:.1f}%")' "$AUDIT_JSON")"
-      read -r KILLED TOTAL PCT <<< "$COUNTS"
-      AUDIT_CELL="PASS ($KILLED/$TOTAL, $PCT)"
-      echo "PASS audit: $f ($KILLED/$TOTAL killed, $PCT)"
+print(d["mutants_killed"], d["mutants_total"], "N/A" if p is None else f"{p:.1f}%", d.get("mutants_skipped", "unknown"))' "$AUDIT_JSON")"
+      read -r KILLED TOTAL PCT SKIPPED <<< "$COUNTS"
+      SCOPE=""
+      if [ "$SKIPPED" = "unknown" ]; then
+        SCOPE=", sample scope unknown"
+      elif [ "$SKIPPED" != 0 ]; then
+        SCOPE=", $SKIPPED skipped"
+      fi
+      AUDIT_CELL="PASS ($KILLED/$TOTAL, $PCT$SCOPE)"
+      echo "PASS audit: $f ($KILLED/$TOTAL killed, $PCT$SCOPE)"
     else
       PCT="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); p=d.get("spec_coverage_pct"); print("N/A" if p is None else f"{p:.1f}%")' "$AUDIT_JSON" 2>/dev/null || echo "FAIL")"
       AUDIT_CELL="FAIL ($PCT)"

@@ -2374,19 +2374,44 @@ fn cmd_audit(args: &[String]) -> i32 {
 
     let mut functions_total = 0usize;
     let mut functions_with_specs = 0usize;
-    let mut sites = Vec::new();
+    let mut groups = Vec::new();
     for item in &program.items {
         if let axiom_ast::Item::Fn(f) = item {
             if !f.is_test {
                 functions_total += 1;
                 if !f.ensures.is_empty() {
                     functions_with_specs += 1;
+                    let mut sites = Vec::new();
                     collect_mutants_block(&f.name, &f.body, &mut sites);
+                    if !sites.is_empty() {
+                        groups.push(sites.into_iter());
+                    }
                 }
             }
         }
     }
-    sites.truncate(limit);
+    let eligible: usize = groups.iter().map(ExactSizeIterator::len).sum();
+    let skipped = eligible.saturating_sub(limit);
+    let functions_eligible = groups.len();
+    // Preserve source order for full audits. For a sample, take one site per
+    // function each round so a large helper cannot consume the whole budget.
+    let sites: Vec<_> = if skipped == 0 {
+        groups.into_iter().flatten().collect()
+    } else {
+        let mut selected = Vec::with_capacity(limit);
+        while selected.len() < limit {
+            for group in &mut groups {
+                if let Some(site) = group.next() {
+                    selected.push(site);
+                    if selected.len() == limit {
+                        break;
+                    }
+                }
+            }
+            groups.retain(|group| group.len() > 0);
+        }
+        selected
+    };
 
     #[derive(Clone, Copy)]
     enum MutantOutcome {
@@ -2496,11 +2521,14 @@ fn cmd_audit(args: &[String]) -> i32 {
 
     if format_json {
         let out = serde_json::json!({
-            "status": if gate_failed { "error" } else if killed == total && total > 0 { "ok" } else { "warning" },
+            "status": if gate_failed { "error" } else if killed == total && total > 0 && skipped == 0 { "ok" } else { "warning" },
             "file": file,
             "profile": profile,
             "functions_total": functions_total,
             "functions_with_specs": functions_with_specs,
+            "functions_with_mutants": functions_eligible,
+            "functions_mutated": functions_eligible.min(limit),
+            "mutants_skipped": skipped,
             "mutants_total": total,
             "mutants_killed": killed,
             "mutants_killed_by_contract": killed_by_contract,
@@ -2518,6 +2546,12 @@ fn cmd_audit(args: &[String]) -> i32 {
         println!(
             "axiomc audit --mutations ({file}): {killed}/{total} killed ({killed_by_contract} contract, {killed_by_safety} safety/type, {inconclusive} inconclusive; {pct_str} spec coverage; {functions_with_specs}/{functions_total} functions specified)"
         );
+        if skipped > 0 {
+            println!(
+                "  Sampled {total} of {eligible} mutations across {} of {functions_eligible} eligible functions. Use --limit {eligible} to run all.",
+                functions_eligible.min(limit)
+            );
+        }
         for s in &surviving {
             println!(
                 "  SURVIVED [{}] node {}: {}",

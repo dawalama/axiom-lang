@@ -10,6 +10,8 @@ AX = ROOT / "target/debug/axiomc"
 SHORTLIST = "shortlist-audit/shortlist.ax"
 STATE = "state-audit/states.ax"
 PROFILE = "verified-release"
+COUNTEREXAMPLE = "rdc-audit/orchestrator_claim_counterexample.ax"
+GROW_BOUNDARY = ("grow", "flip `>= -> >` in `base >= limit - base`")
 
 
 def run(*args):
@@ -42,43 +44,69 @@ def check_publication(page, readme, models, mutation, version):
     check_mutations(page, readme, models[SHORTLIST], mutation, "four-project")
 
 
-def check_mutations(page, readme, model, mutation, label, allow_survivors=False):
+def check_mutations(page, readme, model, mutation, label):
     n = mutation["mutants_total"]
-    if (mutation["status"] not in (("ok", "warning") if allow_survivors else ("ok",)) or mutation["profile"] != PROFILE
-            or type(n) is not int or n <= 0 or mutation["mutants_killed"] + mutation["mutants_survived"] + mutation["mutants_inconclusive"] != n):
+    killed = mutation["mutants_killed"]
+    survivors = [(row["function"], row["mutation"]) for row in mutation["surviving_mutants"]]
+    expected = [GROW_BOUNDARY] if label == "four-project" and survivors else []
+    counts = (n, killed, mutation["mutants_survived"], mutation["mutants_inconclusive"],
+              mutation.get("mutants_skipped"))
+    if (any(type(x) is not int or x < 0 for x in counts)
+            or n == 0 or mutation["profile"] != PROFILE
+            or mutation["status"] != ("warning" if expected else "ok")
+            or survivors != expected or mutation["mutants_survived"] != len(expected)
+            or mutation["mutants_inconclusive"] or mutation["mutants_skipped"]
+            or killed + len(expected) != n):
         raise ValueError(f"Review mutation results: {mutation}")
-    if allow_survivors:
-        claim = f"XState model kills {mutation['mutants_killed']} of {n} mutations"
-        if mutation["mutants_survived"] == 0:
-            claim = f"XState model kills {n} of {n} mutations"
-        if claim not in page:
-            raise ValueError(f"Missing or stale mutation count for {label}")
-        texts = (f'proves {model["proved"]} obligations', f"kills {mutation['mutants_killed']}/{n} mutants")
+    if label == "state":
+        claim = f"XState model kills {killed} of {n} mutations"
+        detail = f"kills {killed}/{n} mutants"
     else:
-        if f"{label} model catches {n} of {n} mutations" not in page:
-            raise ValueError(f"Missing or stale mutation count for {label}")
-        texts = (f'proves {model["proved"]} obligations', f"{n}/{n} killed")
+        claim = f"{label} model catches {killed} of {n} mutations"
+        detail = f"{killed}/{n} killed"
+    if claim not in page:
+        raise ValueError(f"Missing or stale mutation count for {label}")
+    texts = (f'proves {model["proved"]} obligations', detail)
     for text in texts:
         if text not in readme:
             raise ValueError(f"Missing or stale {label} README claim: {text}")
+
+
+def check_counterexample(exit_code, report):
+    v = report["verification"]
+    errors = report["diagnostics"]
+    if (exit_code != 1 or report["status"] != "error" or v["failed"] != 1
+            or v["unknown"] != 0 or len(errors) != 1 or errors[0]["id"] != "AX-PROOF-001"
+            or errors[0]["category"] != "postcondition_violation"):
+        raise ValueError("Expected the RDC claim mismatch")
+    witness = errors[0]["solver_counterexample"]
+    if (not isinstance(witness, dict) or witness.get("Assignment.claimed") != "TaskId::First"
+            or witness.get("Assignment.spawned") != "TaskId::Second"
+            or witness.get("Assignment.spawn_project") != "Project::Beta"):
+        raise ValueError("Missing RDC claim mismatch witness")
 
 
 def main():
     version = run("--version").removeprefix("axiomc ")
     bench = ROOT / "benchmarks"
     models = {}
+    negative = subprocess.run([AX, "check", bench / COUNTEREXAMPLE, f"--profile={PROFILE}",
+                               "--format=json"], capture_output=True, text=True)
+    check_counterexample(negative.returncode, json.loads(negative.stdout))
     for path in sorted(bench.glob("*-audit/*.ax")):
         name = str(path.relative_to(bench))
+        if name == COUNTEREXAMPLE:
+            continue
         raw = run("check", path, f"--profile={PROFILE}", "--format=json")
         models[name] = dict(verify(json.loads(raw)),
                             sha256=hashlib.sha256(path.read_bytes()).hexdigest())
-    mutation = json.loads(run("audit", "--mutations", bench / SHORTLIST,
+    mutation = json.loads(run("audit", "--mutations", "--limit=1000", bench / SHORTLIST,
                               f"--profile={PROFILE}", "--format=json"))
     state_mutation = json.loads(run("audit", "--mutations", bench / STATE,
                                     f"--profile={PROFILE}", "--format=json"))
     page = (ROOT / "docs/audits.html").read_text()
     check_mutations(page, (bench / "state-audit/README.md").read_text(),
-                    models[STATE], state_mutation, "state", allow_survivors=True)
+                    models[STATE], state_mutation, "state")
     check_publication(page,
                       (bench / "shortlist-audit/README.md").read_text(),
                       models, mutation, version)
