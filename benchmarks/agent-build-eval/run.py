@@ -345,7 +345,7 @@ def main():
         "--languages", nargs="+", choices=LANGUAGES, default=list(LANGUAGES)
     )
     parser.add_argument("--trials", type=int, default=5)
-    parser.add_argument("--stages", type=int, choices=[1, 2, 3], default=3)
+    parser.add_argument("--stages", type=int, choices=range(1, max(map(len, STAGES.values())) + 1), default=3)
     parser.add_argument("--turns", type=int, default=2)
     parser.add_argument("--fixed-interface", action="store_true")
     parser.add_argument(
@@ -374,6 +374,8 @@ def main():
     parser.add_argument("--openrouter-ledger", type=Path)
     parser.add_argument("--openrouter-budget")
     args = parser.parse_args()
+    if any(args.stages > len(STAGES[t]) for t in args.tasks):
+        parser.error("Requested stage exceeds a selected task history")
     if args.action == "generate" and any(
         m.startswith("openrouter:") for m in args.models
     ):

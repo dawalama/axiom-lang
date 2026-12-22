@@ -5,6 +5,7 @@ from pathlib import Path
 import cache_contract
 import calendar_task
 import inventory_contract
+import resolver_task
 import search_task
 import session_contract
 
@@ -21,6 +22,7 @@ LANGUAGES = {"python": "py", "typescript": "ts", "rust": "rs", "axiom": "ax"}
 STAGES = {
     "calendar": calendar_task.STAGES,
     "search": search_task.STAGES,
+    "resolver": resolver_task.STAGES,
     "inventory": inventory_contract.STAGES,
     "cache": cache_contract.STAGES,
     "money": [
@@ -107,9 +109,12 @@ pub fn step(server: U64, sessions: Map[Str, U64], event: U64, key: Str) -> State
 }
 
 
+DECLARATIONS = {"search": search_task, "resolver": resolver_task}
+
+
 def interface(task):
-    if task == "search":
-        return search_task.API["axiom"] + "\n"
+    if task in DECLARATIONS:
+        return DECLARATIONS[task].API["axiom"] + "\n"
     if task in ("cache", "inventory", "calendar"):
         return RULES[task].API["axiom"] + "\n"
     return API["axiom"][1 if task == "money" else 2] + "\n"
@@ -132,8 +137,8 @@ def prompt(
         "Return only complete single-file source, no prose, no main or I/O. "
         "Preserve all earlier requirements. No external packages.",
         API[lang][0],
-        search_task.API[lang]
-        if task == "search"
+        DECLARATIONS[task].API[lang]
+        if task in DECLARATIONS
         else RULES[task].API[lang]
         if task in ("cache", "inventory", "calendar")
         else API[lang][1 if task == "money" else 2],
