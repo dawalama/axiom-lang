@@ -286,6 +286,7 @@ struct Builder<'a> {
     assumptions: Vec<Rc<str>>,
     entry_assumptions: Vec<Rc<str>>,
     obligations: Vec<Obligation>,
+    diagnostics_only: bool,
     fresh: u64,
     assuming: HashSet<String>,
     unfold_depth: usize,
@@ -325,6 +326,7 @@ impl<'a> Builder<'a> {
             assumptions: Vec::new(),
             entry_assumptions: Vec::new(),
             obligations: Vec::new(),
+            diagnostics_only: false,
             fresh: 0,
             assuming: HashSet::new(),
             unfold_depth: 0,
@@ -1150,6 +1152,11 @@ impl<'a> Builder<'a> {
     fn prove_predicate(&mut self, expr: &Expr, kind: ObligationKind, fix: &str) {
         let mut conjuncts = Vec::new();
         let goal = self.translate_recording(expr, Some(&mut conjuncts)).smt;
+        // Body unfolding and the triviality probe use the translated facts
+        // but discard nested obligations. Avoid copying their entire paths.
+        if self.diagnostics_only || self.unfold_depth != 0 {
+            return;
+        }
         self.obligations.push(Obligation {
             assumptions: self.assumptions.clone(),
             goal,
@@ -1668,8 +1675,12 @@ impl<'a> Builder<'a> {
         let result = self.translate_recording(expr, parts).smt;
         let facts = self.assumptions.split_off(mark + 1);
         self.assumptions.truncate(mark);
-        for fact in facts {
-            self.assume(&format!("(=> {guard} {fact})"));
+        // All these facts hold under the same guard. Keep it once, including
+        // when this entire expression is nested under another guard.
+        match facts.as_slice() {
+            [] => {}
+            [fact] => self.assume(&format!("(=> {guard} {fact})")),
+            _ => self.assume(&format!("(=> {guard} (and {}))", facts.join(" "))),
         }
         result
     }
@@ -2121,7 +2132,13 @@ impl<'a> Builder<'a> {
                     if self.assuming.insert(unfold_key.clone()) {
                         if let Some(callee_fn) = self.program.functions().find(|f| f.name == name) {
                             let mut budget = 24usize;
-                            if is_unfoldable_stmts(&callee_fn.body.stmts, &mut budget) {
+                            // Expression bodies already export their exact value as a generated
+                            // postcondition. Expanding the body again duplicates the entire call tree.
+                            let expression_body = matches!(callee_fn.body.stmts.as_slice(),
+                                [stmt] if stmt.span == callee_fn.body.span && !sig.ensures.is_empty());
+                            if !expression_body
+                                && is_unfoldable_stmts(&callee_fn.body.stmts, &mut budget)
+                            {
                                 let prev_spec = self.in_spec;
                                 let obl_mark = self.obligations.len();
                                 self.in_spec = true;
@@ -2271,6 +2288,7 @@ impl<'a> Builder<'a> {
                 &self.sig,
             );
             triv_b.in_spec = true;
+            triv_b.diagnostics_only = true;
             for param in &self.sig.params {
                 if let ParamInfo::Value { name, ty } = param {
                     let sort = triv_b.sort_of(ty);
@@ -2362,10 +2380,47 @@ impl<'a> Builder<'a> {
             }
         }
 
+        // A literal precondition can recur on many paths. Share only a proof
+        // obtained with no assumptions. Even a false constant may occur on
+        // an unreachable path, so leave those checks in their original scope.
+        let mut literals = BTreeMap::new();
+        for obligation in &self.obligations {
+            if obligation.kind == ObligationKind::Precondition
+                && obligation
+                    .goal
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || b" ()<>=+-*".contains(&b))
+            {
+                *literals.entry(obligation.goal.as_str()).or_insert(0usize) += 1;
+            }
+        }
+        let mut shared = HashSet::new();
+        for (goal, count) in literals {
+            if count < 2 {
+                continue;
+            }
+            match session.check_sat(&[], &format!("(not {goal})")) {
+                Ok(false) => {
+                    shared.insert(goal);
+                }
+                Ok(true) => {}
+                Err(err) => {
+                    unknown += 1;
+                    diagnostics.push(Diagnostic::error("AX-SMT-003", "solver_error", err));
+                }
+            }
+        }
         let mut previous: &[Rc<str>] = &[];
-        for (i, obligation) in self.obligations.iter().enumerate() {
+        let mut started = false;
+        for obligation in &self.obligations {
+            if obligation.kind == ObligationKind::Precondition
+                && shared.contains(obligation.goal.as_str())
+            {
+                proved += 1;
+                continue;
+            }
             let output = session.check_path(
-                (i == 0).then_some(self.decls.as_slice()),
+                (!started).then_some(self.decls.as_slice()),
                 previous,
                 &obligation.assumptions,
                 &obligation.goal,
@@ -2376,6 +2431,7 @@ impl<'a> Builder<'a> {
                 part = index.map(|i| &obligation.conjuncts[i]);
                 output
             });
+            started = true;
             previous = &obligation.assumptions;
             match Self::interpret_query(output) {
                 Outcome::Proved => proved += 1,
@@ -2418,7 +2474,7 @@ impl<'a> Builder<'a> {
                 }
             }
         }
-        if !self.obligations.is_empty() {
+        if started {
             if let Err(err) = session.end_paths(previous.len()) {
                 unknown += 1;
                 diagnostics.push(Diagnostic::error("AX-SMT-003", "solver_error", err));
