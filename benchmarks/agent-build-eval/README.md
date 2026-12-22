@@ -13,8 +13,23 @@ interfaces and the [oracles](cases.py) score public examples and hidden cases.
 Each stage receives cumulative requirements and the previous submission. One repair
 is available after a build error or public test failure. Hidden failures stay private.
 Passing requires a build and all public and hidden cases. Axiom also requires
-`verified-release`. A complete trial passes all three stages. Track regressions on
+`verified-release`. A complete trial passes every requested stage. Track regressions on
 earlier cases separately from lost builds.
+
+## Resolve package dependencies
+
+Use `--tasks resolver --stages 5` for generation, grading and reporting.
+The default of three stages stops before cycles and version preferences.
+Agents first intersect version ranges, then follow dependencies, resolve
+conflicts, handle cycles and preserve preferred versions when possible.
+Each ticket reruns the earlier cases.
+
+The [oracle](resolver_task.py) checks every assignment for up to five packages
+with two releases each. A valid result includes exactly the packages reachable
+from the requested roots. Of all valid results, choose one that retains the
+most nonzero preferred versions, then the largest version list in package
+order. An impossible request returns an empty list. A request with no roots
+returns a list of zeros.
 
 ## Test a growing calendar API
 

@@ -203,6 +203,9 @@ def cases(task, stage):
         from calendar_task import cases as calendar_cases
 
         return calendar_cases(stage)
+    if task == "resolver":
+        from resolver_task import cases as resolver_cases
+        return resolver_cases(stage)
     if task == "search":
         from search_task import cases as search_cases
 

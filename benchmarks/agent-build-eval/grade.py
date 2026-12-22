@@ -54,6 +54,10 @@ CALLS = {
         let (op,year,month,day) = serde_json::from_str(&line).unwrap();
         serde_json::json!(solution::calculate(op,year,month,day))
     """,
+    "resolver": """
+        let (size,roots,edges,preferred) = serde_json::from_str(&line).unwrap();
+        serde_json::json!(solution::calculate(size,roots,edges,preferred))
+    """,
     "search": """
         let (op,xs,lo,hi) = serde_json::from_str(&line).unwrap();
         serde_json::json!(solution::calculate(op,xs,lo,hi))
