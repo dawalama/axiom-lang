@@ -170,6 +170,11 @@ directly. Generated guards have no editable source span.
   Require `comparison_complete: true` and a matching exit status. An incomplete comparison blocks the gate.
 - Mutation coverage counts kills over all attempted mutants. Inconclusive results fail strict and threshold gates.
   `axiomc audit --mutations file.ax --profile=verified-release --min-coverage=95 --fail-on-survivors --format=json`
+- Function edits (JSON stdout, require exit 0 and the expected status):
+  `axiomc edit file.ax f` returns status "inspected", snapshot and functions in source order with name, public, postconditions (count) and source starting at fn. Inspection alone provides no proof. Select a non-test block function in the root file. For a coordinated change use a comma-separated selector such as f,g.
+  `axiomc edit file.ax f --snapshot HASH --edits changes.json` returns status "preview" and the edited functions. Use --edits - for stdin. Repeat with --in-place for status "applied" on a writable regular file. Keep the same path, selector and snapshot. AX-PATCH-001 means inspect again and reconsider the edits.
+  Supply raw JSON [["old fragment","new fragment"],...] without Markdown. Match each nonempty old fragment exactly once across the selected source snippets in original source order, without overlap. Every selected function must change. AX-EDIT-003 indicates invalid replacements. Change bodies or append ensures clauses only (AX-EDIT-004).
+  Baseline must type-check. Preview and apply require verified-release proofs and contract compatibility for the root and imports. Check downstream consumers separately. Run tests and mutation audit separately.
 - Semantic queries & staleness-guarded AST patching:
   `axiomc query summary file.ax`
   `axiomc query contract file.ax fn_name`
