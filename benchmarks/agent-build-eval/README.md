@@ -31,6 +31,13 @@ most nonzero preferred versions, then the largest version list in package
 order. An impossible request returns an empty list. A request with no roots
 returns a list of zeros.
 
+To check the oracle independently, run `python3 -B -m unittest test_resolver`
+from this directory. When every package accepts both versions and there are
+no dependencies, each package takes its preferred version or version 2 if
+there is no preference. The test checks all 363 preference lists for one
+through five packages. These checks exercise the oracle and do not count
+toward an agent's score.
+
 ## Test a growing calendar API
 
 Use `--tasks calendar` for a three-stage comparison. Each language gets one

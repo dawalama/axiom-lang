@@ -1,5 +1,6 @@
 import json
 import unittest
+from itertools import product
 
 import grade
 import resolver_task as resolver
@@ -38,6 +39,17 @@ class Resolver(unittest.TestCase):
         self.assertEqual(resolver.oracle(2, roots, edges, [2, 1]), [2, 2])
         self.assertEqual(resolver.oracle(2, roots, edges, [1, 1]), [1, 1])
         self.assertEqual(resolver.oracle(2, roots, edges, [0, 1]), [1, 1])
+
+    def test_independent_packages_have_a_unique_best_assignment(self):
+        # Without edges, every requested package can satisfy its own preference.
+        for size in range(1, 6):
+            roots = [value for package in range(size) for value in (package, 1, 2)]
+            for preferred in product(range(3), repeat=size):
+                with self.subTest(preferred=preferred):
+                    expected = [version or 2 for version in preferred]
+                    self.assertEqual(
+                        resolver.oracle(size, roots, [], list(preferred)), expected
+                    )
 
     def test_resolve_after_dependency_change(self):
         roots = [0, 1, 2, 1, 2, 2]

@@ -30,6 +30,21 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Tests
         run: cargo test --workspace
+      - name: Verify the published audit models and expected counterexample
+        working-directory: benchmarks
+        run: |
+          cargo build -p axiom-cli
+          python3 -B -m unittest test_check_audit_report
+          # Use the report's solver only for this step. The manylinux build runs on Ubuntu 24.04.
+          solver="$RUNNER_TEMP/report-solver"
+          mkdir -p "$solver"
+          echo "z3-solver==5.5.0.0 --hash=sha256:fd14a8733748c4e5a6f8aa458ab592753436c97ee0900a17bcfd6f618bc7d060" > "$solver/requirements.txt"
+          python3 -m pip download --only-binary=:all: --require-hashes --no-deps -d "$solver" -r "$solver/requirements.txt"
+          unzip -p "$solver"/*.whl '*/bin/z3' > "$solver/z3"
+          chmod +x "$solver/z3"
+          export PATH="$solver:$PATH"
+          z3 --version | grep -F "Z3 version 5.5.0 "
+          python3 -B check_audit_report.py
       - name: Check agent benchmark baselines and behavioral oracles
         working-directory: benchmarks/agent-build-eval
         run: python3 -B -m unittest test_pilot.Baseline test_pilot.Oracles test_pilot.FixedRules test_lru.PilotGuards test_intervals.Transfer test_sequence.Sequence test_decisions test_resolver test_search test_calendar_task test_openrouter test_artifacts test_ledger_adapter

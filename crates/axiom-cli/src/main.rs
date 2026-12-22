@@ -2374,19 +2374,44 @@ fn cmd_audit(args: &[String]) -> i32 {
 
     let mut functions_total = 0usize;
     let mut functions_with_specs = 0usize;
-    let mut sites = Vec::new();
+    let mut groups = Vec::new();
     for item in &program.items {
         if let axiom_ast::Item::Fn(f) = item {
             if !f.is_test {
                 functions_total += 1;
                 if !f.ensures.is_empty() {
                     functions_with_specs += 1;
+                    let mut sites = Vec::new();
                     collect_mutants_block(&f.name, &f.body, &mut sites);
+                    if !sites.is_empty() {
+                        groups.push(sites.into_iter());
+                    }
                 }
             }
         }
     }
-    sites.truncate(limit);
+    let eligible: usize = groups.iter().map(ExactSizeIterator::len).sum();
+    let skipped = eligible.saturating_sub(limit);
+    let functions_eligible = groups.len();
+    // Preserve source order for full audits. For a sample, take one site per
+    // function each round so a large helper cannot consume the whole budget.
+    let sites: Vec<_> = if skipped == 0 {
+        groups.into_iter().flatten().collect()
+    } else {
+        let mut selected = Vec::with_capacity(limit);
+        while selected.len() < limit {
+            for group in &mut groups {
+                if let Some(site) = group.next() {
+                    selected.push(site);
+                    if selected.len() == limit {
+                        break;
+                    }
+                }
+            }
+            groups.retain(|group| group.len() > 0);
+        }
+        selected
+    };
 
     #[derive(Clone, Copy)]
     enum MutantOutcome {
@@ -2468,16 +2493,20 @@ fn cmd_audit(args: &[String]) -> i32 {
 
     let mut killed_by_contract = 0usize;
     let mut killed_by_safety = 0usize;
-    let mut inconclusive = 0usize;
+    let mut unresolved = Vec::new();
     let mut surviving = Vec::new();
     for (idx, status) in indexed_results {
         match status {
             MutantOutcome::ContractKill => killed_by_contract += 1,
             MutantOutcome::SafetyKill => killed_by_safety += 1,
-            MutantOutcome::Inconclusive => inconclusive += 1,
-            MutantOutcome::Survived => {
+            MutantOutcome::Inconclusive | MutantOutcome::Survived => {
+                let entries = if matches!(status, MutantOutcome::Inconclusive) {
+                    &mut unresolved
+                } else {
+                    &mut surviving
+                };
                 let site = &sites[idx];
-                surviving.push(serde_json::json!({
+                entries.push(serde_json::json!({
                     "function": site.fn_name,
                     "ast_node_id": site.node_id,
                     "mutation": site.description,
@@ -2488,6 +2517,7 @@ fn cmd_audit(args: &[String]) -> i32 {
 
     let total = sites.len();
     let killed = killed_by_contract + killed_by_safety;
+    let inconclusive = unresolved.len();
     let survived = surviving.len();
     let pct_opt = (total > 0).then(|| (killed as f64 / total as f64) * 100.0);
     let gate_failed = (fail_on_survivors && survived > 0)
@@ -2496,11 +2526,14 @@ fn cmd_audit(args: &[String]) -> i32 {
 
     if format_json {
         let out = serde_json::json!({
-            "status": if gate_failed { "error" } else if killed == total && total > 0 { "ok" } else { "warning" },
+            "status": if gate_failed { "error" } else if killed == total && total > 0 && skipped == 0 { "ok" } else { "warning" },
             "file": file,
             "profile": profile,
             "functions_total": functions_total,
             "functions_with_specs": functions_with_specs,
+            "functions_with_mutants": functions_eligible,
+            "functions_mutated": functions_eligible.min(limit),
+            "mutants_skipped": skipped,
             "mutants_total": total,
             "mutants_killed": killed,
             "mutants_killed_by_contract": killed_by_contract,
@@ -2509,6 +2542,7 @@ fn cmd_audit(args: &[String]) -> i32 {
             "mutants_survived": survived,
             "spec_coverage_pct": pct_opt,
             "surviving_mutants": surviving,
+            "inconclusive_mutants": unresolved,
         });
         println!("{}", serde_json::to_string_pretty(&out).unwrap());
     } else {
@@ -2518,13 +2552,21 @@ fn cmd_audit(args: &[String]) -> i32 {
         println!(
             "axiomc audit --mutations ({file}): {killed}/{total} killed ({killed_by_contract} contract, {killed_by_safety} safety/type, {inconclusive} inconclusive; {pct_str} spec coverage; {functions_with_specs}/{functions_total} functions specified)"
         );
-        for s in &surviving {
+        if skipped > 0 {
             println!(
-                "  SURVIVED [{}] node {}: {}",
-                s["function"].as_str().unwrap_or(""),
-                s["ast_node_id"],
-                s["mutation"].as_str().unwrap_or("")
+                "  Sampled {total} of {eligible} mutations across {} of {functions_eligible} eligible functions. Use --limit {eligible} to run all.",
+                functions_eligible.min(limit)
             );
+        }
+        for (label, entries) in [("INCONCLUSIVE", &unresolved), ("SURVIVED", &surviving)] {
+            for s in entries {
+                println!(
+                    "  {label} [{}] node {}: {}",
+                    s["function"].as_str().unwrap_or(""),
+                    s["ast_node_id"],
+                    s["mutation"].as_str().unwrap_or("")
+                );
+            }
         }
     }
     if gate_failed {

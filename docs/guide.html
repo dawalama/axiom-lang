@@ -199,6 +199,7 @@ new=benchmarks/evolution-eval/step9_transformative_refactor.ax
 ./target/debug/axiomc diff "$old" "$new" --format=json</code></pre>
       </div>
       <p>These ledger versions preserve all 20 contract checks. Look for <code>comparison_complete: true</code> first. If <code>spec_approval_required</code> is true, review which inputs, guarantees or permissions changed before accepting the edit.</p>
+      <p>Check that the contract also covers the new behavior. For example, a rule that every successful transfer moves the right amount still allows a function to reject every transfer. State when a transfer must succeed, then check the balances for that case. Keep an executable example with enough funds and another with too little.</p>
     </section>
 
     <section id="mutation-audit">
@@ -207,6 +208,7 @@ new=benchmarks/evolution-eval/step9_transformative_refactor.ax
       <pre><code>./target/debug/axiomc audit --mutations examples/04_median.ax --profile=verified-release</code></pre>
       <p>One change survives in this example. Replacing <code>a &lt;= b</code> with <code>a &lt; b</code> takes a different branch when the endpoints are equal. Both branches give the same answer in that case.</p>
       <p>For each survivor, look for an input that changes the answer. If the changed answer breaks a requirement, express that requirement in the contract. An inconclusive proof needs investigation.</p>
+      <p>The audit tries up to 50 mutations by default. When more are available, it takes one per eligible function in source order and repeats until it reaches the limit. Only non-test functions with postconditions contribute mutations. Coverage describes the mutations attempted. If the report says “Sampled 50 of 91”, rerun with <code>--limit 91</code> to check all 91.</p>
     </section>
 
     <section id="visualize">

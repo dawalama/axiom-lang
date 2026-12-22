@@ -10,12 +10,17 @@ trap 'rm -rf "$work"' EXIT
 if [[ -n "${AXIOM_BASELINE:-}" ]]; then
   "$ax" diff "$AXIOM_BASELINE" shortlist.ax --format=json
 fi
-"$ax" audit --mutations shortlist.ax --profile=verified-release --format=json > "$work/audit.json"
+"$ax" audit --mutations --limit=1000 shortlist.ax --profile=verified-release --format=json > "$work/audit.json"
 cat "$work/audit.json"
 node - "$work/audit.json" <<'JS'
 const report = require(process.argv[2]);
-if (report.mutants_inconclusive !== 0 || report.mutants_total !== 50 ||
-    report.mutants_killed !== 50 || report.mutants_survived !== 0) {
+const survivors = report.surviving_mutants;
+if (report.status !== "warning" || report.profile !== "verified-release" ||
+    report.mutants_skipped !== 0 || report.mutants_inconclusive !== 0 ||
+    report.mutants_total !== 67 || report.mutants_killed !== 66 ||
+    report.mutants_survived !== 1 || survivors.length !== 1 ||
+    survivors[0].function !== "grow" ||
+    survivors[0].mutation !== "flip `>= -> >` in `base >= limit - base`") {
   throw Error("Review mutation results");
 }
 JS

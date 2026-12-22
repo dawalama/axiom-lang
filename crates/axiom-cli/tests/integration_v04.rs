@@ -747,6 +747,64 @@ fn run_differential_checks() -> Unit {{
 }
 
 #[test]
+fn limited_audit_samples_across_functions_and_reports_skipped_sites() {
+    let tmp = unique_temp_dir("audit_sampling");
+    let file = tmp.join("sample.ax");
+    fs::write(
+        &file,
+        r#"
+fn add_one(x: U64) -> U64
+    requires (x < 100)
+    ensures (result == x + 1)
+{
+    return x + 1;
+}
+
+pub fn accepted() -> Bool
+    ensures (true)
+{
+    return true;
+}
+"#,
+    )
+    .unwrap();
+    let audit = |limit: usize| {
+        let output = Command::new(axiomc())
+            .args(["audit", "--mutations"])
+            .arg(&file)
+            .args([
+                "--format=json",
+                "--fail-on-survivors",
+                &format!("--limit={limit}"),
+            ])
+            .output()
+            .unwrap();
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        (output.status.success(), report)
+    };
+    let (ok, first) = audit(1);
+    assert!(ok);
+    assert_eq!(first["status"], "warning");
+    assert_eq!(first["functions_mutated"], 1);
+    assert_eq!(first["mutants_killed"], 1);
+
+    let (ok, sample) = audit(2);
+    assert!(!ok);
+    assert_eq!(sample["functions_with_mutants"], 2);
+    assert_eq!(sample["functions_mutated"], 2);
+    assert_eq!(sample["mutants_total"], 2);
+    assert_eq!(sample["surviving_mutants"][0]["function"], "accepted");
+    let skipped = sample["mutants_skipped"].as_u64().unwrap();
+    assert!(skipped > 0);
+
+    let (ok, full) = audit(100);
+    assert!(!ok);
+    assert_eq!(full["mutants_skipped"], 0);
+    assert_eq!(full["mutants_total"], skipped + 2);
+    assert_eq!(full["surviving_mutants"], sample["surviving_mutants"]);
+}
+
+#[test]
 fn audit_mutations_reports_spec_coverage_and_surviving_mutants() {
     let tmp = unique_temp_dir("audit_mutations");
     let strong = tmp.join("strong.ax");
@@ -1184,6 +1242,13 @@ PATH="$ORIGINAL_PATH" exec z3 "$@"
     assert!(!out.status.success());
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(json["mutants_inconclusive"], json["mutants_total"]);
+    let entries = json["inconclusive_mutants"].as_array().unwrap();
+    assert_eq!(
+        entries.len() as u64,
+        json["mutants_total"].as_u64().unwrap()
+    );
+    assert_eq!(entries[0]["function"], "inc");
+    assert!(json["surviving_mutants"].as_array().unwrap().is_empty());
     assert_eq!(json["spec_coverage_pct"], 0.0);
     assert_eq!(json["status"], "error");
 
