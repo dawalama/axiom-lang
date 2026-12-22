@@ -1242,6 +1242,13 @@ PATH="$ORIGINAL_PATH" exec z3 "$@"
     assert!(!out.status.success());
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(json["mutants_inconclusive"], json["mutants_total"]);
+    let entries = json["inconclusive_mutants"].as_array().unwrap();
+    assert_eq!(
+        entries.len() as u64,
+        json["mutants_total"].as_u64().unwrap()
+    );
+    assert_eq!(entries[0]["function"], "inc");
+    assert!(json["surviving_mutants"].as_array().unwrap().is_empty());
     assert_eq!(json["spec_coverage_pct"], 0.0);
     assert_eq!(json["status"], "error");
 

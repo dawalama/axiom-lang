@@ -2493,16 +2493,20 @@ fn cmd_audit(args: &[String]) -> i32 {
 
     let mut killed_by_contract = 0usize;
     let mut killed_by_safety = 0usize;
-    let mut inconclusive = 0usize;
+    let mut unresolved = Vec::new();
     let mut surviving = Vec::new();
     for (idx, status) in indexed_results {
         match status {
             MutantOutcome::ContractKill => killed_by_contract += 1,
             MutantOutcome::SafetyKill => killed_by_safety += 1,
-            MutantOutcome::Inconclusive => inconclusive += 1,
-            MutantOutcome::Survived => {
+            MutantOutcome::Inconclusive | MutantOutcome::Survived => {
+                let entries = if matches!(status, MutantOutcome::Inconclusive) {
+                    &mut unresolved
+                } else {
+                    &mut surviving
+                };
                 let site = &sites[idx];
-                surviving.push(serde_json::json!({
+                entries.push(serde_json::json!({
                     "function": site.fn_name,
                     "ast_node_id": site.node_id,
                     "mutation": site.description,
@@ -2513,6 +2517,7 @@ fn cmd_audit(args: &[String]) -> i32 {
 
     let total = sites.len();
     let killed = killed_by_contract + killed_by_safety;
+    let inconclusive = unresolved.len();
     let survived = surviving.len();
     let pct_opt = (total > 0).then(|| (killed as f64 / total as f64) * 100.0);
     let gate_failed = (fail_on_survivors && survived > 0)
@@ -2537,6 +2542,7 @@ fn cmd_audit(args: &[String]) -> i32 {
             "mutants_survived": survived,
             "spec_coverage_pct": pct_opt,
             "surviving_mutants": surviving,
+            "inconclusive_mutants": unresolved,
         });
         println!("{}", serde_json::to_string_pretty(&out).unwrap());
     } else {
@@ -2552,13 +2558,15 @@ fn cmd_audit(args: &[String]) -> i32 {
                 functions_eligible.min(limit)
             );
         }
-        for s in &surviving {
-            println!(
-                "  SURVIVED [{}] node {}: {}",
-                s["function"].as_str().unwrap_or(""),
-                s["ast_node_id"],
-                s["mutation"].as_str().unwrap_or("")
-            );
+        for (label, entries) in [("INCONCLUSIVE", &unresolved), ("SURVIVED", &surviving)] {
+            for s in entries {
+                println!(
+                    "  {label} [{}] node {}: {}",
+                    s["function"].as_str().unwrap_or(""),
+                    s["ast_node_id"],
+                    s["mutation"].as_str().unwrap_or("")
+                );
+            }
         }
     }
     if gate_failed {
