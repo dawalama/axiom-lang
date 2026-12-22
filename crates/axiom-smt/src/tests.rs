@@ -2550,3 +2550,58 @@ fn flat_record_literals_are_interchangeable_as_map_values() {
         );
     }
 }
+
+#[test]
+fn literal_preconditions_respect_reachability_and_preserve_counts() {
+    if skip_without_z3() {
+        return;
+    }
+    let helper = "fn small(x: U64) -> Bool requires (x <= 5) = x < 3;";
+    let good = verify_source(&format!(
+        "{helper}
+        fn good() -> Bool {{ let a: Bool = small(2); return small(2); }}"
+    ));
+    assert!(!good.has_errors(), "{:?}", good.diagnostics);
+    assert_eq!(good.proved, 3);
+    let paths = verify_source(&format!(
+        "{helper}
+        fn safe(x: U64) -> Bool requires (x == 0) {{
+            if (x != 0) {{ return small(6); }}
+            return small(2);
+        }}
+        fn bad() -> Bool {{ return small(6); }}"
+    ));
+    assert_eq!(paths.failed, 1, "{:?}", paths.diagnostics);
+    assert_eq!(paths.unknown, 0);
+    assert!(paths
+        .diagnostics
+        .iter()
+        .any(|d| d.category == "precondition_violation"));
+}
+
+#[test]
+fn repeated_goals_cannot_leak_between_branches() {
+    if skip_without_z3() {
+        return;
+    }
+    let r = verify_source(
+        "fn small(x: U64) -> Bool requires (x <= 5) = x < 3;
+         fn f(x: U64) -> Bool {
+             if (x <= 5) { return small(x); }
+             return small(x);
+         }
+         fn g(x: U64) -> Bool requires (x == 1) {
+             if (x == 0) { return small(6); }
+             return small(6);
+         }",
+    );
+    assert_eq!(r.failed, 2, "{:?}", r.diagnostics);
+    assert_eq!(r.unknown, 0);
+    assert_eq!(
+        r.diagnostics
+            .iter()
+            .filter(|d| d.category == "precondition_violation")
+            .count(),
+        2
+    );
+}
