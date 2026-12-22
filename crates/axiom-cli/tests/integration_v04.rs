@@ -1532,9 +1532,13 @@ fn patch_rejects_generated_pair_guards_but_accepts_row_literals() {
 }
 
 #[test]
-fn predicate_rules_are_executable_proved_and_protected() {
+fn expression_rules_are_executable_proved_and_protected() {
     let dir = unique_temp_dir("predicate");
     let source = r#"
+fn minimum(a: U64, b: U64) -> U64 = if (a < b) { a } else { b };
+fn previous(n: U32) -> U32 requires (n > 0) = n - 1;
+fn byte(x: U8) -> U8 = x;
+fn sign(x: I64) -> I64 = if (x < 0) { -1 } else { 1 };
 fn small(x: U64) -> Bool = x < 10;
 fn eligible(x: U64, open: Bool) -> Bool = open and small(x);
 pub fn accept(x: U64, open: Bool) -> Bool
@@ -1542,6 +1546,11 @@ pub fn accept(x: U64, open: Bool) -> Bool
 { return eligible(x, open); }
 @test
 fn edges() -> Unit {
+    assert(minimum(7, 3) == 3);
+    assert(minimum(2, 9) == 2);
+    assert(previous(1) == 0);
+    assert(byte(255) == 255);
+    assert(sign(-20) == -1);
     assert(accept(9, true));
     assert(not accept(10, true));
     assert(not accept(9, false));
@@ -1578,6 +1587,16 @@ fn edges() -> Unit {
             "AX-PROOF-001",
         ),
         ("fn f(x: U64) -> Bool = x;".into(), "AX-TYPE-"),
+        ("fn f(x: U64) -> U64 = x < 10;".into(), "AX-TYPE-"),
+        ("fn f(x: U64) -> U64 = x + 1;".into(), "AX-PROOF-"),
+        (
+            "fn f(x: U64) -> U64 ensures (result > x) = x;".into(),
+            "AX-PROOF-001",
+        ),
+        (
+            "fn f(x: U64) -> U64 requires (x > 0) = x - 1; fn g() -> U64 = f(0);".into(),
+            "AX-PROOF-002",
+        ),
         (
             "fn valid(x: U64) -> Bool requires (x > 0) = x < 5; fn f() -> Bool = valid(0);".into(),
             "AX-PROOF-002",
@@ -1607,6 +1626,11 @@ fn edges() -> Unit {
         source.replace("x < 10;", "x <= 10;"),
     )
     .unwrap();
+    let out = cli(&["diff", "rules.ax", "changed.ax", "--format=json"]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["spec_approval_required"], true);
+    fs::write(dir.join("changed.ax"), source.replace("a < b", "a > b")).unwrap();
     let out = cli(&["diff", "rules.ax", "changed.ax", "--format=json"]);
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();

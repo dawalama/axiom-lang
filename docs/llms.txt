@@ -17,7 +17,7 @@ when it succeeds and what each outcome contains.
 ## 1. Syntax
 
 1. Give function parameters and results explicit types. A local can infer its type from its initializer, as in `let n = list_len(xs);` or `let first = list_get(xs, 0);`. Annotate bare integers, empty collections, `None`, `Ok` and `Err` when the type is ambiguous. Later uses do not determine the type. Reassign directly, as in `let i: U64 = 0; i = 1;`. There is no `let mut`.
-2. In block bodies, explicitly return a value on every path (use `return ();` for `Unit`). For a pure Boolean rule, use `fn name(x: U64) -> Bool = x < 10;`.
+2. In block bodies, explicitly return a value on every path (use `return ();` for `Unit`). For a pure Boolean or integer function, use `fn name(x: U64) -> Bool = x < 10;` or `fn twice(x: U64) -> U64 requires (x <= 100) = x * 2;`.
 3. Parenthesize all conditions. Use `not (A) or (B)` for implication.
    - `match (value) { Some(x) => { return x; }, None => { return 0; } }`
    - As a statement, `if (cond) { return x; } else { return y; }`.
@@ -87,13 +87,14 @@ directly. Generated guards have no editable source span.
   - `cap rng: Random` -> `random_u64()`
 - All contract expressions, type predicates, invariants and decreases metrics must be pure.
 - Use `pub fn` for library entry points. Rust guards validate nested arguments and preconditions.
-- Use a predicate for a rule shared by code and contracts. Use `and`, `or`, `not` for Boolean logic.
+- Share a pure expression between code and contracts with `fn ... -> T = expression;`. T must be Bool, U8, U32, U64 or I64. Use `and`, `or`, `not` for Boolean logic.
   ```axiom
+  fn smaller(x: U64, y: U64) -> U64 = if (x <= y) { x } else { y };
   fn in_range(x: U64, lo: U64, hi: U64) -> Bool = lo <= x and x <= hi;
   fn available(x: U64, open: Bool) -> Bool = open and in_range(x, 1, 10);
   ```
   The compiler derives `ensures (result == (expression))` and returns the same expression.
-  Use value parameters only. Reserve `result` for postconditions. Put any `requires`
+  Use a non-test function with value parameters only. Reserve `result` for postconditions. Put any `requires`
   and additional `ensures` before `=`. Each caller must prove the preconditions.
 - Function contracts:
   ```axiom

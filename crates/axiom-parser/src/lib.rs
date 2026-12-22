@@ -773,19 +773,19 @@ impl Parser {
         }
         let body = if let Some(eq) = self.eat_punct("=") {
             if is_test
-                || !matches!(&ret.kind, TypeKind::Name { name } if name == "Bool")
+                || !matches!(&ret.kind, TypeKind::Name { name } if matches!(name.as_str(), "Bool" | "U8" | "U32" | "U64" | "I64"))
                 || params
                     .iter()
                     .any(|p| !matches!(p, Param::Value { .. }) || p.name() == "result")
             {
                 self.error(
                     "AX-PARSE-001",
-                    "use `= expression;` on a non-test Bool function with only value parameters, reserving `result` for the return value",
+                    "use `= expression;` on a non-test function returning Bool, U8, U32, U64 or I64 with only value parameters, reserving `result` for the return value",
                     eq.span,
                 );
                 return None;
             }
-            self.predicate_body(eq.span, &mut ensures)?
+            self.expression_body(eq.span, &mut ensures)?
         } else {
             self.parse_block()?
         };
@@ -805,7 +805,7 @@ impl Parser {
         })
     }
 
-    fn predicate_body(&mut self, at: Span, ensures: &mut Vec<Expr>) -> Option<Block> {
+    fn expression_body(&mut self, at: Span, ensures: &mut Vec<Expr>) -> Option<Block> {
         let value = self.parse_expr();
         let span = at.merge(self.expect_punct(";")?.span);
         let result = Expr {
@@ -2466,7 +2466,10 @@ fn g(m: Map[Str, U64]) -> Bool
             .visit_exprs(&mut |e| assert!(seen.insert(e.id)));
         axiom_ast::visit::visit_expr(&f.ensures[0], &mut |e| assert_eq!(e.span.start, e.span.end));
         for src in [
-            "fn f() -> U64 = 0;",
+            "fn f() -> F64 = 0;",
+            "fn f(x: Str) -> Str = x;",
+            "fn f(result: U64) -> U64 = result;",
+            "fn f(cap clock: Clock) -> U64 = clock_now();",
             "fn f(result: Bool) -> Bool = result;",
             "fn f(cap clock: Clock) -> Bool = true;",
             "fn f() -> Bool = true",

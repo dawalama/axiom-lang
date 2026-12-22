@@ -72,6 +72,11 @@ examples/04_median.ax: ok</code></pre>
     return c;
 }</code></pre>
       <p>Each <code>ensures</code> adds a requirement. All three must hold, even for ties. The body uses the same predicate to select the answer.</p>
+      <h3>Return a number from a single expression</h3>
+      <p>For a small calculation, write the rule once. This function returns the smaller of two numbers.</p>
+      <pre><code>fn smaller(a: U64, b: U64) -&gt; U64 =
+    if (a &lt;= b) { a } else { b };</code></pre>
+      <p>The compiler gives callers the exact result of that expression. You can add <code>requires</code> and <code>ensures</code> before the equals sign. Axiom still checks arithmetic safety and any extra guarantees you write.</p>
     </section>
 
     <section id="exercise">
