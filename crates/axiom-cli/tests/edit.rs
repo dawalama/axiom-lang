@@ -1,8 +1,7 @@
 use serde_json::{json, Value};
 use std::fs;
-use std::io::Write;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 struct Fixture(PathBuf);
 
@@ -26,20 +25,10 @@ impl Fixture {
         if !solver {
             cmd.env("PATH", "");
         }
-        let mut child = cmd
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        if !stdin.is_empty() {
-            child
-                .stdin
-                .take()
-                .unwrap()
-                .write_all(stdin.as_bytes())
-                .unwrap();
-        }
-        let output = child.wait_with_output().unwrap();
+        // A stale snapshot can make the CLI exit before it reads stdin.
+        let input = self.0.join("stdin.json");
+        fs::write(&input, stdin).unwrap();
+        let output = cmd.stdin(fs::File::open(input).unwrap()).output().unwrap();
         let data: Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(output.status.success(), ok, "{data}");
         assert_eq!(data["status"] == "error", !ok, "{data}");
