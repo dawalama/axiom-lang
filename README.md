@@ -72,7 +72,7 @@ A proof is only as useful as the rule you write. Test the compiled code against
 independent examples and review the contract with someone who knows the domain.
 Axiom does not prove execution time, memory consumption or floating-point rounding.
 
-[Supported features and limits](https://dawalama.github.io/axiom-lang/roadmap.html) · [Reproduce the benchmarks](benchmarks/README.md) · [Library audits](https://dawalama.github.io/axiom-lang/audits.html)
+[Supported features and limits](https://dawalama.github.io/axiom-lang/roadmap.html) · [Reproduce the benchmarks](benchmarks/README.md) · [Check contract strength](https://dawalama.github.io/axiom-lang/guide.html#mutation-audit) · [Library audits](https://dawalama.github.io/axiom-lang/audits.html)
 
 For a change to existing code, [preview a function edit](https://dawalama.github.io/axiom-lang/guide.html#edit). The compiler checks the proposed code against the existing contracts before saving it.
 

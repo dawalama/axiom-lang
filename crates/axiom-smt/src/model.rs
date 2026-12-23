@@ -180,3 +180,30 @@ pub(super) fn model_to_json(output: &str) -> serde_json::Value {
     visit(&sexprs, &mut map);
     serde_json::Value::Object(map)
 }
+
+// Keep full SMT symbols here. Source-name normalization merges fresh candidates.
+pub(super) fn scalar_values(output: &str) -> std::collections::HashMap<String, serde_json::Value> {
+    let mut values = std::collections::HashMap::new();
+    for expr in parse_sexprs(output) {
+        let Sexpr::List(defs) = expr else { continue };
+        for def in defs {
+            let Sexpr::List(parts) = def else { continue };
+            if let [Sexpr::Atom(op), Sexpr::Atom(name), Sexpr::List(params), _, value] =
+                parts.as_slice()
+            {
+                if op == "define-fun" && params.is_empty() {
+                    if let Some(v) =
+                        parse_model_value(value).filter(|v| v.is_boolean() || v.is_number())
+                    {
+                        values.insert(name.clone(), v);
+                    } else if let Sexpr::Atom(n) = value {
+                        if let Ok(n) = n.parse::<u64>() {
+                            values.insert(name.clone(), n.into());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    values
+}

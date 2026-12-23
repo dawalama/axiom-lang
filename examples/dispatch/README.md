@@ -6,6 +6,12 @@ Two workers compete for one job. The first worker times out and sends a late suc
 
 [The Axiom policy](job.ax) lets a worker claim an idle job with ticket zero. Each successful claim issues the next attempt number as a ticket. Completion and timeout both require the current worker **and** ticket. Even if the same worker wins again, a reply from its first attempt cannot finish the second. Completion is final. Three timeouts exhaust the job.
 
+## Which part needs two workers?
+
+`step` accepts any nonzero worker ID. Zero means unclaimed. The host decides which IDs belong to real workers. The retry policy allows three attempts regardless of the worker count.
+
+`deliver` restricts the browser demo to IDs 1 and 2. Run `target/debug/axiomc audit --contracts examples/dispatch/job.ax` to prove that the guarantee from `step` keeps every resulting owner inside the demo’s set. The `sparse_workers` test uses IDs 42 and 7 to check that a matching ticket alone cannot finish a job.
+
 ## Run it
 
 From the repository root with Rust, Cargo and Z3 installed, run

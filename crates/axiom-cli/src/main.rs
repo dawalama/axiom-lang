@@ -47,6 +47,7 @@ Usage:
   axiomc build <file> [--profile=dev|verified-release] [--compat-base <old.ax>] [--target=native|wasm|rust-lib|wasm-pkg] [--out-dir DIR] [--skip-proofs] [--prove-overflow]
   axiomc run <file>
   axiomc test <file> [--profile=dev|verified-release] [--format=json] [--no-proofs]
+  axiomc audit --contracts <file.ax> [--unique=FUNCTION] [--format=json]
   axiomc audit --mutations <file.ax> [--profile=dev|verified-release] [--limit N] [--min-coverage=PCT] [--fail-on-survivors] [--format=json]
   axiomc viz <file.ax> [--out <path>] [--format=html|json] [--otel-schema] [--metrics <otel.json>] [--profile=dev|verified-release] [--no-proofs] [--timeout-ms N] [--title TITLE]
   axiomc --version
@@ -310,6 +311,7 @@ fn load_program_rec(
     Ok(program)
 }
 
+#[derive(Default)]
 struct CheckOutcome {
     diagnostics: Vec<Diagnostic>,
     proved: usize,
@@ -346,7 +348,7 @@ fn check_program(
         timeout_ms,
         strict_termination,
         prove_overflow,
-        None,
+        axiom_smt::ProofMode::Standard(None),
     )
 }
 
@@ -357,7 +359,7 @@ fn check_program_with_proofs(
     timeout_ms: u64,
     strict_termination: bool,
     prove_overflow: bool,
-    proofs: Option<&axiom_smt::AuditProofs>,
+    proofs: axiom_smt::ProofMode<'_>,
 ) -> CheckOutcome {
     let mut outcome = CheckOutcome {
         diagnostics: Vec::new(),
@@ -386,13 +388,8 @@ fn check_program_with_proofs(
             prove_overflow,
             require_solver: true,
         };
-        let verification = axiom_smt::verify_with_audit_proofs(
-            program,
-            &typed.program,
-            &typed.expr_types,
-            &options,
-            proofs,
-        );
+        let verification =
+            axiom_smt::verify_in_mode(program, &typed.program, &typed.expr_types, &options, proofs);
         outcome.proved = verification.proved;
         outcome.failed = verification.failed;
         outcome.unknown = verification.unknown;
@@ -406,7 +403,7 @@ fn check_program_with_proofs(
 }
 
 fn report(outcome: &CheckOutcome, file: &str, format_json: bool) {
-    emit(outcome, file, format_json, false, None);
+    emit(outcome, file, format_json, false, None, None);
 }
 
 // Rendering happens after checking. Never use a diagnostic sample to decide the verdict.
@@ -450,12 +447,17 @@ fn compact_report(value: &mut serde_json::Value) {
     value["omitted_diagnostics"] = omitted.into();
 }
 
+struct ContractAudit<'a> {
+    unique: Option<&'a str>,
+}
+
 fn emit(
     outcome: &CheckOutcome,
     file: &str,
     format_json: bool,
     agent: bool,
     program: Option<&Program>,
+    contract_audit: Option<ContractAudit<'_>>,
 ) {
     if format_json {
         let items: Vec<serde_json::Value> = outcome
@@ -497,6 +499,12 @@ fn emit(
                 "index_bounds",
                 "loop_decreases_termination",
             ]);
+            if let Some(audit) = &contract_audit {
+                proved_statically.push("contract_only_calls");
+                if audit.unique.is_some() {
+                    proved_statically.push("unique_result");
+                }
+            }
             if outcome.prove_overflow {
                 proved_statically.push("integer_overflow");
             } else {
@@ -527,6 +535,9 @@ fn emit(
                 "not_checked": not_checked,
             },
         });
+        if let Some(ContractAudit { unique }) = contract_audit {
+            value["audit"] = serde_json::json!({"mode":"contracts","unique":unique});
+        }
         if let Some(program) = program {
             // The existence of a postcondition says nothing about its strength.
             // A helper's proof does not cover a public wrapper's return value.
@@ -604,7 +615,7 @@ fn cmd_check(args: &[String]) -> i32 {
                 checked: None,
                 expr_types: None,
             };
-            emit(&outcome, &file, flags.format_json, flags.agent, None);
+            emit(&outcome, &file, flags.format_json, flags.agent, None, None);
             return 1;
         }
     };
@@ -623,6 +634,7 @@ fn cmd_check(args: &[String]) -> i32 {
         flags.format_json,
         flags.agent,
         Some(&program),
+        None,
     );
     if outcome.has_errors() {
         1
@@ -2320,6 +2332,9 @@ fn worker_failure_invalidates_the_whole_audit() {
 }
 
 fn cmd_audit(args: &[String]) -> i32 {
+    let mut contracts = false;
+    let mut unique = None;
+    let mut limited = false;
     let mut mutations = false;
     let mut format_json = false;
     let mut fail_on_survivors = false;
@@ -2331,7 +2346,14 @@ fn cmd_audit(args: &[String]) -> i32 {
     let mut i = 0;
     while i < args.len() {
         let a = &args[i];
-        if a == "--mutations" {
+        if a == "--contracts" {
+            contracts = true;
+        } else if let Some(name) = a.strip_prefix("--unique=") {
+            if name.is_empty() || unique.replace(name).is_some() {
+                eprintln!("expected one function name");
+                return 2;
+            }
+        } else if a == "--mutations" {
             mutations = true;
         } else if a == "--format=json" {
             format_json = true;
@@ -2362,6 +2384,7 @@ fn cmd_audit(args: &[String]) -> i32 {
                 eprintln!("invalid mutation limit");
                 return 2;
             };
+            limited = true;
             limit = n.get();
         } else if !a.starts_with("--") && file.is_none() {
             file = Some(a.clone());
@@ -2372,8 +2395,15 @@ fn cmd_audit(args: &[String]) -> i32 {
         i += 1;
     }
 
-    if !mutations {
-        eprintln!("axiomc audit: pass `--mutations <file.ax>`");
+    if contracts == mutations
+        || (contracts
+            && (profile != "verified-release"
+                || limited
+                || min_coverage.is_some()
+                || fail_on_survivors))
+        || (mutations && unique.is_some())
+    {
+        eprintln!("choose --contracts [--unique=FUNCTION] with verified-release or --mutations with mutation options");
         return 2;
     }
     let Some(file) = file else {
@@ -2383,6 +2413,21 @@ fn cmd_audit(args: &[String]) -> i32 {
 
     let (program, _) = match load_program_with_sources(Path::new(&file)) {
         Ok(loaded) => loaded,
+        Err(diagnostics) if contracts => {
+            let outcome = CheckOutcome {
+                diagnostics,
+                ..Default::default()
+            };
+            emit(
+                &outcome,
+                &file,
+                format_json,
+                false,
+                None,
+                Some(ContractAudit { unique }),
+            );
+            return 1;
+        }
         Err(diags) => {
             for d in diags {
                 eprintln!("{d}");
@@ -2392,9 +2437,29 @@ fn cmd_audit(args: &[String]) -> i32 {
     };
 
     let strict = profile == "verified-release";
+    if contracts {
+        let mode = axiom_smt::ProofMode::Contracts { unique };
+        let outcome = check_program_with_proofs(&program, &file, false, 5000, true, true, mode);
+        emit(
+            &outcome,
+            &file,
+            format_json,
+            false,
+            Some(&program),
+            Some(ContractAudit { unique }),
+        );
+        return i32::from(outcome.has_errors());
+    }
     let proofs = axiom_smt::AuditProofs::default();
-    let baseline =
-        check_program_with_proofs(&program, &file, false, 5_000, strict, strict, Some(&proofs));
+    let baseline = check_program_with_proofs(
+        &program,
+        &file,
+        false,
+        5_000,
+        strict,
+        strict,
+        axiom_smt::ProofMode::Standard(Some(&proofs)),
+    );
     if baseline.has_errors() {
         report(&baseline, &file, format_json);
         return 1;
@@ -2487,7 +2552,7 @@ fn cmd_audit(args: &[String]) -> i32 {
                         5_000,
                         strict,
                         strict,
-                        Some(&proofs),
+                        axiom_smt::ProofMode::Standard(Some(&proofs)),
                     );
                     let status = if outcome.has_errors() {
                         use axiom_ast::FailureKind;

@@ -55,6 +55,9 @@ jobs:
           done
       - name: Run Dispatch and compare its reachable transitions with the published demo
         run: |
+          target/debug/axiomc audit --contracts examples/dispatch/job.ax
+          target/debug/axiomc audit --contracts examples/dispatch/schedule.ax --unique=replace
+          target/debug/axiomc audit --contracts examples/04_median.ax --unique=median
           python3 -B benchmarks/agent-build-eval/check_scheduler.py
           bash examples/dispatch/run.sh --trace > "$RUNNER_TEMP/job.trace"
           bash examples/dispatch/run.sh --graph > "$RUNNER_TEMP/dispatch-states.js"

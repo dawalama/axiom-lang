@@ -8,16 +8,20 @@ fn current(job: Job, worker: U64, ticket: U64) -> Bool =
     not job.done and job.owner == worker and job.attempt == ticket;
 
 // Events: 0 claim, 1 complete, 2 timeout. A claim carries ticket zero.
-pub fn deliver(job: Job, event: U64, worker: U64, ticket: U64) -> Job
-    requires (worker == 1 or worker == 2)
+pub fn step(job: Job, event: U64, worker: U64, ticket: U64) -> Job
+    requires (worker != 0)
     requires (event <= 2 and ticket <= 3)
-    requires (job.attempt <= 3 and job.owner <= 2)
+    requires (job.attempt <= 3)
     requires (job.owner == 0 or (job.attempt > 0 and not job.done))
-    ensures (result.owner <= 2 and result.attempt <= 3)
-    ensures (result.owner == 0 or (result.attempt > 0 and not result.done))
-    ensures (result.attempt == if (event == 0 and ticket == 0 and available(job)) { job.attempt + 1 } else { job.attempt })
-    ensures (result.done == (job.done or (event == 1 and current(job, worker, ticket))))
-    ensures (result.owner == if (event == 0 and ticket == 0 and available(job)) { worker } else { if (event != 0 and current(job, worker, ticket)) { 0 } else { job.owner } })
+    ensures (if (event == 0 and ticket == 0 and available(job)) {
+        result.owner == worker and result.attempt == job.attempt + 1 and not result.done
+    } else {
+        if (event != 0 and current(job, worker, ticket)) {
+            result.owner == 0 and result.attempt == job.attempt and result.done == (event == 1)
+        } else {
+            result.owner == job.owner and result.attempt == job.attempt and result.done == job.done
+        }
+    })
 {
     if (event == 0) {
         if (ticket == 0 and available(job)) {
@@ -29,6 +33,32 @@ pub fn deliver(job: Job, event: U64, worker: U64, ticket: U64) -> Job
         }
     }
     return job;
+}
+
+// The browser enumerates two workers. Prove that its state space stays closed.
+pub fn deliver(job: Job, event: U64, worker: U64, ticket: U64) -> Job
+    requires (worker == 1 or worker == 2)
+    requires (event <= 2 and ticket <= 3)
+    requires (job.attempt <= 3 and job.owner <= 2)
+    requires (job.owner == 0 or (job.attempt > 0 and not job.done))
+    ensures (result.owner <= 2 and result.attempt <= 3)
+    ensures (result.owner == 0 or (result.attempt > 0 and not result.done))
+    ensures (result.attempt == if (event == 0 and ticket == 0 and available(job)) { job.attempt + 1 } else { job.attempt })
+    ensures (result.done == (job.done or (event == 1 and current(job, worker, ticket))))
+    ensures (result.owner == if (event == 0 and ticket == 0 and available(job)) { worker } else { if (event != 0 and current(job, worker, ticket)) { 0 } else { job.owner } })
+{
+    return step(job, event, worker, ticket);
+}
+
+@test
+fn sparse_workers() -> Unit {
+    let start = Job { owner: 0, attempt: 0, done: false };
+    let claimed = step(start, 0, 42, 0);
+    let wrong = step(claimed, 1, 7, 1);
+    assert(not wrong.done and wrong.owner == 42 and wrong.attempt == 1);
+    let finished = step(wrong, 1, 42, 1);
+    assert(finished.done and finished.owner == 0);
+    return ();
 }
 
 @test
