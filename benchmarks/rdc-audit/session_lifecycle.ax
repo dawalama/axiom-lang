@@ -39,7 +39,11 @@ fn is_review(status: Status) -> Bool
     return false;
 }
 
-pub fn start() -> State {
+pub fn start() -> State
+    ensures (result.status == Status::Pending and result.previous == Status::Pending)
+    ensures (not result.claim_active and not result.monitor_active)
+    ensures (not result.followup and not result.previous_followup)
+{
     return State { status: Status::Pending, previous: Status::Pending, claim_active: false, monitor_active: false, followup: false, previous_followup: false };
 }
 

@@ -152,6 +152,10 @@ fn clamp_day(day: Day, max_day: Day) -> Day
 // and explicit calendar-range bounds (returns Err instead of Invalid Date / NaN).
 pub fn add_months(d: CalendarDate, delta: I64) -> Result[CalendarDate, Str]
     requires (delta >= -120000 and delta <= 120000)
+    ensures (is_ok(result) == (d.year * 12 + d.month - 1 + delta >= 0 and d.year * 12 + d.month - 1 + delta <= 119999))
+    ensures (not is_ok(result) or (unwrap_ok(result).year * 12 + unwrap_ok(result).month - 1 == d.year * 12 + d.month - 1 + delta))
+    ensures (not is_ok(result) or unwrap_ok(result).day ==
+        clamp_day(d.day, days_in_month(unwrap_ok(result).year, unwrap_ok(result).month)))
 {
     let total_months: I64 = ((d.year * 12) + (d.month - 1)) + delta;
     if (total_months < 0 or total_months > 119999) {
@@ -170,6 +174,10 @@ pub fn add_months(d: CalendarDate, delta: I64) -> Result[CalendarDate, Str]
 
 pub fn add_years(d: CalendarDate, delta: I64) -> Result[CalendarDate, Str]
     requires (delta >= -10000 and delta <= 10000)
+    ensures (is_ok(result) == (d.year + delta >= 0 and d.year + delta <= 9999))
+    ensures (not is_ok(result) or (unwrap_ok(result).year == d.year + delta and unwrap_ok(result).month == d.month))
+    ensures (not is_ok(result) or unwrap_ok(result).day ==
+        clamp_day(d.day, days_in_month(unwrap_ok(result).year, unwrap_ok(result).month)))
 {
     return add_months(d, delta * 12);
 }

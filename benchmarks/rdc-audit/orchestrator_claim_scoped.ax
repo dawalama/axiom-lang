@@ -17,6 +17,8 @@ struct Assignment {
 }
 
 fn repository_claim_next(queue: Queue, assigned_to: Project) -> TaskId
+    ensures ((result == TaskId::First) == (assigned_to == Project::Alpha and queue.first_pending))
+    ensures ((result == TaskId::Second) == (assigned_to == Project::Beta and queue.second_pending))
     ensures (result != TaskId::First or assigned_to == Project::Alpha)
     ensures (result != TaskId::Second or assigned_to == Project::Beta)
 {

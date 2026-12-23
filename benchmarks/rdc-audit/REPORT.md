@@ -17,13 +17,13 @@ The RDC fixes add lifecycle and authentication gates and adjusts activity/sessio
 
 ### Supervised-session status model
 
-The Axiom model specifies status gates around starting, continuing review, cancellation, agent outcomes, and restoring review state after a failed continuation. It passes `verified-release` with 139 proved, zero failed, and zero unknown obligations. Mutation audit kills 46/46 generated mutations; the three model tests pass.
+The Axiom model specifies the initial pending state and status gates around starting, continuing review, cancellation, agent outcomes, and restoring review state after a failed continuation. It passes `verified-release` with 142 proved, zero failed, and zero unknown obligations. Mutation audit kills 50/50 generated mutations. The three model tests pass.
 
 ### Project-scoped task claim
 
 In RDC revision `bb209ad`, `_assign_tasks()` skips pending work for a busy project, then calls `TaskRepository.claim_next(project)`. The repository query selects the globally highest-priority pending task; the argument is stored as `assigned_to` and does not scope the selection. The scheduler ignores the returned task and launches the pending-list candidate. With Alpha busy and pending tasks in Alpha and Beta, this claims Alpha’s task for Beta while launching Beta’s task.
 
-`orchestrator_claim_counterexample.ax` records the source behavior and an expected project-matching postcondition. Its failed obligation and solver counterexample demonstrate the mismatch. A model of project-scoped claims in `orchestrator_claim_scoped.ax` passes `verified-release` with 12 proved, zero failed, and zero unknown obligations. Its two tests pass and mutation audit kills 4/4 generated mutations.
+`orchestrator_claim_counterexample.ax` records the source behavior and an expected project-matching postcondition. Its failed obligation and solver counterexample demonstrate the mismatch. A model of project-scoped claims in `orchestrator_claim_scoped.ax` passes `verified-release` with 18 proved, zero failed, and zero unknown obligations. The repository contract specifies which task to claim when the selected project has pending work. The caller proof depends only on that contract. Both tests pass and the mutation audit kills 4/4 generated mutations.
 
 ## Reproduction and fix status
 
