@@ -36,4 +36,4 @@ The extra cent occurs at $90,071,992,547,409.90 when the amount represents USD c
 
 ## Verification
 
-Axiom 0.11.0 with Z3 5.5.0 proves 313 obligations under `verified-release` with zero failed or unknown. The full mutation audit reports 66/67 killed and zero inconclusive. The surviving change in `grow` replaces `>=` with `>`. When `base == limit - base`, both branches return `limit`. The cron loop invariant excludes each skipped year and proves termination and earliest selection in the bounded model. Differential tests supply evidence about upstream code. The three numeric discrepancies come from executing boundary vectors.
+Axiom 0.11.0 with Z3 5.5.0 proves 313 obligations under `verified-release` with zero failed or unknown. The full mutation audit reports 73/74 killed and zero inconclusive. The surviving change in `grow` replaces `>=` with `>`. When `base == limit - base`, both branches return `limit`. The cron loop invariant excludes each skipped year and proves termination and earliest selection in the bounded model. Differential tests supply evidence about upstream code. The three numeric discrepancies come from executing boundary vectors.

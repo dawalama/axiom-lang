@@ -32,7 +32,7 @@
       <div class="cards evidence">
         <a class="card" href="#findings"><span>Differences</span><strong>5 libraries</strong>See the inputs that expose rounding, date or capacity problems.</a>
         <a class="card" href="#matches"><span>Agreement</span><strong>5 libraries</strong>See which cases match and what falls outside the checks.</a>
-        <a class="card" href="#proofs"><span>Model checks</span><strong>2,494 proof obligations verified</strong>See which rules the Axiom models establish.</a>
+        <a class="card" href="#proofs"><span>Model checks</span><strong>2,517 proof obligations verified</strong>See which rules the Axiom models establish.</a>
       </div>
       <div class="toc-bar">
         <a href="#dinero">Payment example</a>
@@ -182,7 +182,7 @@
 
     <section id="proofs">
       <h2>What the proofs cover</h2>
-      <p>Axiom v0.11.0 with Z3 5.5.0 proves <strong>2,494 obligations with zero failed and zero unknown</strong> under <code>verified-release</code>. The proofs apply to the Axiom models. The tables above report separate checks against the original software on selected inputs.</p>
+      <p>Axiom v0.11.0 with Z3 5.5.0 proves <strong>2,517 obligations with zero failed and zero unknown</strong> under <code>verified-release</code>. The proofs apply to the Axiom models. The tables above report separate checks against the original software on selected inputs.</p>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Model</th><th>Proofs</th><th>What the proof covers</th></tr></thead>
@@ -191,9 +191,9 @@
             <tr><td>Day.js</td><td data-model="dayjs-audit/calendar.ax">767</td><td>Gregorian boundaries, leap years and month-end clamping</td></tr>
             <tr><td>Governor</td><td data-model="governor-audit/gcra.ax">260</td><td>Capacity checks within the model’s duration limits</td></tr>
             <tr><td>Money, retries, cron and JWT</td><td data-model="shortlist-audit/shortlist.ax">313</td><td>Cent conservation, annual schedule search, retry arithmetic and timestamp policy</td></tr>
-            <tr><td>XState, graphlib and Go CSV</td><td data-model="state-audit/states.ax">114</td><td>Transition priority, task readiness and CSV parser actions</td></tr>
+            <tr><td>XState, graphlib and Go CSV</td><td data-model="state-audit/states.ax">122</td><td>Transition priority, task readiness and CSV parser actions</td></tr>
             <tr><td>RDC session lifecycle</td><td data-model="rdc-audit/session_lifecycle.ax">142</td><td>Session transitions and follow-up actions</td></tr>
-            <tr><td>RDC project-scoped claims</td><td data-model="rdc-audit/orchestrator_claim_scoped.ax">18</td><td>The scheduler claims the task it launches</td></tr>
+            <tr><td>RDC project-scoped claims</td><td data-model="rdc-audit/orchestrator_claim_scoped.ax">33</td><td>The scheduler claims the task it launches</td></tr>
           </tbody>
         </table>
       </div>
@@ -201,9 +201,9 @@
       <p>All seven models also pass <a href="guide.html#mutation-audit"><code>audit --contracts</code></a>. This check repeats the proofs without expanding helper bodies. The table counts the ordinary verification run once.</p>
       <p>For example, the RDC scheduler needs to know which task the repository will return. A promise that every claimed task belongs to the selected project still allows the repository to return nothing. Its contract also says that pending work for that project must be claimed.</p>
       <h3>Can the contracts detect changed behavior?</h3>
-      <p>A mutation changes an implementation while keeping its contract fixed. A surviving change may be equivalent. An inconclusive result needs investigation. For example, a faulty month-length rule in the calendar model can break its own contract and make a caller’s assumptions contradictory. The audit gives no credit for that change.</p>
-      <p>The XState model kills 27 of 27 mutations. This checks that the contracts reject those mutations. The three-event traces above exercise the compiled model and XState 5.33.5 separately.</p>
-      <p>The four-project model catches 66 of 67 mutations. The remaining change replaces <code>&gt;=</code> with <code>&gt;</code> in the retry delay calculation. The branches differ only when doubling the delay gives exactly the limit, so both return the same value.</p>
+      <p>A mutation changes an implementation while keeping its contract fixed. For example, flipping a guard in either parallel region can select the wrong transition even when the parent state looks correct. The contract checks each region’s choice as well as the parent state.</p>
+      <p>The XState model kills 47 of 47 mutations. This count covers the generated edits. Functions with no generated edits are listed separately in the audit report. The three-event traces above exercise the compiled model and XState 5.33.5 separately.</p>
+      <p>The four-project model catches 73 of 74 mutations. The remaining change replaces <code>&gt;=</code> with <code>&gt;</code> in the retry delay calculation. The branches differ only when doubling the delay gives exactly the limit, so both return the same value.</p>
     </section>
 
     <section id="replay">

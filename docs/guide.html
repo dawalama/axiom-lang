@@ -230,11 +230,12 @@ new=benchmarks/evolution-eval/step9_transformative_refactor.ax
       <p>Use this check when the requirement calls for a single answer. It supports <code>Bool</code>, <code>U8</code>, <code>U32</code>, <code>U64</code> and <code>I64</code> parameters and results. A unique answer can still be wrong. Keep independent examples for rules such as which worker wins a tie.</p>
       <h3>Would the contract catch a faulty edit?</h3>
       <p>A mutation audit makes small changes to the body in memory and checks each one against the original contract.</p>
-      <p>The compiler checks each changed program. Within the audit, it can reuse a proof from the original program when the solver sees identical declarations, assumptions and goal. Changing a helper can also change what its callers must prove.</p>
+      <p>For a condition like <code>pending and not busy</code>, the audit negates each flag separately. A contract that checks only the output range can miss a job starting while its worker is busy.</p>
+      <p>The compiler checks the edited function first. If its own proof fails, the audit stops that mutation there. Otherwise it checks the remaining functions, including callers that may depend on the edit. Within the audit, it can reuse a proof from the original program when the solver sees identical declarations, assumptions and goal. Changing a helper can also change what its callers must prove.</p>
       <pre><code>./target/debug/axiomc audit --mutations examples/04_median.ax --profile=verified-release</code></pre>
       <p>One change survives in this example. Replacing <code>a &lt;= b</code> with <code>a &lt; b</code> takes a different branch when the endpoints are equal. Both branches give the same answer in that case.</p>
       <p>For each survivor, look for an input that changes the answer. If the changed answer breaks a requirement, express that requirement in the contract. An inconclusive proof needs investigation.</p>
-      <p>The audit tries up to 50 mutations by default. When more are available, it takes one per eligible function in source order and repeats until it reaches the limit. Only non-test functions with postconditions contribute mutations. Coverage describes the mutations attempted. If the report says “Sampled 50 of 91”, rerun with <code>--limit 91</code> to check all 91.</p>
+      <p>The audit tries up to 50 mutations by default. When more are available, it takes one per eligible function in source order and repeats until it reaches the limit. Only non-test functions with postconditions contribute mutations. Coverage describes the mutations attempted. Check <code>specified_without_mutants</code> in the JSON report for functions with a contract but no generated edits. Even 100% coverage can leave these functions untested. If the report says “Sampled 50 of 91”, rerun with <code>--limit 91</code> to check all 91.</p>
     </section>
 
     <section id="visualize">

@@ -17,7 +17,7 @@ const report = require(process.argv[2]);
 const survivors = report.surviving_mutants;
 if (report.status !== "warning" || report.profile !== "verified-release" ||
     report.mutants_skipped !== 0 || report.mutants_inconclusive !== 0 ||
-    report.mutants_total !== 67 || report.mutants_killed !== 66 ||
+    report.mutants_total !== 74 || report.mutants_killed !== 73 ||
     report.mutants_survived !== 1 || survivors.length !== 1 ||
     survivors[0].function !== "grow" ||
     survivors[0].mutation !== "flip `>= -> >` in `base >= limit - base`") {

@@ -1830,3 +1830,77 @@ fn conditional_values_reject_invalid_or_unsafe_branches() {
     }
     fs::remove_dir_all(dir).unwrap();
 }
+
+fn strict_mutations(source: &str) -> serde_json::Value {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = unique_temp_dir(&format!("guard_mutants_{id}"));
+    let file = dir.join("input.ax");
+    fs::write(&file, source).unwrap();
+    let out = Command::new(axiomc())
+        .args([
+            "audit",
+            "--mutations",
+            "--profile=verified-release",
+            "--format=json",
+        ])
+        .arg(&file)
+        .output()
+        .unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert!(out.status.success(), "{out:?}");
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+#[test]
+fn audit_distinguishes_guard_strength_and_missing_sites() {
+    let weak = "struct Flags { blocked: Bool }
+        fn ready(permissions: Bool, f: Flags, waiting: Bool) -> U64
+            ensures (result <= 4)
+        {
+            if (permissions and not (f.blocked or waiting)) { return 4; }
+            return 0;
+        }
+        fn identity(x: U64) -> U64 ensures (result == x) { return x; }";
+    let report = strict_mutations(weak);
+    assert_eq!(
+        report["specified_without_mutants"],
+        serde_json::json!(["identity"])
+    );
+    assert_eq!(report["mutants_total"], 3);
+    assert_eq!(report["mutants_survived"], 3);
+    let sites = report["surviving_mutants"].as_array().unwrap();
+    for (site, guard) in sites.iter().zip(["permissions", "f.blocked", "waiting"]) {
+        assert_eq!(site["mutation"], format!("negate guard `{guard}`"));
+    }
+    let exact = weak.replace(
+        "result <= 4",
+        "(result == 4) == (permissions and not f.blocked and not waiting)",
+    );
+    let report = strict_mutations(&exact);
+    assert_eq!(report["mutants_killed_by_contract"], 3);
+    assert_eq!(report["mutants_inconclusive"], 0);
+}
+
+#[test]
+fn audit_rejects_local_fault_before_caller_assumptions_become_inconsistent() {
+    let caller = "fn client() -> U64 requires (enabled()) ensures (result == 2) { return 2; }";
+    let helper = "fn enabled() -> Bool ensures (result) { return true; }";
+    for src in [format!("{caller}\n{helper}"), format!("{helper}\n{caller}")] {
+        let report = strict_mutations(&src);
+        assert_eq!(report["mutants_killed_by_contract"], 1, "{report}");
+        assert_eq!(report["mutants_inconclusive"], 0);
+    }
+}
+
+#[test]
+fn surviving_helper_edit_still_checks_caller_and_call_guard() {
+    let report = strict_mutations(
+        "fn client(x: Bool) -> U64 ensures (result == 4) {
+            return if (enabled(x)) { 4 } else { 2 };
+        }
+        fn enabled(x: Bool) -> Bool ensures (true) { return true; }",
+    );
+    assert_eq!(report["mutants_total"], 2);
+    assert_eq!(report["mutants_killed_by_contract"], 2, "{report}");
+}

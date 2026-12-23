@@ -14,7 +14,7 @@ cat "$work/mutations.json"
 node - "$work/mutations.json" <<'JS'
 const r = require(process.argv[2]);
 if (r.status !== 'ok' || r.profile !== 'verified-release' ||
-    r.mutants_total !== 27 || r.mutants_killed !== 27 ||
+    r.mutants_total !== 47 || r.mutants_killed !== 47 || r.mutants_skipped !== 0 ||
     r.mutants_inconclusive !== 0 || r.mutants_survived !== 0 ||
     r.surviving_mutants.length !== 0) {
   throw Error('Review state audit mutation results');

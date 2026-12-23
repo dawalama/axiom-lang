@@ -134,7 +134,14 @@ pub fn verify_with_audit_proofs(
 #[derive(Clone, Copy)]
 pub enum ProofMode<'a> {
     Standard(Option<&'a AuditProofs>),
-    Contracts { unique: Option<&'a str> },
+    /// Run the changed function first. Stop only on a failed verification.
+    Mutant {
+        proofs: &'a AuditProofs,
+        function: &'a str,
+    },
+    Contracts {
+        unique: Option<&'a str>,
+    },
 }
 
 pub fn verify_in_mode(
@@ -146,10 +153,13 @@ pub fn verify_in_mode(
 ) -> VerifyResult {
     let audit = match mode {
         ProofMode::Standard(cache) => cache,
+        ProofMode::Mutant { proofs, .. } => Some(proofs),
         ProofMode::Contracts { .. } => None,
     };
     let baseline = audit.and_then(|cache| cache.0.get());
-    let mut recording = audit.filter(|_| baseline.is_none()).map(|_| HashMap::new());
+    let mut recording = audit
+        .filter(|_| baseline.is_none() && matches!(mode, ProofMode::Standard(_)))
+        .map(|_| HashMap::new());
     let solver = z3_version();
     let mut result = VerifyResult {
         solver: solver.clone(),
@@ -187,7 +197,28 @@ pub fn verify_in_mode(
 
     let recursive_fns = find_recursive_functions(program);
 
-    for f in program.functions() {
+    // A rejected helper can make its callers' assumptions contradictory.
+    // Establish the local verdict first, regardless of declaration order.
+    let first = match mode {
+        ProofMode::Mutant { function, .. } => {
+            let Some(f) = program.functions().find(|f| f.name == function) else {
+                result.failed += 1;
+                result.diagnostics.push(Diagnostic::error(
+                    "AX-SMT-005",
+                    "missing_mutated_function",
+                    format!("cannot find mutated function `{function}`"),
+                ));
+                return result;
+            };
+            Some(f)
+        }
+        _ => None,
+    };
+    for f in first.into_iter().chain(
+        program
+            .functions()
+            .filter(|f| first.is_none_or(|m| m.id != f.id)),
+    ) {
         let Some(sig) = checked.fns.get(&f.name) else {
             result.failed += 1;
             result.diagnostics.push(
@@ -251,6 +282,11 @@ pub fn verify_in_mode(
         result.failed += failed;
         result.unknown += unknown;
         result.checks += proved + failed + unknown;
+        if first.is_some_and(|m| m.id == f.id)
+            && (failed != 0 || unknown != 0 || result.has_errors())
+        {
+            return result;
+        }
     }
     if !result.has_errors() && result.failed == 0 && result.unknown == 0 {
         if let ProofMode::Contracts { unique } = mode {
