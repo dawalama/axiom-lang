@@ -95,6 +95,7 @@ fn absent_or_unsupported_contracts_cannot_pass() {
 fn reject_incompatible_modes() {
     for flag in [
         "--mutations",
+        "--swap-args",
         "--limit=50",
         "--profile=dev",
         "--fail-on-survivors",

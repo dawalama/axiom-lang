@@ -89,6 +89,9 @@ fn prerequisites(n: U64, job: U64, edges: List[U64]) -> Map[U64, Bool]
         {
             let edge = read_edge(edges, i);
             expanded = expand(job, edge.job, edge.parent, seen, expanded);
+            // Every edge from a reachable job contributes its parent.
+            assert(not (edge.job == job or map_contains(seen, edge.job)) or
+                map_contains(expanded, edge.parent));
             i = i + 2;
         }
         seen = expanded;
@@ -161,6 +164,16 @@ fn select_job(phase: U64, selected: U64, job: U64, n: U64, states: List[U64], pr
     return pick(phase, selected, job, n, priorities);
 }
 
+// A cycle is relative to the job being classified, after all n rounds.
+fn job_phase(n: U64, job: U64, states: List[U64], edges: List[U64]) -> Option[U64]
+    requires (job < n and n <= 5 and list_len(states) == n and list_len(edges) <= 50)
+    ensures (is_none(result) == map_contains(prerequisites(n, job, edges), job))
+    ensures (is_none(result) or at(states, job) != 5 or unwrap_some(result) == 5)
+{
+    let parents = prerequisites(n, job, edges);
+    return classify(n, job, states, parents);
+}
+
 pub fn schedule(n: U64, states: List[U64], edges: List[U64], priorities: List[U64]) -> List[U64]
     requires (1 <= n and n <= 5)
     requires (list_len(states) == n and list_len(priorities) == n)
@@ -176,15 +189,17 @@ pub fn schedule(n: U64, states: List[U64], edges: List[U64], priorities: List[U6
         invariant (list_len(plan) == job and list_len(edges) <= 50)
         decreases (n - job)
     {
-        let parents = prerequisites(n, job, edges);
-        match (classify(n, job, states, parents)) {
+        match (job_phase(n, job, states, edges)) {
             None => {
                 let cycle: List[U64] = list_new();
                 return cycle;
             },
             Some(phase) => {
                 plan = list_push(plan, phase);
-                selected = select_job(phase, selected, job, n, states, priorities);
+                let next = select_job(phase, selected, job, n, states, priorities);
+                assert(phase == 4 or next == selected);
+                assert(phase != 4 or at(priorities, next) >= at(priorities, job));
+                selected = next;
             }
         }
         job = job + 1;
