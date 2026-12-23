@@ -80,6 +80,14 @@ directly. Generated guards have no editable source span.
   ```
 - Multi-file imports: `import "types.ax";`
 
+### Source library: ranked selection
+
+- From a file in examples/, use `import "../lib/rank.ax";` before declarations. Adjust the path relative to the caller. This is a source file, not a builtin. Imported names share scope.
+- `rank_empty(fallback: U64) -> Ranked` starts with eligible=false and index=fallback.
+- `rank_offer(current: Ranked, eligible: Bool, primary: RankKey, secondary: RankKey, index: U64) -> Ranked` considers eligible candidates. Construct each key with `highest(value)` or `lowest(value)` for a U64. Compare primary first, then secondary, then smaller index. Returned .index equals current.index or index. When scanning n items with fallback n, maintain `invariant (best.index <= n)`.
+- `rank_select(current: Ranked, candidate: Ranked) -> Ranked` combines two choices under the same ordering. Keep the left entry if both are ineligible or tie on every key.
+- For lowest fee then highest reliability, write `rank_offer(best, eligible, lowest(fee), highest(reliability), i)`. State the desired order independently in the caller's ensures. See examples/selection.ax.
+
 ## 3. Contracts & Capabilities
 
 - Pure by default: a function with no `cap` parameter cannot perform I/O or call impure functions.

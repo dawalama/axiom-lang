@@ -1,0 +1,33 @@
+import "../rank.ax";
+
+// Grouping a stream into batches must preserve the winner.
+fn grouped(a: Ranked, b: Ranked, c: Ranked) -> Ranked
+    ensures (result == rank_select(a, rank_select(b, c)))
+{
+    return rank_select(rank_select(a, b), c);
+}
+
+fn reversed(a: U64, b: U64) -> Bool
+    ensures (result == (a < b))
+{
+    return highest(a).value > highest(b).value;
+}
+
+@test
+fn ranking_order() -> Unit {
+    let empty = rank_empty(99);
+    let skipped = rank_offer(empty, false, highest(100), lowest(0), 0);
+    assert(not skipped.eligible and skipped.index == 99);
+    let base = rank_offer(skipped, true, highest(0), lowest(100), 7);
+    assert(base.eligible and base.index == 7);
+    let higher = rank_offer(base, true, highest(1), lowest(200), 8);
+    assert(higher.index == 8);
+    let cheaper = rank_offer(higher, true, highest(1), lowest(199), 9);
+    assert(cheaper.index == 9);
+    let earlier = rank_offer(cheaper, true, highest(1), lowest(199), 2);
+    assert(earlier.index == 2);
+    let winner = grouped(earlier, cheaper, higher);
+    assert(winner.index == 2);
+    assert(reversed(0, 18446744073709551615));
+    return ();
+}

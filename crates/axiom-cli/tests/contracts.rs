@@ -145,3 +145,52 @@ fn candidate_must_be_in_the_domain_of_spec_helpers() {
         "{json}"
     );
 }
+
+#[test]
+fn delivery_contract_rejects_reliability_before_price() {
+    // Both key orders return an in-range index. Only the caller knows
+    // which one implements the purchase policy.
+    let caller = include_str!("../../../examples/selection.ax")
+        .replace(
+            r#"import "../lib/rank.ax";"#,
+            include_str!("../../../lib/rank.ax"),
+        )
+        .replace(
+            "lowest(a.fee), highest(a.reliability)",
+            "highest(a.reliability), lowest(a.fee)",
+        )
+        .replace(
+            "lowest(b.fee), highest(b.reliability)",
+            "highest(b.reliability), lowest(b.fee)",
+        );
+    let report = audit(&caller, &["audit", "--contracts"], false);
+    assert!(
+        report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["id"] == "AX-PROOF-001"
+                && d["expected_predicate"]
+                    .as_str()
+                    .is_some_and(|p| p.contains("a.fee < b.fee"))),
+        "{report}"
+    );
+}
+
+#[test]
+fn ranking_requires_a_key_instead_of_an_unordered_number() {
+    let src = concat!(
+        include_str!("../../../lib/rank.ax"),
+        r#"
+        fn bad(fee: U64) -> Ranked
+            ensures (result.eligible)
+        {
+            return rank_offer(rank_empty(1), true, fee, highest(0), 0);
+        }
+    "#
+    );
+    let report = audit(src, &["audit", "--contracts"], false);
+    let diagnostic = &report["diagnostics"][0];
+    assert_eq!(diagnostic["category"], "type_error", "{diagnostic}");
+    assert!(diagnostic["message"].as_str().unwrap().contains("RankKey"));
+}

@@ -35,6 +35,7 @@
       <a href="#diagnostic-examples">Fix a failed check</a>
       <a href="#governance">Review an edit</a>
       <a href="#visualize">Explore a graph</a>
+      <a href="#selection">Rank candidates</a>
       <a href="#embedding">Build a library</a>
       <a href="#reference">Reference</a>
       <a href="#stock">Check a map update</a>
@@ -288,6 +289,22 @@ jobs:
           fail-on-spec-change: "true"</code></pre>
       </div>
       </details>
+    </section>
+
+    <section id="selection">
+      <h2>Rank candidates with an Axiom library</h2>
+      <p>Two carriers quote $9 and $10. Both meet your reliability threshold. Which should win? The <a href="https://github.com/dawalama/axiom-lang/blob/main/examples/selection.ax">delivery example</a> picks the cheaper carrier. Reliability breaks a price tie.</p>
+      <p>The <a href="https://github.com/dawalama/axiom-lang/blob/main/lib/rank.ax">ranking library</a> compares the first key, then the second key, then the index. Each key says whether higher or lower values win. An ineligible entry cannot displace the current choice. Start with a fallback index for the case where nobody qualifies.</p>
+      <p>In <code>examples/selection.ax</code>, the declaration <code>import "../lib/rank.ax";</code> makes the library available. Inside <code>choose_quote</code>, indices 0 and 1 identify the carriers. A result of 2 means neither qualifies.</p>
+      <pre><code>let first = rank_offer(rank_empty(2), qualifies(a, minimum),
+    lowest(a.fee), highest(a.reliability), 0);
+let winner = rank_offer(first, qualifies(b, minimum),
+    lowest(b.fee), highest(b.reliability), 1);
+return winner.index;</code></pre>
+      <p>The library requires an explicit key such as <code>lowest(a.fee)</code>. Passing a bare fee is a type error. The caller’s contract states those preferences directly in terms of fees and reliability. Swapping the priorities violates that contract even if the library selects exactly as instructed.</p>
+      <pre><code>./target/debug/axiomc audit --contracts examples/selection.ax
+./target/debug/axiomc test examples/selection.ax --profile=verified-release</code></pre>
+      <p>Imports resolve relative to the importing file. Keep the library source alongside your project. The compiler checks imported declarations together with the caller. Names share a single scope.</p>
     </section>
 
     <section id="embedding">
