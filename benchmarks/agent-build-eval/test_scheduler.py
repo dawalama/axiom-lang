@@ -1,7 +1,7 @@
 import unittest
 from graphlib import CycleError, TopologicalSorter
 
-from scheduler_task import acyclic_cases, cases, oracle
+from scheduler_task import acyclic_cases, cases, oracle, recovery_cases
 
 
 def reference(size, states, edges, priorities):
@@ -15,15 +15,16 @@ def reference(size, states, edges, priorities):
     out = states.copy()
     try:
         for i in graph.static_order():
-            if not states[i]:
+            if states[i] in (0, 6):
                 out[i] = 3 if 2 in flags[i] else 0 if 0 in flags[i] else 4
             for j in range(0, len(edges), 2):
                 if edges[j + 1] == i:
-                    flags[edges[j]].update(flags[i], [states[i]])
+                    parent = {5: 2, 6: 0}.get(states[i], states[i])
+                    flags[edges[j]].update(flags[i], [parent])
     except CycleError:
         return []
-    ranked = sorted((-priorities[i], i) for i in range(size) if out[i] == 4)
-    return out + [ranked[0][1] if ranked else size]
+    ranked = sorted((-priorities[i], states[i] != 6, i) for i in range(size) if out[i] == 4)
+    return out + [ranked[0][-1] if ranked else size]
 
 
 class Scheduler(unittest.TestCase):
@@ -39,6 +40,11 @@ class Scheduler(unittest.TestCase):
             self.assertEqual(reference(*args), expected, args)
             count += 1
         self.assertEqual(count, 543 * 81)
+
+    def test_recovery(self):
+        for _, args, expected in recovery_cases():
+            self.assertEqual(oracle(*args), expected, args)
+            self.assertEqual(reference(*args), expected, args)
 
     def test_failure_overrides_wait_and_priority(self):
         self.assertEqual(oracle(4, [0, 2, 0, 0], [0, 2, 0, 2, 2, 1], [9, 8, 7, 1]),

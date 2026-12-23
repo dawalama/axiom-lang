@@ -18,7 +18,8 @@ fn main() {
 
     let steps = ["Read photo", "Make thumbnail", "Extract colors", "Publish"];
     let mut states = vec![0; steps.len()];
-    let fail = std::env::args().nth(1).as_deref() == Some("--fail");
+    let mode = std::env::args().nth(1);
+    let mut cancelled = false;
     loop {
         let plan = schedule(
             steps.len() as u64,
@@ -30,13 +31,25 @@ fn main() {
         for (step, &status) in steps.iter().zip(statuses) {
             println!(
                 "{step:18} {}",
-                ["waiting", "done", "failed", "blocked", "ready"][status as usize]
+                ["waiting", "done", "failed", "blocked", "ready", "cancelled"][status as usize]
             );
         }
         let Some(step) = steps.get(next as usize) else {
+            if states[1] == 5 {
+                println!("Retry requested → Make thumbnail\n");
+                states[1] = 6;
+                continue;
+            }
             break;
         };
         println!("Next → {step}\n");
-        states[next as usize] = if fail && next == 1 { 2 } else { 1 };
+        states[next as usize] = match (mode.as_deref(), next) {
+            (Some("--fail"), 1) => 2,
+            (Some("--recover"), 1) if !cancelled => {
+                cancelled = true;
+                5
+            }
+            _ => 1,
+        };
     }
 }

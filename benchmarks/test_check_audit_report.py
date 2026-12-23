@@ -18,7 +18,8 @@ class AuditReportTests(unittest.TestCase):
 
     def test_publication_requires_complete_current_counts(self):
         models = {SHORTLIST: dict(proved=7)}
-        page = (f'<td data-model="{SHORTLIST}">7</td> Axiom v1 with Z3 '
+        page = ('Audits · Axiom v1</span> <span data-model-count>1</span> '
+                f'<td data-model="{SHORTLIST}">7</td> Axiom v1 with Z3 '
                 '7 proof obligations verified 7 obligations with zero failed and zero unknown '
                 'four-project model catches 2 of 2 mutations')
         readme = 'proves 7 obligations 2/2 killed'
@@ -29,7 +30,9 @@ class AuditReportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_mutations(page, readme, models[SHORTLIST], mutation, "state")
         for old, new in [('>7<', '>6<'), ('7 proof', '6 proof'), ('7 obligations', '6 obligations'),
-                         ('2 of 2', '1 of 2'), ('v1', 'v0'), (SHORTLIST, 'missing.ax')]:
+                         ('2 of 2', '1 of 2'), ('Audits · Axiom v1', 'Audits · Axiom v0'),
+                         ('data-model-count>1', 'data-model-count>2'),
+                         ('v1 with Z3', 'v0 with Z3'), (SHORTLIST, 'missing.ax')]:
             with self.subTest(old=old), self.assertRaises(ValueError):
                 check_publication(page.replace(old, new), readme, models, mutation, "1")
         with self.assertRaises(ValueError):

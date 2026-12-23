@@ -1,10 +1,15 @@
-# Axiom v0.10.0 benchmarks
+# Axiom benchmarks
 
-The [agent benchmark](agent-build-eval/README.md) evaluates model-generated Axiom, Python, Rust and TypeScript implementations across three stages of feature changes.
+| Question | Results | Reproduce |
+| --- | --- | --- |
+| Do agents produce correct code on their first attempt? | [Agent accuracy and tokens](https://dawalama.github.io/axiom-lang/agents.html) | [Agent harness](agent-build-eval/README.md) |
+| Which edits break existing rules? | [Checkout and workflow](https://dawalama.github.io/axiom-lang/benchmarks.html) | [Regression checks](#run-the-verification-benchmarks) |
+| Does Dispatch schedule the right job? | [Scheduling cases](https://dawalama.github.io/axiom-lang/benchmarks.html#scheduler) | [Scheduler oracle](agent-build-eval/README.md#check-job-scheduling) |
+| Where do libraries differ from their models? | [Library audits](https://dawalama.github.io/axiom-lang/audits.html) | [Audit checks](#upstream-behavior) |
 
 ## Run the verification benchmarks
 
-The comparison uses Axiom v0.10.0, Z3 5.5.0, Rust 1.94.1, TypeScript 5.9.3 and Node.js 22.20.0. Run these commands from the repository root with Z3, Node.js and `tsc` on `PATH`. The Rust runners use Cargo offline, so fetch the dependencies first.
+The comparison uses Axiom v0.11.0, Z3 5.5.0, Rust 1.94.1, TypeScript 5.9.3 and Node.js 22.20.0. Run these commands from the repository root with Z3, Node.js and `tsc` on `PATH`. The Rust runners use Cargo offline, so fetch the dependencies first.
 
 ```bash
 cargo build -p axiom-cli
@@ -53,7 +58,9 @@ To measure a single input, run `python3 benchmarks/measure_smt.py benchmarks/sem
 
 ## Upstream behavior
 
-Each audit asserts the reported edge cases against pinned upstream code, tests the generated Rust separately, and compares ordinary inputs shared by both implementations. The 1,677 comparisons exclude the deliberate disagreements. See [Day.js](dayjs-audit/README.md), [node-semver](semver-audit/README.md) and [Governor](governor-audit/README.md) for scope and commands. The scripts use a Git archive of the exact revision from a local clone under `AXIOM_UPSTREAM_CACHE` (default `/tmp`) or clone into a temporary directory. No existing checkout changes branches.
+Run `python3 -B benchmarks/check_audit_report.py` after building the compiler. It verifies the Axiom models, checks the expected RDC counterexample and validates the published proof counts. To compare with the ten pinned libraries, follow the [upstream replay instructions](https://dawalama.github.io/axiom-lang/audits.html#replay).
+
+The date, version and rate-limit audits test edge cases separately from ordinary inputs. The 1,677 comparisons exclude the deliberate disagreements. See [Day.js](dayjs-audit/README.md), [node-semver](semver-audit/README.md) and [Governor](governor-audit/README.md) for scope and commands. The scripts use a Git archive of the exact revision from a local clone under `AXIOM_UPSTREAM_CACHE` (default `/tmp`) or clone into a temporary directory. No existing checkout changes branches.
 
 ## Native example smoke tests
 

@@ -35,7 +35,9 @@ def check_publication(page, readme, models, mutation, version):
             raise ValueError(f"Missing or stale proof count for {path}")
     if page.count('data-model="') != len(models):
         raise ValueError("Unexpected model in audit report")
-    claims = [f"{total:,} proof obligations verified",
+    claims = [f"Audits · Axiom v{version}</span>",
+              f"<span data-model-count>{len(models)}</span>",
+              f"{total:,} proof obligations verified",
               f"{total:,} obligations with zero failed and zero unknown",
               f"Axiom v{version} with Z3 "]
     for text in claims:

@@ -26,6 +26,25 @@ EXAMPLES = [
 ]
 
 
+RECOVERY = """Extend the snapshot scheduler. Two additional input states are allowed.
+Cancelled (5) is preserved like failure and blocks pending and retry jobs
+anywhere downstream, even through succeeded jobs. Retry requested (6) is an
+explicit replacement for an earlier state in a new snapshot. Classify it
+like pending, including as a prerequisite. A retry outputs 0, 3 or 4, never 6.
+Recompute from the current inputs. A failed or cancelled ancestor still
+takes precedence over waiting. For ready jobs sort by priority descending,
+then retry before ordinary pending, then smallest ID. Still reject all cycles.
+All earlier inputs must produce the same outputs."""
+
+RECOVERY_EXAMPLES = [
+    ((3, [5, 1, 0], [2, 1, 1, 0], [1, 2, 9]), [5, 1, 3, 3]),
+    ((3, [6, 1, 0], [2, 1, 1, 0], [1, 2, 9]), [4, 1, 0, 0]),
+    ((2, [0, 6], [], [5, 5]), [4, 4, 1]),
+    ((2, [0, 6], [], [6, 5]), [4, 4, 0]),
+    ((1, [5], [0, 0], [0]), []),
+]
+
+
 def oracle(size, states, edges, priorities):
     dependencies = [set() for _ in range(size)]
     for job, parent in zip(edges[::2], edges[1::2]):
@@ -38,11 +57,11 @@ def oracle(size, states, edges, priorities):
     for job, parents in enumerate(dependencies):
         if job in parents:
             return []
-        if states[job] == 0:
+        if states[job] in (0, 6):
             seen = {states[p] for p in parents}
-            out[job] = 3 if 2 in seen else 0 if 0 in seen else 4
+            out[job] = 3 if seen & {2, 5} else 0 if seen & {0, 6} else 4
     ready = [i for i in range(size) if out[i] == 4]
-    return out + [max(ready, key=priorities.__getitem__, default=size)]
+    return out + [max(ready, key=lambda j: (priorities[j], states[j] == 6), default=size)]
 
 
 def cases():
@@ -67,7 +86,7 @@ def cases():
             yield "larger", args, oracle(*args)
 
 
-def acyclic_cases():
+def four_job_graphs():
     """Exercise scheduling separately from rejection of cyclic inputs."""
     from itertools import permutations
 
@@ -77,8 +96,32 @@ def acyclic_cases():
         pairs = [(job, parent) for i, job in enumerate(order) for parent in order[:i]]
         for mask in range(1 << len(pairs)):
             graphs.add(tuple(sorted(pair for i, pair in enumerate(pairs) if mask & (1 << i))))
-    for graph in sorted(graphs):
+    return sorted(graphs)
+
+
+def acyclic_cases():
+    for graph in four_job_graphs():
         edges = [x for pair in graph for x in pair]
         for states in product(range(3), repeat=4):
             args = 4, list(states), edges, [1, 9, 9, 2]
             yield "acyclic", args, oracle(*args)
+
+
+def recovery_cases():
+    for args, expected in RECOVERY_EXAMPLES:
+        yield "recovery_public", args, expected
+    # All state vectors with a cancellation or retry over every four-job DAG.
+    for graph in four_job_graphs():
+        edges = [x for pair in graph for x in pair]
+        for states in product((0, 1, 2, 5, 6), repeat=4):
+            if max(states) < 5:
+                continue
+            args = 4, list(states), edges, [1, 9, 9, 2]
+            yield "recovery_dag", args, oracle(*args)
+    rng = Random(229)
+    for i in range(1000):
+        n = 1 + i % 5
+        states = rng.choices([0, 1, 2, 5, 6], k=n)
+        states[i % n] = 5 + i % 2
+        args = n, states, rng.choices(range(n), k=2 * (i % 26)), rng.choices(range(10), k=n)
+        yield "recovery_mixed", args, oracle(*args)
