@@ -109,6 +109,21 @@ Report the actual proof counts and any errors. Keep the contracts intact.</code>
     <section id="edit">
       <h2>Give an agent one function to edit</h2>
       <p>Start with the smallest change that solves the problem. Run <code>axiomc edit</code> to get the function source and a snapshot of the file and its imports. Ask the agent for exact text replacements. The compiler can then check the result before anything is written.</p>
+      <p>For a small edit, give the agent the function, the types and helpers it uses, and a concrete example of the required behavior. Include any old behavior that must stay intact. This short prompt covers edits to branches and records. Use the <a href="llms.txt">language reference</a> for loops, collections and other features.</p>
+      <div class="copy-wrap">
+        <button class="copy-btn" data-copy="edit-prompt" aria-live="polite">Copy edit prompt</button>
+        <pre><code id="edit-prompt">Keep the existing contracts. Return only a JSON array of
+["old fragment", "new fragment"] pairs in source order.
+Each old fragment must match exactly once in the selected function.
+
+Axiom verified-release
+Use if (condition) { return value; } and return value;
+Use and, or, not, == and != for conditions.
+Read record.field and construct Type { field: value, ... }.
+Declare locals with let name: Type = expression;
+Use decimal literals for U64. Call helpers with positional arguments.
+Avoid field assignment and shadowing.</code></pre>
+      </div>
       <p>Try renaming a local variable in <code>restock</code>. From the repository root, run these commands with Python 3 and Z3 available.</p>
       <div class="copy-wrap">
         <button class="copy-btn" data-copy="edit-code" aria-live="polite">Copy commands</button>
@@ -205,6 +220,7 @@ new=benchmarks/evolution-eval/step9_transformative_refactor.ax
     <section id="mutation-audit">
       <h2>Would the contract catch a mistake?</h2>
       <p>A mutation audit makes small changes to the body in memory and checks each one against the original contract.</p>
+      <p>The compiler checks each changed program. Within the audit, it can reuse a proof from the original program when the solver sees identical declarations, assumptions and goal. Changing a helper can also change what its callers must prove.</p>
       <pre><code>./target/debug/axiomc audit --mutations examples/04_median.ax --profile=verified-release</code></pre>
       <p>One change survives in this example. Replacing <code>a &lt;= b</code> with <code>a &lt; b</code> takes a different branch when the endpoints are equal. Both branches give the same answer in that case.</p>
       <p>For each survivor, look for an input that changes the answer. If the changed answer breaks a requirement, express that requirement in the contract. An inconclusive proof needs investigation.</p>

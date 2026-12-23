@@ -17,6 +17,7 @@ use session::Z3Session;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::process::Command;
 use std::rc::Rc;
+use std::sync::{Arc, OnceLock};
 use term::Int;
 
 use axiom_ast::{
@@ -92,6 +93,36 @@ pub fn verify(
     expr_types: &axiom_types::Core,
     options: &VerifyOptions,
 ) -> VerifyResult {
+    verify_with_audit_proofs(program, checked, expr_types, options, None)
+}
+
+/// Shared only within one mutation audit. Only a complete, successful baseline
+/// publishes proofs. Workers never add results from mutated programs.
+#[derive(Default)]
+pub struct AuditProofs(OnceLock<HashMap<String, FunctionProofs>>);
+
+struct FunctionProofs {
+    decls: Vec<String>,
+    queries: Vec<(Vec<Arc<str>>, String)>,
+}
+
+impl FunctionProofs {
+    fn proves(&self, index: usize, obligation: &Obligation) -> bool {
+        self.queries
+            .get(index)
+            .is_some_and(|(path, goal)| *goal == obligation.goal && *path == obligation.assumptions)
+    }
+}
+
+pub fn verify_with_audit_proofs(
+    program: &Program,
+    checked: &CheckedProgram,
+    expr_types: &axiom_types::Core,
+    options: &VerifyOptions,
+    audit: Option<&AuditProofs>,
+) -> VerifyResult {
+    let baseline = audit.and_then(|cache| cache.0.get());
+    let mut recording = audit.filter(|_| baseline.is_none()).map(|_| HashMap::new());
     let solver = z3_version();
     let mut result = VerifyResult {
         solver: solver.clone(),
@@ -168,12 +199,35 @@ pub fn verify(
             sig,
         );
         builder.run();
-        let (diags, proved, failed, unknown) = builder.finish(&mut session);
+        let previous = baseline
+            .and_then(|map| map.get(&f.name))
+            .filter(|proofs| proofs.decls == builder.decls);
+        let (diags, proved, failed, unknown) = builder.finish(&mut session, previous);
+        if let Some(map) = &mut recording {
+            if failed == 0 && unknown == 0 && proved == builder.obligations.len() {
+                map.insert(
+                    f.name.clone(),
+                    FunctionProofs {
+                        decls: builder.decls,
+                        queries: builder
+                            .obligations
+                            .into_iter()
+                            .map(|o| (o.assumptions, o.goal))
+                            .collect(),
+                    },
+                );
+            }
+        }
         result.diagnostics.extend(diags);
         result.proved += proved;
         result.failed += failed;
         result.unknown += unknown;
         result.checks += proved + failed + unknown;
+    }
+    if !result.has_errors() && result.failed == 0 && result.unknown == 0 {
+        if let (Some(cache), Some(map)) = (audit, recording) {
+            let _ = cache.0.set(map);
+        }
     }
     result
 }
@@ -229,7 +283,7 @@ impl ObligationKind {
 
 #[derive(Clone, Debug)]
 struct Obligation {
-    assumptions: Vec<Rc<str>>,
+    assumptions: Vec<Arc<str>>,
     goal: String,
     kind: ObligationKind,
     node: NodeId,
@@ -283,8 +337,8 @@ struct Builder<'a> {
     // Diagnostic provenance only. Exact terms follow aliases, but not arithmetic
     // or a join of different results. Never use this map as a proof assumption.
     opaque_calls: HashMap<String, Rc<str>>,
-    assumptions: Vec<Rc<str>>,
-    entry_assumptions: Vec<Rc<str>>,
+    assumptions: Vec<Arc<str>>,
+    entry_assumptions: Vec<Arc<str>>,
     obligations: Vec<Obligation>,
     diagnostics_only: bool,
     fresh: u64,
@@ -487,7 +541,7 @@ impl<'a> Builder<'a> {
     // -- assumptions --------------------------------------------------------
 
     fn assume(&mut self, term: &str) {
-        self.assumptions.push(Rc::from(term));
+        self.assumptions.push(Arc::from(term));
     }
 
     fn assume_bounds(&mut self, term: &Term) {
@@ -751,7 +805,7 @@ impl<'a> Builder<'a> {
                 self.assume(&cond_term);
                 let then_returns = self.walk_block(then_block);
                 let env_then = self.env.clone();
-                let then_assumptions: Vec<Rc<str>> = if then_returns {
+                let then_assumptions: Vec<Arc<str>> = if then_returns {
                     Vec::new()
                 } else {
                     self.assumptions.drain(mark + 1..).collect()
@@ -765,7 +819,7 @@ impl<'a> Builder<'a> {
                     None => false,
                 };
                 let env_else = self.env.clone();
-                let else_assumptions: Vec<Rc<str>> = if else_returns {
+                let else_assumptions: Vec<Arc<str>> = if else_returns {
                     Vec::new()
                 } else {
                     self.assumptions.drain(mark + 1..).collect()
@@ -2222,7 +2276,11 @@ impl<'a> Builder<'a> {
 
     // -- discharging --------------------------------------------------------
 
-    fn finish(self, session: &mut Z3Session) -> (Vec<Diagnostic>, usize, usize, usize) {
+    fn finish(
+        &self,
+        session: &mut Z3Session,
+        baseline: Option<&FunctionProofs>,
+    ) -> (Vec<Diagnostic>, usize, usize, usize) {
         let mut diagnostics = self.pending.clone();
         let (mut proved, mut failed, mut unknown) = (0usize, 0usize, 0usize);
 
@@ -2410,9 +2468,16 @@ impl<'a> Builder<'a> {
                 }
             }
         }
-        let mut previous: &[Rc<str>] = &[];
+        let mut previous: &[Arc<str>] = &[];
         let mut started = false;
-        for obligation in &self.obligations {
+        for (index, obligation) in self.obligations.iter().enumerate() {
+            // The position is only a lookup hint. Compare the complete SMT
+            // input by content, including the ordered path, before reuse.
+            // Keep the last actually submitted path as the solver stack.
+            if baseline.is_some_and(|proofs| proofs.proves(index, obligation)) {
+                proved += 1;
+                continue;
+            }
             if obligation.kind == ObligationKind::Precondition
                 && shared.contains(obligation.goal.as_str())
             {

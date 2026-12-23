@@ -1,6 +1,6 @@
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// One Z3 process with function-local declarations and explicit response delimiters.
 pub(super) struct Z3Session {
@@ -126,8 +126,8 @@ impl Z3Session {
     pub(super) fn check_path(
         &mut self,
         decls: Option<&[String]>,
-        previous: &[Rc<str>],
-        current: &[Rc<str>],
+        previous: &[Arc<str>],
+        current: &[Arc<str>],
         goal: &str,
         parts: &[super::Conjunct],
     ) -> Result<(String, Option<usize>), String> {
@@ -140,7 +140,7 @@ impl Z3Session {
         let shared = previous
             .iter()
             .zip(current)
-            .take_while(|(x, y)| Rc::ptr_eq(x, y))
+            .take_while(|(x, y)| Arc::ptr_eq(x, y))
             .count();
         if previous.len() > shared {
             script.push_str(&format!("(pop {})\n", previous.len() - shared));
@@ -197,15 +197,15 @@ mod tests {
         let mut incremental = Z3Session::spawn(5000).unwrap();
         let mut isolated = Z3Session::spawn(5000).unwrap();
         let decls = ["(declare-const x Int)".to_string()];
-        let base = Rc::<str>::from("(>= x 0)");
+        let base = Arc::<str>::from("(>= x 0)");
         let paths = [
-            vec![base.clone(), Rc::from("(= x 1)")],
-            vec![base.clone(), Rc::from("(= x 2)")],
+            vec![base.clone(), Arc::from("(= x 1)")],
+            vec![base.clone(), Arc::from("(= x 2)")],
             vec![base],
             vec![],
         ];
         for _ in 0..2 {
-            let mut previous: &[Rc<str>] = &[];
+            let mut previous: &[Arc<str>] = &[];
             for (i, path) in paths.iter().enumerate() {
                 for goal in ["(= x 1)", "(>= x 0)", "(< x 0)"] {
                     let independent = isolated

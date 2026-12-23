@@ -2605,3 +2605,74 @@ fn repeated_goals_cannot_leak_between_branches() {
         2
     );
 }
+
+fn audit_source(source: &str, proofs: &AuditProofs) -> VerifyResult {
+    let parsed = parse(source);
+    assert!(parsed.diagnostics.is_empty());
+    let typed = axiom_types::check(&parsed.program);
+    assert!(!typed.has_errors());
+    verify_with_audit_proofs(
+        &parsed.program,
+        &typed.program,
+        &typed.expr_types,
+        &VerifyOptions::default(),
+        Some(proofs),
+    )
+}
+
+#[test]
+fn audit_reuse_requires_an_entirely_verified_baseline() {
+    if skip_without_z3() {
+        return;
+    }
+    let proofs = AuditProofs::default();
+    let verify_audit = |source: &str| audit_source(source, &proofs);
+    let valid = "fn f(x: Bool) -> Bool ensures (result == x) {
+        if (x) { return true; }
+        return false;
+    }";
+    let invalid = format!("{valid} fn bad() -> Bool ensures (result) {{ return false; }}");
+    assert!(verify_audit(&invalid).has_errors());
+    assert!(proofs.0.get().is_none());
+
+    let baseline = verify_audit(valid);
+    assert!(!baseline.has_errors());
+    assert!(baseline.proved >= 2);
+    let saved = &proofs.0.get().unwrap()["f"];
+    assert_eq!(saved.queries.len(), baseline.proved);
+    assert_eq!(verify_audit(valid).proved, baseline.proved);
+
+    // Identical function names and query positions are insufficient. Change
+    // just the path, just the result, and just the second return in turn.
+    for mutant in [
+        valid.replace("if (x)", "if (not (x))"),
+        valid.replace("return true", "return false"),
+        valid.replace("return false", "return true"),
+    ] {
+        let fresh = verify_source(&mutant);
+        let reused = verify_audit(&mutant);
+        assert!(fresh.failed > 0);
+        assert_eq!(fresh.failed, reused.failed);
+        assert_eq!(fresh.proved, reused.proved);
+        assert_eq!(reused.unknown, 0);
+    }
+}
+
+#[test]
+fn audit_rechecks_callers_after_helper_body_changes() {
+    if skip_without_z3() {
+        return;
+    }
+    let proofs = AuditProofs::default();
+    let source = "fn predicate(x: Bool) -> Bool { return x; }
+        fn caller(x: Bool) -> Bool ensures (predicate(result) == x) { return x; }";
+    for changed in [false, true] {
+        let text = if changed {
+            source.replacen("return x", "return not (x)", 1)
+        } else {
+            source.to_owned()
+        };
+        let result = audit_source(&text, &proofs);
+        assert_eq!(result.has_errors(), changed, "{:?}", result.diagnostics);
+    }
+}
