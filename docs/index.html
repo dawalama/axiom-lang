@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="Write rules your coding agent must preserve. Try a verified job dispatcher, inspect the proof and run the worker race locally." />
+  <meta name="description" content="See Axiom catch a pricing bug, inspect the contract and try a verified program with your coding agent." />
   <title>Axiom — A language for verifiable software</title>
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -26,7 +26,7 @@
   </header>
 
   <main>
-    <div class="hero" id="dispatch">
+    <div class="hero" id="intro">
       <div class="hero-split">
         <div>
           <span class="eyebrow">A programming language for AI agents</span>
@@ -35,106 +35,40 @@
           <div class="hero-actions">
             <a class="btn btn-primary" href="guide.html#agent-prompt">Start with an agent &rarr;</a>
             <a class="btn btn-ghost" href="guide.html#quickstart">Install Axiom</a>
+            <a class="btn btn-ghost" href="dispatch.html">Try Dispatch</a>
           </div>
           <p class="dispatch-links"><a href="llms.txt">Language reference</a> &nbsp;·&nbsp; <a href="agents.html">Agent benchmarks</a></p>
         </div>
-        <div class="dispatcher" aria-label="Job dispatcher demo" role="region">
-          <div class="dispatch-line"><strong>Dispatch</strong><span>JOB / 042</span></div>
-          <h2>Can a late reply finish the job?</h2>
-          <p>In this scenario, A times out and B takes over. A sends a late reply.</p>
-          <div class="workers">
-            <div id="worker-1"><b>A</b><span>Timed out</span></div>
-            <div id="worker-2" class="active"><b>B</b><span>Working</span></div>
+        <div class="price-demo">
+          <div class="dispatch-line"><strong>Checkout</strong><span>Recorded example</span></div>
+          <h2>20% off $100. What should you pay?</h2>
+          <p>An agent edits the checkout code. Does the customer still get the discount?</p>
+          <div class="price-pair" aria-live="polite">
+            <span>Expected<b>$80</b></span>
+            <span>Code returns<b id="amount">$100</b></span>
+            <span id="verdict" class="pill err">Rejected</span>
           </div>
-          <div aria-live="polite" aria-atomic="true">
-            <div class="dispatch-line"><strong id="phase">Assigned to B</strong><span id="attempt">Attempt 2 / 3</span></div>
-            <p id="feedback">Only the worker holding the current ticket can finish.</p>
+          <pre><code id="return-line">return price;</code></pre>
+          <div class="dispatch-line">
+            <button type="button" class="btn btn-primary" id="fix-price" hidden>Apply the discount</button>
+            <a href="#demo">See the check ↓</a>
           </div>
-          <div id="actions" hidden>
-            <button type="button" class="btn btn-primary" id="advance">Send A’s late reply &rarr;</button>
-            <button type="button" class="btn btn-ghost" id="reset">Reset</button>
-            <a href="#trace">Inspect run ↓</a>
-          </div>
-          <noscript>Enable JavaScript to replay the messages.</noscript>
-          <details id="manual">
-            <summary>Send your own messages</summary>
-            <form id="message">
-              <label>Worker<select id="worker"><option value="1">A</option><option value="2">B</option></select></label>
-              <label>Event<select id="event"><option value="0">Claim</option><option value="1">Finish</option><option value="2">Timeout</option></select></label>
-              <label>Ticket<select id="ticket"><option>0</option><option>1</option><option>2</option><option>3</option></select></label>
-              <button class="btn btn-ghost" type="submit">Send</button>
-            </form>
-            <p>Claim with ticket 0. Finish or time out with the attempt number. <button type="button" id="empty">Start empty</button></p>
-          </details>
         </div>
       </div>
     </div>
 
-    <section id="trace">
-      <span class="eyebrow">Inspect a run</span>
-      <h2>Which message changed the job?</h2>
-      <p class="lead">Select any step to compare the state before and after it. Try another message against the same starting state. The original run stays intact.</p>
-      <div class="trace-grid">
-        <div>
-          <p id="source">Demo messages</p>
-          <div id="history" aria-label="Message history" role="group"></div>
-        </div>
-        <div class="dispatcher">
-          <div class="dispatch-line"><strong>deliver()</strong><span id="decision"></span></div>
-          <div class="workers trace-pair"><div id="before"></div>→<div id="after"></div></div>
-          <p id="reason" aria-live="polite"></p>
-          <strong>What if this message arrived instead?</strong>
-          <form id="alternate"></form>
-          <p id="alternative" aria-live="polite"></p>
-        </div>
-      </div>
-      <details class="trace-import">
-        <summary>Inspect a local run</summary>
-        <p>From an Axiom checkout with the <a href="guide.html#quickstart">compiler built</a>, run the two workers and select the resulting file. Your browser compares every recorded state with the demo’s transition table. The file stays on your device.</p>
-        <pre><code>bash examples/dispatch/run.sh --trace &gt; job.trace</code></pre>
-        <label>Dispatch trace <input id="upload" type="file" accept=".trace,.txt"></label>
-        <p id="import-status" role="status"></p>
-      </details>
-    </section>
-
-    <section id="pipeline-section">
-      <span class="eyebrow">Inside Dispatch</span>
-      <h2>What if the same worker gets the retry?</h2>
-      <p class="lead">Checking the worker’s name alone would accept a late reply from its first attempt. Each new assignment also gets a ticket. The reply has to match both.</p>
-      <div class="pane">
-        <div class="pane-head"><a href="https://github.com/dawalama/axiom-lang/blob/main/examples/dispatch/job.ax">job.ax &nearr;</a><span class="pill ok">verified-release</span></div>
-        <pre><code>fn current(job: Job, worker: U64, ticket: U64) -&gt; Bool =
-    not job.done and job.owner == worker and <mark>job.attempt == ticket</mark>;</code></pre>
-      </div>
-      <div class="cards">
-        <div class="card">
-          <h3>What Axiom proves</h3>
-          <p>For every allowed message, the job can become complete only on a matching reply. No fourth attempt can start.</p>
-        </div>
-        <div class="card">
-          <h3>What the demo checks</h3>
-          <p>The browser replays the compiled program’s results. A separate model checks all 24 messages in each of 13 reachable states.</p>
-        </div>
-        <div class="card">
-          <h3>What the host handles</h3>
-          <p>Rust runs the workers and orders their messages. The proof covers one step at a time. It makes no promise about delivery or storage.</p>
-        </div>
-      </div>
-      <p><a href="https://github.com/dawalama/axiom-lang/tree/main/examples/dispatch">Run the worker race locally &rarr;</a></p>
-    </section>
-
     <section id="demo">
       <span class="eyebrow">Recorded compiler results &bull; Axiom v0.9.0</span>
-      <h2>What determines the right price?</h2>
-      <p class="lead">A store offers up to 20% off purchases of up to $100. The contract fixes the final price in cents by rounding the discount down before subtracting it.</p>
+      <h2>How Axiom catches the bug</h2>
+      <p class="lead">A store offers up to 20% off purchases of up to $100. The rule in <code>ensures</code> says exactly what to charge in cents. Compare the broken calculation, the fix and an edit that quietly rules out discounts.</p>
       <div class="lab">
         <div class="lab-bar" role="group" aria-label="Discount example">
-          <button class="tab-btn" aria-pressed="true" aria-controls="fixed">Verified discount</button>
-          <button class="tab-btn" aria-pressed="false" aria-controls="discount">Incorrect price</button>
+          <button class="tab-btn" aria-pressed="true" aria-controls="discount">Incorrect price</button>
+          <button class="tab-btn" aria-pressed="false" aria-controls="fixed">Verified discount</button>
           <button class="tab-btn" aria-pressed="false" aria-controls="restricted">Restricted inputs</button>
         </div>
         <div aria-live="polite">
-          <div id="discount" hidden>
+          <div id="discount">
             <div class="lab-grid">
               <div class="pane">
                 <div class="pane-head">discount.ax</div>
@@ -176,7 +110,7 @@
 }</code></pre>
             </details>
           </div>
-          <div id="fixed">
+          <div id="fixed" hidden>
             <div class="lab-grid">
               <div class="pane">
                 <div class="pane-head">fixed.ax</div>
@@ -272,6 +206,10 @@
       <h2>Where can I use Axiom?</h2>
       <p class="lead">Put rules for pricing, permissions or job retries in a verified library. Keep the interface, database and network calls in your application. Axiom also builds native programs and WebAssembly.</p>
       <div class="cta-grid">
+        <a class="cta-card" href="dispatch.html">
+          <strong>Try Dispatch &rarr;</strong>
+          <span>Two computers finish the same job. See which result counts, then replay the messages.</span>
+        </a>
         <a class="cta-card" href="guide.html">
           <strong>Developer guide &rarr;</strong>
           <span>Verify your first program, copy a starter prompt or browse working examples.</span>
@@ -301,18 +239,40 @@
     </footer>
   </main>
 
-  <script src="dispatch-states.js"></script>
-  <script src="dispatch.js"></script>
   <script>
+    // Preserve links shared before the inspector moved to its own page.
+    function followDispatchLink() {
+      if (["#dispatch", "#trace", "#pipeline-section"].includes(location.hash)) {
+        location.replace("dispatch.html" + location.hash);
+      }
+    }
+    followDispatchLink();
+    window.addEventListener("hashchange", followDispatchLink);
+
+    const fix = document.getElementById("fix-price");
+    fix.hidden = false;
     const choices = document.querySelectorAll('#demo button[aria-controls]');
     choices.forEach(button => {
       button.addEventListener('click', () => {
+        const fixed = button.getAttribute("aria-controls") === "fixed";
+        const restricted = button.getAttribute("aria-controls") === "restricted";
+        const verdict = document.getElementById("verdict");
+        verdict.className = "pill " + (fixed ? "ok" : restricted ? "warn" : "err");
+        verdict.textContent = fixed ? "Verified" : restricted ? "Review" : "Rejected";
+        document.getElementById("amount").textContent = fixed ? "$80" : restricted ? "Excluded" : "$100";
+        document.getElementById("return-line").textContent = fixed ? "return price - off;" :
+          restricted ? "requires (pct == 0)" : "return price;";
+        fix.textContent = fixed ? "Undo the fix" : "Apply the discount";
         choices.forEach(choice => {
           const selected = choice === button;
           choice.setAttribute('aria-pressed', String(selected));
           document.getElementById(choice.getAttribute('aria-controls')).hidden = !selected;
         });
       });
+    });
+    fix.addEventListener("click", () => {
+      const target = document.querySelector('#fixed').hidden ? "fixed" : "discount";
+      document.querySelector('[aria-controls="' + target + '"]').click();
     });
   </script>
 </body>

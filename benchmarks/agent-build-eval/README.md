@@ -16,6 +16,21 @@ Passing requires a build and all public and hidden cases. Axiom also requires
 `verified-release`. A complete trial passes every requested stage. Track regressions on
 earlier cases separately from lost builds.
 
+## Check job scheduling
+
+The [scheduler specification](scheduler_task.py) defines a bounded task for
+one to five jobs. The reference computes transitive prerequisites. A separate
+[test](test_scheduler.py) propagates outcomes in topological order. Both reject
+cycles, including those involving only completed jobs. The small cases cover
+every directed graph and state vector for one to three jobs under two priority
+patterns. A fixed seed supplies larger examples. A separate suite covers all
+543 acyclic four-job graphs with all 81 state vectors and priorities [1, 9, 9, 2].
+
+Run `python3 -B -m unittest test_scheduler` from this directory. With the
+compiler built, `python3 -B check_scheduler.py` compares the compiled Dispatch
+example with the reference. These are behavioral checks. They do not measure
+agent accuracy or prove correctness for every possible graph.
+
 ## Resolve package dependencies
 
 Use `--tasks resolver --stages 5` for generation, grading and reporting.

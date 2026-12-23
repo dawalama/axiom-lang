@@ -17,6 +17,9 @@ to the values supplied by the caller, even after reassignment in the body.
 
 ## 1. Syntax
 
+In type position, `own[r] T` and `borrow[r] T` refer to region `r`. The words
+`own` and `borrow` are also valid local names outside those qualifiers.
+
 1. Give function parameters and results explicit types. A local can infer its type from its initializer, as in `let n = list_len(xs);` or `let first = list_get(xs, 0);`. Annotate bare integers, empty collections, `None`, `Ok` and `Err` when the type is ambiguous. Later uses do not determine the type. Reassign directly, as in `let i: U64 = 0; i = 1;`. There is no `let mut`.
 2. In block bodies, explicitly return a value on every path (use `return ();` for `Unit`). For a pure Boolean or integer function, use `fn name(x: U64) -> Bool = x < 10;` or `fn twice(x: U64) -> U64 requires (x <= 100) = x * 2;`.
 3. Parenthesize all conditions. Use `not (A) or (B)` for implication.

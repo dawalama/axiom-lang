@@ -4,8 +4,15 @@ cd "$(dirname "$0")/../.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 ax=target/debug/axiomc
-src=examples/dispatch/job.ax
-"$ax" test "$src" --profile=verified-release >&2
+if [[ ${1:-} == --schedule ]]; then
+    shift
+    src=examples/dispatch/schedule.ax
+    host=examples/dispatch/schedule.rs
+else
+    src=examples/dispatch/job.ax
+    host=examples/dispatch/dispatch.rs
+    "$ax" test "$src" --profile=verified-release >&2
+fi
 "$ax" build "$src" --profile=verified-release --target=rust-lib --out-dir "$work/job" >&2
-cp examples/dispatch/dispatch.rs "$work/job/src/main.rs"
+cp "$host" "$work/job/src/main.rs"
 cargo run --quiet --offline --manifest-path "$work/job/Cargo.toml" -- "$@"

@@ -786,3 +786,21 @@ footer {
   .trace-grid { grid-template-columns: 1fr; }
   #history button { font-size: .74rem; }
 }
+
+.price-demo {
+  padding: 22px;
+  background: var(--bg-code);
+  border: 1px solid var(--border-bright);
+  border-radius: 15px;
+}
+.price-demo h2 { font-size: 1.28rem; margin: 16px 0 6px; }
+.price-demo p, .price-pair { font-size: .92rem; color: var(--muted); margin: 0 0 16px; }
+.price-pair { display: flex; align-items: center; gap: 10px 18px; flex-wrap: wrap; }
+.price-pair b { display: block; color: var(--text); font: 700 1.65rem var(--mono); }
+.price-demo pre { padding: 12px; margin: 12px 0 18px; }
+.price-demo button { font-family: inherit; cursor: pointer; }
+.price-demo button[hidden] { display: none; }
+@media (max-width: 540px) {
+  .price-demo { padding: 14px; }
+  .price-pair { font-size: .82rem; }
+}
