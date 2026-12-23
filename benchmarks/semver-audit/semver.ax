@@ -145,6 +145,12 @@ fn lemma_compare_transitive(a: Version, b: Version, c: Version) -> Bool
 // SafeInt overflow checks and returns Err on overflow.
 pub fn inc(v: Version, rel: ReleaseType) -> Result[Version, Str]
     ensures (not is_ok(result) or compare(unwrap_ok(result), v) == 1)
+    ensures (rel != ReleaseType::Prerelease or
+        (is_ok(result) == if (v.has_pre) { v.pre_num < 18446744073709551615 } else { v.patch < 9007199254740991 }))
+    ensures (rel != ReleaseType::Prerelease or not is_ok(result) or (
+        unwrap_ok(result).has_pre and unwrap_ok(result).major == v.major and unwrap_ok(result).minor == v.minor and
+        unwrap_ok(result).patch == if (v.has_pre) { v.patch } else { v.patch + 1 } and
+        unwrap_ok(result).pre_num == if (v.has_pre) { v.pre_num + 1 } else { 0 }))
     ensures (not (rel == ReleaseType::Major and v.major < 9007199254740991) or (is_ok(result) and unwrap_ok(result).minor == 0 and unwrap_ok(result).patch == 0 and not unwrap_ok(result).has_pre and (((v.minor != 0 or v.patch != 0 or not v.has_pre) and unwrap_ok(result).major == v.major + 1) or (v.minor == 0 and v.patch == 0 and v.has_pre and unwrap_ok(result).major == v.major))))
     ensures (not (rel == ReleaseType::Minor and v.minor < 9007199254740991) or (is_ok(result) and unwrap_ok(result).major == v.major and unwrap_ok(result).patch == 0 and not unwrap_ok(result).has_pre and (((v.patch != 0 or not v.has_pre) and unwrap_ok(result).minor == v.minor + 1) or (v.patch == 0 and v.has_pre and unwrap_ok(result).minor == v.minor))))
     ensures (not (rel == ReleaseType::Patch and v.patch < 9007199254740991) or (is_ok(result) and unwrap_ok(result).major == v.major and unwrap_ok(result).minor == v.minor and not unwrap_ok(result).has_pre and ((not v.has_pre and unwrap_ok(result).patch == v.patch + 1) or (v.has_pre and unwrap_ok(result).patch == v.patch))))
@@ -280,9 +286,29 @@ pub fn inc(v: Version, rel: ReleaseType) -> Result[Version, Str]
     }
 }
 
+// For two distinct versions, classify the highest changed component.
+// Promoting a prerelease can change the release kind without changing its numbers.
+fn describes_diff(low: Version, high: Version, kind: DiffKind) -> Bool =
+    if (high.has_pre) {
+        if (low.major != high.major) { kind == DiffKind::Premajor }
+        else { if (low.minor != high.minor) { kind == DiffKind::Preminor }
+        else { if (low.patch != high.patch) { kind == DiffKind::Prepatch }
+        else { kind == DiffKind::Prerelease } } }
+    } else {
+        if (low.major != high.major or (low.has_pre and low.minor == 0 and low.patch == 0)) {
+            kind == DiffKind::Major
+        } else {
+            if (low.minor != high.minor or (low.patch == high.patch and low.patch == 0)) {
+                kind == DiffKind::Minor
+            } else { kind == DiffKind::Patch }
+        }
+    };
+
 // Port of node-semver/functions/diff.js
 pub fn diff(v1: Version, v2: Version) -> DiffKind
     ensures ((compare(v1, v2) == 0) == (result == DiffKind::NoneDiff))
+    ensures (compare(v1, v2) >= 0 or describes_diff(v1, v2, result))
+    ensures (compare(v1, v2) <= 0 or describes_diff(v2, v1, result))
 {
     let cmp: I64 = compare(v1, v2);
     if (cmp == 0) {
@@ -356,6 +382,8 @@ fn satisfies_caret(v: Version, target: Version) -> Bool
 }
 
 fn satisfies_tilde(v: Version, target: Version) -> Bool
+    ensures (result == (compare(v, target) >= 0 and v.major == target.major and v.minor == target.minor
+        and (not v.has_pre or (target.has_pre and v.patch == target.patch))))
     ensures (compare(v, target) >= 0 or result == false)
     ensures (compare(v, target) != 0 or result == true)
 {
@@ -368,7 +396,19 @@ fn satisfies_tilde(v: Version, target: Version) -> Bool
     return v.major == target.major and v.minor == target.minor;
 }
 
-pub fn satisfies(v: Version, op: CompOp, target: Version) -> Bool {
+pub fn satisfies(v: Version, op: CompOp, target: Version) -> Bool
+    ensures (result == (
+        (not v.has_pre or (target.has_pre and compare_main(v, target) == 0)) and (
+            (op == CompOp::Eq and compare(v, target) == 0) or
+            (op == CompOp::Lt and compare(v, target) < 0) or
+            (op == CompOp::Le and compare(v, target) <= 0) or
+            (op == CompOp::Gt and compare(v, target) > 0) or
+            (op == CompOp::Ge and compare(v, target) >= 0) or
+            (op == CompOp::Caret and satisfies_caret(v, target)) or
+            (op == CompOp::Tilde and satisfies_tilde(v, target))
+        )
+    ))
+{
     if (v.has_pre and (not target.has_pre or compare_main(v, target) != 0)) {
         return false;
     }

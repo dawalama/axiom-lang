@@ -58,7 +58,7 @@ To measure a single input, run `python3 benchmarks/measure_smt.py benchmarks/sem
 
 ## Upstream behavior
 
-Run `python3 -B benchmarks/check_audit_report.py` after building the compiler. It verifies the Axiom models, checks the expected RDC counterexample and validates the published proof counts. To compare with the ten pinned libraries, follow the [upstream replay instructions](https://dawalama.github.io/axiom-lang/audits.html#replay).
+Run `python3 -B benchmarks/check_audit_report.py` after building the compiler. It verifies each positive model under `verified-release`, repeats the proof without expanding helper bodies, checks the expected RDC counterexample and validates the published proof counts. The two proof runs cover the same source. Read the second result under `contract_audit` separately. To compare with the ten pinned libraries, follow the [upstream replay instructions](https://dawalama.github.io/axiom-lang/audits.html#replay).
 
 The date, version and rate-limit audits test edge cases separately from ordinary inputs. The 1,677 comparisons exclude the deliberate disagreements. See [Day.js](dayjs-audit/README.md), [node-semver](semver-audit/README.md) and [Governor](governor-audit/README.md) for scope and commands. The scripts use a Git archive of the exact revision from a local clone under `AXIOM_UPSTREAM_CACHE` (default `/tmp`) or clone into a temporary directory. No existing checkout changes branches.
 

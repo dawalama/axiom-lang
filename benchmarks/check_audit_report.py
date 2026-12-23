@@ -27,6 +27,15 @@ def verify(report):
     return v
 
 
+def verify_contracts(report):
+    counts = verify(report)
+    if (report["audit"] != {"mode": "contracts", "unique": None}
+            or "contract_only_calls" not in report["verification_manifest"]["proved_statically"]
+            or report["public_without_ensures"] != []):
+        raise ValueError(f"Missing modular proof or public guarantee: {report}")
+    return counts
+
+
 def check_publication(page, readme, models, mutation, version):
     total = sum(v["proved"] for v in models.values())
     for path, v in models.items():
@@ -100,7 +109,9 @@ def main():
         if name == COUNTEREXAMPLE:
             continue
         raw = run("check", path, f"--profile={PROFILE}", "--format=json")
+        modular = run("audit", "--contracts", path, f"--profile={PROFILE}", "--format=json")
         models[name] = dict(verify(json.loads(raw)),
+                            contract_audit=verify_contracts(json.loads(modular)),
                             sha256=hashlib.sha256(path.read_bytes()).hexdigest())
     mutation = json.loads(run("audit", "--mutations", "--limit=1000", bench / SHORTLIST,
                               f"--profile={PROFILE}", "--format=json"))

@@ -1,6 +1,6 @@
 import unittest
 
-from check_audit_report import GROW_BOUNDARY, SHORTLIST, check_counterexample, check_mutations, check_publication, verify
+from check_audit_report import GROW_BOUNDARY, SHORTLIST, check_counterexample, check_mutations, check_publication, verify, verify_contracts
 
 
 class AuditReportTests(unittest.TestCase):
@@ -15,6 +15,20 @@ class AuditReportTests(unittest.TestCase):
             verify(dict(status="ok", verification=dict(proved=7, failed=0)))
         with self.assertRaises(ValueError):
             verify(dict(status="error", verification=counts))
+
+    def test_contract_replay_requires_explicit_evidence(self):
+        counts = dict(proved=2, failed=0, unknown=0, solver="Z3")
+        report = dict(status="ok", verification=counts, public_without_ensures=[],
+                      audit=dict(mode="contracts", unique=None),
+                      verification_manifest=dict(proved_statically=["contract_only_calls"]))
+        self.assertEqual(verify_contracts(report), counts)
+        for change in (dict(audit={}), dict(public_without_ensures=["bare"]),
+                       dict(verification_manifest=dict(proved_statically=[])),
+                       dict(verification=dict(counts, unknown=1))):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                verify_contracts({**report, **change})
+        with self.assertRaises(KeyError):
+            verify_contracts(dict(status="ok", verification=counts))
 
     def test_publication_requires_complete_current_counts(self):
         models = {SHORTLIST: dict(proved=7)}
