@@ -218,7 +218,17 @@ new=benchmarks/evolution-eval/step9_transformative_refactor.ax
     </section>
 
     <section id="mutation-audit">
-      <h2>Would the contract catch a mistake?</h2>
+      <h2>Is the contract strong enough?</h2>
+      <h3>Can a caller rely on the promise?</h3>
+      <p>Suppose a helper returns its input but promises only <code>result &lt;= x</code>. A caller needs equality. An ordinary check can prove equality by reading a small helper’s body. A contract audit checks whether the promise itself gives the caller enough information.</p>
+      <pre><code>./target/debug/axiomc audit --contracts examples/dispatch/job.ax</code></pre>
+      <p>In <a href="dispatch.html">Dispatch</a>, <code>step</code> accepts any nonzero worker ID. Its caller <code>deliver</code> restricts the demo to workers 1 and 2. The verifier proves from the contract of <code>step</code> that no third worker can become the owner in the demo.</p>
+      <p>The audit uses verified-release checks and disables helper body expansion. Expression functions publish their defining equality. Public functions that return a value need a postcondition. The audit checks the obligations you write, so a missing business rule can still go unnoticed.</p>
+      <h3>Can two answers satisfy the same contract?</h3>
+      <pre><code>./target/debug/axiomc audit --contracts examples/04_median.ax --unique=median</code></pre>
+      <p>For the same inputs and the same pure helper functions, the verifier tries to find two distinct results. Three “between” conditions pin down the median even when inputs tie. A range alone can allow several answers. When it does, <code>AX-SPEC-004</code> shows one input and two permitted results.</p>
+      <p>Use this check when the requirement calls for a single answer. It supports <code>Bool</code>, <code>U8</code>, <code>U32</code>, <code>U64</code> and <code>I64</code> parameters and results. A unique answer can still be wrong. Keep independent examples for rules such as which worker wins a tie.</p>
+      <h3>Would the contract catch a faulty edit?</h3>
       <p>A mutation audit makes small changes to the body in memory and checks each one against the original contract.</p>
       <p>The compiler checks each changed program. Within the audit, it can reuse a proof from the original program when the solver sees identical declarations, assumptions and goal. Changing a helper can also change what its callers must prove.</p>
       <pre><code>./target/debug/axiomc audit --mutations examples/04_median.ax --profile=verified-release</code></pre>

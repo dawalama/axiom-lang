@@ -7,6 +7,7 @@
 
 mod builtins;
 mod compat;
+mod contracts;
 mod model;
 mod session;
 mod term;
@@ -121,6 +122,32 @@ pub fn verify_with_audit_proofs(
     options: &VerifyOptions,
     audit: Option<&AuditProofs>,
 ) -> VerifyResult {
+    verify_in_mode(
+        program,
+        checked,
+        expr_types,
+        options,
+        ProofMode::Standard(audit),
+    )
+}
+
+#[derive(Clone, Copy)]
+pub enum ProofMode<'a> {
+    Standard(Option<&'a AuditProofs>),
+    Contracts { unique: Option<&'a str> },
+}
+
+pub fn verify_in_mode(
+    program: &Program,
+    checked: &CheckedProgram,
+    expr_types: &axiom_types::Core,
+    options: &VerifyOptions,
+    mode: ProofMode<'_>,
+) -> VerifyResult {
+    let audit = match mode {
+        ProofMode::Standard(cache) => cache,
+        ProofMode::Contracts { .. } => None,
+    };
     let baseline = audit.and_then(|cache| cache.0.get());
     let mut recording = audit.filter(|_| baseline.is_none()).map(|_| HashMap::new());
     let solver = z3_version();
@@ -129,7 +156,7 @@ pub fn verify_with_audit_proofs(
         ..VerifyResult::default()
     };
     if solver.is_none() {
-        let diag = if options.require_solver {
+        let diag = if options.require_solver || matches!(mode, ProofMode::Contracts { .. }) {
             result.failed += 1;
             Diagnostic::error(
                 "AX-SMT-001",
@@ -198,6 +225,7 @@ pub fn verify_with_audit_proofs(
             f,
             sig,
         );
+        builder.contracts_only = matches!(mode, ProofMode::Contracts { .. });
         builder.run();
         let previous = baseline
             .and_then(|map| map.get(&f.name))
@@ -225,6 +253,27 @@ pub fn verify_with_audit_proofs(
         result.checks += proved + failed + unknown;
     }
     if !result.has_errors() && result.failed == 0 && result.unknown == 0 {
+        if let ProofMode::Contracts { unique } = mode {
+            match contracts::target(program, checked, unique) {
+                Err(diag) => {
+                    result.failed += 1;
+                    result.diagnostics.push(*diag);
+                }
+                Ok(Some((f, sig))) => {
+                    let mut b = Builder::new(
+                        program,
+                        checked,
+                        expr_types,
+                        options,
+                        &recursive_fns,
+                        f,
+                        sig,
+                    );
+                    b.check_unique(&mut session, &mut result);
+                }
+                Ok(None) => {}
+            }
+        }
         if let (Some(cache), Some(map)) = (audit, recording) {
             let _ = cache.0.set(map);
         }
@@ -344,6 +393,7 @@ struct Builder<'a> {
     diagnostics_only: bool,
     fresh: u64,
     assuming: HashSet<String>,
+    contracts_only: bool,
     unfold_depth: usize,
     pending: Vec<Diagnostic>,
     in_spec: bool,
@@ -385,6 +435,7 @@ impl<'a> Builder<'a> {
             diagnostics_only: false,
             fresh: 0,
             assuming: HashSet::new(),
+            contracts_only: false,
             unfold_depth: 0,
             pending: Vec::new(),
             in_spec: false,
@@ -414,7 +465,7 @@ impl<'a> Builder<'a> {
 
     // -- setup --------------------------------------------------------------
 
-    fn run(&mut self) {
+    fn assume_inputs(&mut self) {
         self.in_spec = true;
         let params = self.sig.params.clone();
         for param in &params {
@@ -437,6 +488,10 @@ impl<'a> Builder<'a> {
             let term = self.translate(req);
             self.assume(&term.smt);
         }
+    }
+
+    fn run(&mut self) {
+        self.assume_inputs();
         if !self.sig.ensures.is_empty() {
             self.entry_env = self.env.clone();
         }
@@ -2183,6 +2238,7 @@ impl<'a> Builder<'a> {
                 // Path-scoped SMT body unfolding for small, loop-free pure helpers
                 // (e.g. enum-to-int lookup tables, predicate helpers, small guards).
                 if is_pure
+                    && !self.contracts_only
                     && self.unfold_depth < 3
                     && !matches!(self.checked.resolve_named(&sig.ret), Type::F64)
                 {
@@ -2349,6 +2405,7 @@ impl<'a> Builder<'a> {
                 &dummy_fn,
                 &self.sig,
             );
+            triv_b.contracts_only = self.contracts_only;
             triv_b.in_spec = true;
             triv_b.diagnostics_only = true;
             for param in &self.sig.params {
