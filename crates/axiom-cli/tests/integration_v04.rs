@@ -1832,6 +1832,10 @@ fn conditional_values_reject_invalid_or_unsafe_branches() {
 }
 
 fn strict_mutations(source: &str) -> serde_json::Value {
+    mutation_report(source, &[], true)
+}
+
+fn mutation_report(source: &str, flags: &[&str], success: bool) -> serde_json::Value {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = unique_temp_dir(&format!("guard_mutants_{id}"));
@@ -1844,11 +1848,12 @@ fn strict_mutations(source: &str) -> serde_json::Value {
             "--profile=verified-release",
             "--format=json",
         ])
+        .args(flags)
         .arg(&file)
         .output()
         .unwrap();
     fs::remove_dir_all(dir).unwrap();
-    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.status.success(), success, "{out:?}");
     serde_json::from_slice(&out.stdout).unwrap()
 }
 
@@ -1903,4 +1908,51 @@ fn surviving_helper_edit_still_checks_caller_and_call_guard() {
     );
     assert_eq!(report["mutants_total"], 2);
     assert_eq!(report["mutants_killed_by_contract"], 2, "{report}");
+}
+
+#[test]
+fn swapping_equal_type_arguments_exposes_a_weak_caller_contract() {
+    let weak = "fn choose(left: U64, right: U64) -> U64 = left;
+        pub fn call(a: U64, b: U64) -> U64
+            ensures (result == a or result == b) { return choose(a, b); }";
+    let ordinary = strict_mutations(weak);
+    assert_eq!(ordinary["mutants_total"], 0);
+    let flags = ["--swap-args", "--fail-on-survivors"];
+    let report = mutation_report(weak, &flags, false);
+    assert_eq!(report["argument_swaps"], 1);
+    assert_eq!(report["mutants_survived"], 1);
+    assert_eq!(report["surviving_mutants"][0]["function"], "call");
+    assert_eq!(
+        report["surviving_mutants"][0]["mutation"],
+        "swap `left` and `right` in `choose(a, b)`"
+    );
+    let exact = weak.replace("result == a or result == b", "result == a");
+    let report = mutation_report(&exact, &flags, true);
+    assert_eq!(report["mutants_killed_by_contract"], 1);
+    assert_eq!(report["mutants_inconclusive"], 0);
+}
+
+#[test]
+fn argument_swaps_skip_specs_tests_unequal_types_and_identical_arguments() {
+    let src = "fn pick(x: U64, y: U64, z: U64, enabled: Bool) -> U64 = x;
+        pub fn call(a: U64, b: U64, flag: Bool) -> U64
+            ensures (result == pick(a, b, a, flag))
+        { return pick(a, a, b, flag); }
+        @test fn test_pick() -> Unit { assert(pick(2, 3, 4, true) == 2); return (); }";
+    let report = mutation_report(src, &["--swap-args"], true);
+    assert_eq!(report["argument_swaps"], 1, "{report}");
+    assert_eq!(report["mutants_total"], 1);
+    assert_eq!(report["mutants_survived"], 1);
+    assert_eq!(
+        report["surviving_mutants"][0]["mutation"],
+        "swap `y` and `z` in `pick(a, a, b, flag)`"
+    );
+    let capped = mutation_report(
+        &src.replace("return pick(a, a, b", "return pick(a, b, a"),
+        &["--swap-args", "--limit=1"],
+        true,
+    );
+    assert_eq!(capped["mutants_skipped"], 1);
+    assert_eq!(capped["argument_swaps"], 1);
+    assert_eq!(capped["mutants_killed_by_contract"], 1);
 }

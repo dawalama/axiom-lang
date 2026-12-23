@@ -57,7 +57,7 @@ jobs:
         run: |
           for source in lib/tests/rank.ax examples/selection.ax; do
             target/debug/axiomc audit --contracts "$source"
-            target/debug/axiomc audit --mutations "$source" --profile=verified-release --limit=1000 --min-coverage=100
+            target/debug/axiomc audit --mutations --swap-args "$source" --profile=verified-release --limit=1000 --min-coverage=100
             target/debug/axiomc test "$source" --profile=verified-release
           done
       - name: Run Dispatch and compare its reachable transitions with the published demo
@@ -65,7 +65,7 @@ jobs:
           target/debug/axiomc audit --contracts examples/dispatch/job.ax
           target/debug/axiomc audit --contracts examples/dispatch/schedule.ax --unique=replace
           target/debug/axiomc audit --contracts examples/04_median.ax --unique=median
-          target/debug/axiomc audit --mutations examples/dispatch/schedule.ax --limit=1000 --min-coverage=100
+          target/debug/axiomc audit --mutations --swap-args examples/dispatch/schedule.ax --limit=1000 --min-coverage=100
           target/debug/axiomc audit --mutations benchmarks/rdc-audit/orchestrator_claim_scoped.ax --limit=1000 --min-coverage=100
           python3 -B benchmarks/agent-build-eval/check_scheduler.py
           bash examples/dispatch/run.sh --trace > "$RUNNER_TEMP/job.trace"

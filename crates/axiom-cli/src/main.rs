@@ -48,7 +48,7 @@ Usage:
   axiomc run <file>
   axiomc test <file> [--profile=dev|verified-release] [--format=json] [--no-proofs]
   axiomc audit --contracts <file.ax> [--unique=FUNCTION] [--format=json]
-  axiomc audit --mutations <file.ax> [--profile=dev|verified-release] [--limit N] [--min-coverage=PCT] [--fail-on-survivors] [--format=json]
+  axiomc audit --mutations <file.ax> [--swap-args] [--profile=dev|verified-release] [--limit N] [--min-coverage=PCT] [--fail-on-survivors] [--format=json]
   axiomc viz <file.ax> [--out <path>] [--format=html|json] [--otel-schema] [--metrics <otel.json>] [--profile=dev|verified-release] [--no-proofs] [--timeout-ms N] [--title TITLE]
   axiomc --version
 
@@ -2067,17 +2067,56 @@ enum MutationKind {
     FlipBinOp(axiom_ast::BinOp),
     FlipBool(bool),
     NegateGuard,
+    SwapArguments(usize),
     PerturbInt(u64),
     ReturnErr,
 }
 
-fn collect_mutants_block(fn_name: &str, block: &axiom_ast::Block, out: &mut Vec<AstMutantSite>) {
+struct MutationSites<'a> {
+    signatures: Option<&'a CheckedProgram>,
+    sites: Vec<AstMutantSite>,
+}
+
+impl MutationSites<'_> {
+    // Work from the declared parameter types, so swapping two literals
+    // cannot silently re-type them in a different numeric context.
+    fn collect_swaps(&mut self, owner: &str, expr: &axiom_ast::Expr, args: &[axiom_ast::Expr]) {
+        use axiom_types::ParamInfo;
+        let Some(checked) = self.signatures else {
+            return;
+        };
+        let Some(sig) = expr.callee_name().and_then(|name| checked.fns.get(name)) else {
+            return;
+        };
+        if !sig.caps.is_empty() || !sig.regions.is_empty() || args.len() != sig.params.len() {
+            return;
+        }
+        for (index, pair) in sig.params.windows(2).enumerate() {
+            let [ParamInfo::Value { name: left, ty: a }, ParamInfo::Value { name: right, ty: b }] =
+                pair
+            else {
+                continue;
+            };
+            if a != b || args[index].to_source() == args[index + 1].to_source() {
+                continue;
+            }
+            self.sites.push(AstMutantSite {
+                fn_name: owner.to_owned(),
+                node_id: expr.id,
+                description: format!("swap `{left}` and `{right}` in `{}`", expr.to_source()),
+                kind: MutationKind::SwapArguments(index),
+            });
+        }
+    }
+}
+
+fn collect_mutants_block(fn_name: &str, block: &axiom_ast::Block, out: &mut MutationSites<'_>) {
     for stmt in &block.stmts {
         collect_mutants_stmt(fn_name, stmt, out);
     }
 }
 
-fn collect_mutants_stmt(fn_name: &str, stmt: &axiom_ast::Stmt, out: &mut Vec<AstMutantSite>) {
+fn collect_mutants_stmt(fn_name: &str, stmt: &axiom_ast::Stmt, out: &mut MutationSites<'_>) {
     use axiom_ast::StmtKind;
     match &stmt.kind {
         StmtKind::Let { init, .. } => collect_mutants_expr(fn_name, init, out),
@@ -2086,7 +2125,7 @@ fn collect_mutants_stmt(fn_name: &str, stmt: &axiom_ast::Stmt, out: &mut Vec<Ast
         StmtKind::Return { value } => {
             if let axiom_ast::ExprKind::EnumCtor { variant, .. } = &value.kind {
                 if variant == "Ok" {
-                    out.push(AstMutantSite {
+                    out.sites.push(AstMutantSite {
                         fn_name: fn_name.to_string(),
                         node_id: value.id,
                         description: "replace `Ok(...)` return with `Err(\"mutant\")`".to_string(),
@@ -2126,7 +2165,7 @@ fn collect_mutants_stmt(fn_name: &str, stmt: &axiom_ast::Stmt, out: &mut Vec<Ast
 // A condition is Boolean by construction after the baseline type check.
 // Descend through logical operators only. Comparison operands and call
 // arguments can have arbitrary types and keep their ordinary mutations.
-fn collect_guard_mutants(fn_name: &str, expr: &axiom_ast::Expr, out: &mut Vec<AstMutantSite>) {
+fn collect_guard_mutants(fn_name: &str, expr: &axiom_ast::Expr, out: &mut MutationSites<'_>) {
     use axiom_ast::{BinOp, ExprKind, UnOp};
     match &expr.kind {
         ExprKind::Binary {
@@ -2146,7 +2185,7 @@ fn collect_guard_mutants(fn_name: &str, expr: &axiom_ast::Expr, out: &mut Vec<As
         | ExprKind::Field { .. }
         | ExprKind::Call { .. }
         | ExprKind::Index { .. } => {
-            out.push(AstMutantSite {
+            out.sites.push(AstMutantSite {
                 fn_name: fn_name.to_owned(),
                 node_id: expr.id,
                 description: format!("negate guard `{}`", expr.to_source()),
@@ -2158,7 +2197,7 @@ fn collect_guard_mutants(fn_name: &str, expr: &axiom_ast::Expr, out: &mut Vec<As
     }
 }
 
-fn collect_mutants_expr(fn_name: &str, expr: &axiom_ast::Expr, out: &mut Vec<AstMutantSite>) {
+fn collect_mutants_expr(fn_name: &str, expr: &axiom_ast::Expr, out: &mut MutationSites<'_>) {
     use axiom_ast::{BinOp, ExprKind};
     match &expr.kind {
         ExprKind::If {
@@ -2183,7 +2222,7 @@ fn collect_mutants_expr(fn_name: &str, expr: &axiom_ast::Expr, out: &mut Vec<Ast
                 _ => None,
             };
             if let Some((new_op, desc)) = flipped {
-                out.push(AstMutantSite {
+                out.sites.push(AstMutantSite {
                     fn_name: fn_name.to_string(),
                     node_id: expr.id,
                     description: format!("flip `{desc}` in `{}`", expr.to_source()),
@@ -2194,7 +2233,7 @@ fn collect_mutants_expr(fn_name: &str, expr: &axiom_ast::Expr, out: &mut Vec<Ast
             collect_mutants_expr(fn_name, right, out);
         }
         ExprKind::BoolLit { value } => {
-            out.push(AstMutantSite {
+            out.sites.push(AstMutantSite {
                 fn_name: fn_name.to_string(),
                 node_id: expr.id,
                 description: format!("flip bool `{value}` -> `{}`", !value),
@@ -2202,7 +2241,7 @@ fn collect_mutants_expr(fn_name: &str, expr: &axiom_ast::Expr, out: &mut Vec<Ast
             });
         }
         ExprKind::IntLit { value: 1 } => {
-            out.push(AstMutantSite {
+            out.sites.push(AstMutantSite {
                 fn_name: fn_name.to_string(),
                 node_id: expr.id,
                 description: "perturb literal `1` -> `2`".to_string(),
@@ -2214,6 +2253,7 @@ fn collect_mutants_expr(fn_name: &str, expr: &axiom_ast::Expr, out: &mut Vec<Ast
         | ExprKind::Paren { inner }
         | ExprKind::Field { base: inner, .. } => collect_mutants_expr(fn_name, inner, out),
         ExprKind::Call { args, .. } => {
+            out.collect_swaps(fn_name, expr, args);
             for a in args {
                 collect_mutants_expr(fn_name, a, out);
             }
@@ -2284,6 +2324,14 @@ fn apply_mutant_expr(expr: &mut axiom_ast::Expr, site: &AstMutantSite) -> bool {
                 if let axiom_ast::ExprKind::Binary { op, .. } = &mut expr.kind {
                     *op = *new_op;
                     return true;
+                }
+            }
+            MutationKind::SwapArguments(index) => {
+                if let axiom_ast::ExprKind::Call { args, .. } = &mut expr.kind {
+                    if *index + 1 < args.len() {
+                        args.swap(*index, *index + 1);
+                        return true;
+                    }
                 }
             }
             MutationKind::NegateGuard => {
@@ -2382,6 +2430,7 @@ fn cmd_audit(args: &[String]) -> i32 {
     let mut contracts = false;
     let mut unique = None;
     let mut limited = false;
+    let mut swap_args = false;
     let mut mutations = false;
     let mut format_json = false;
     let mut fail_on_survivors = false;
@@ -2400,6 +2449,8 @@ fn cmd_audit(args: &[String]) -> i32 {
                 eprintln!("expected one function name");
                 return 2;
             }
+        } else if a == "--swap-args" {
+            swap_args = true;
         } else if a == "--mutations" {
             mutations = true;
         } else if a == "--format=json" {
@@ -2445,6 +2496,7 @@ fn cmd_audit(args: &[String]) -> i32 {
     if contracts == mutations
         || (contracts
             && (profile != "verified-release"
+                || swap_args
                 || limited
                 || min_coverage.is_some()
                 || fail_on_survivors))
@@ -2512,6 +2564,15 @@ fn cmd_audit(args: &[String]) -> i32 {
         return 1;
     }
 
+    let signatures = if swap_args {
+        let Some(checked) = baseline.checked.as_ref() else {
+            eprintln!("axiomc audit: missing type information for argument swaps");
+            return 1;
+        };
+        Some(checked)
+    } else {
+        None
+    };
     let mut functions_total = 0usize;
     let mut functions_with_specs = 0usize;
     let mut no_sites = Vec::new();
@@ -2522,8 +2583,12 @@ fn cmd_audit(args: &[String]) -> i32 {
                 functions_total += 1;
                 if !f.ensures.is_empty() {
                     functions_with_specs += 1;
-                    let mut sites = Vec::new();
-                    collect_mutants_block(&f.name, &f.body, &mut sites);
+                    let mut collected = MutationSites {
+                        signatures,
+                        sites: Vec::new(),
+                    };
+                    collect_mutants_block(&f.name, &f.body, &mut collected);
+                    let sites = collected.sites;
                     if !sites.is_empty() {
                         groups.push(sites.into_iter());
                     } else {
@@ -2670,6 +2735,10 @@ fn cmd_audit(args: &[String]) -> i32 {
     }
 
     let total = sites.len();
+    let swaps = sites
+        .iter()
+        .filter(|s| matches!(s.kind, MutationKind::SwapArguments(_)))
+        .count();
     let killed = killed_by_contract + killed_by_safety;
     let inconclusive = unresolved.len();
     let survived = surviving.len();
@@ -2688,6 +2757,8 @@ fn cmd_audit(args: &[String]) -> i32 {
             "functions_with_mutants": functions_eligible,
             "specified_without_mutants": no_sites,
             "functions_mutated": functions_eligible.min(limit),
+            "swap_args": swap_args,
+            "argument_swaps": swaps,
             "mutants_skipped": skipped,
             "mutants_total": total,
             "mutants_killed": killed,
@@ -2707,6 +2778,9 @@ fn cmd_audit(args: &[String]) -> i32 {
         println!(
             "axiomc audit --mutations ({file}): {killed}/{total} killed ({killed_by_contract} contract, {killed_by_safety} safety/type, {inconclusive} inconclusive; {pct_str} spec coverage; {functions_with_specs}/{functions_total} functions specified)"
         );
+        if swap_args {
+            println!("  Argument swaps attempted: {swaps}");
+        }
         if !no_sites.is_empty() {
             println!(
                 "  No generated mutations for specified functions: {}",
