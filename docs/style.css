@@ -457,13 +457,10 @@ summary { cursor: pointer; color: var(--accent-2); }
   .case-results th, .case-results td { padding: 10px 7px; }
   .case-results th { font-size: 0.7rem; letter-spacing: 0; text-transform: none; }
   .case-results td { font-size: 0.82rem; }
-  .case-results { table-layout: fixed; }
-  .case-results th:first-child { width: 29%; }
-  .case-results th:nth-child(2) { width: 26%; }
+  .case-results td:not(:first-child) { white-space: normal; }
 }
 @media (max-width: 359px) {
   .case-results th, .case-results td { padding-inline: 4px; }
-  .case-results th:nth-child(2) { width: 27%; }
 }
 
 .two-col {
@@ -625,7 +622,6 @@ footer {
   letter-spacing: normal;
 }
 .audits td, .audits th { vertical-align: top; }
-.audits time { white-space: nowrap; color: var(--muted); }
 .audits small { display: block; margin-top: 6px; color: var(--muted); font-size: 0.82rem; }
 .audits strong { display: block; margin-bottom: 4px; }
 .audits td:last-child { width: 26%; color: var(--muted); }
@@ -638,7 +634,6 @@ footer {
   .audits td, .audits th[scope="row"] { padding: 0; border: 0; }
   .audits td:last-child { width: auto; }
   .audits td + td { margin-top: 10px; }
-  .audits time::before { content: "Audit date · "; }
   .audits strong::before { content: "Upstream · "; color: var(--muted); font-weight: 400; }
 }
 .audit-matches {
@@ -787,20 +782,49 @@ footer {
   #history button { font-size: .74rem; }
 }
 
-.price-demo {
-  padding: 22px;
+.order-demo {
+  padding: clamp(14px, 3vw, 24px);
   background: var(--bg-code);
   border: 1px solid var(--border-bright);
   border-radius: 15px;
 }
-.price-demo h2 { font-size: 1.28rem; margin: 16px 0 6px; }
-.price-demo p, .price-pair { font-size: .92rem; color: var(--muted); margin: 0 0 16px; }
-.price-pair { display: flex; align-items: center; gap: 10px 18px; flex-wrap: wrap; }
-.price-pair b { display: block; color: var(--text); font: 700 1.65rem var(--mono); }
-.price-demo pre { padding: 12px; margin: 12px 0 18px; }
-.price-demo button { font-family: inherit; cursor: pointer; }
-.price-demo button[hidden] { display: none; }
-@media (max-width: 540px) {
-  .price-demo { padding: 14px; }
-  .price-pair { font-size: .82rem; }
+.order-demo h2 { font-size: 1.32rem; margin: 14px 0 6px; }
+.order-demo p { font-size: .93rem; color: var(--muted); margin: 0 0 16px; }
+.order-demo button { font-family: inherit; cursor: pointer; }
+.order-demo button[hidden] { display: none; }
+#order-steps { list-style: none; padding: 0; margin: 14px 0; }
+#order-steps li { display: flex; justify-content: space-between; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--border); }
+#order-steps strong { font: 600 .9rem/1.6 var(--mono); }
+#order-steps .ok { color: var(--accent); }
+#order-steps .warn { color: var(--warn); }
+#order-steps .err { color: var(--danger); }
+#decision { min-height: 3.2em; }
+#demo { margin-top: 28px; scroll-margin-top: 100px; }
+#demo summary { cursor: pointer; }
+#demo .eyebrow { margin-top: 20px; }
+
+/* Links to the evidence behind each result. */
+.evidence .card { display: block; font-size: .94rem; color: var(--muted); }
+.evidence .card:hover, .evidence .card:focus-visible {
+  border-color: var(--accent-2);
+  text-decoration: none;
+}
+.evidence span {
+  display: block;
+  color: var(--accent);
+  font: 600 .77rem var(--mono);
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+.evidence strong { display: block; margin: 10px 0; color: var(--text); font-size: 1.22rem; line-height: 1.25; }
+#boundaries, #findings, #matches, #decisions, #results { scroll-margin-top: 90px; }
+#matches { margin-top: 28px; }
+#matches .table-wrap { margin-bottom: 0; }
+#scheduler td:nth-child(2) { white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+  #scheduler table, #scheduler tbody, #scheduler tr, #scheduler th, #scheduler td { display: block; }
+  #scheduler thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  #scheduler tbody th, #scheduler td { padding: 4px 14px; border: 0; }
+  #scheduler tr { border-top: 1px solid var(--border); padding: 12px 0; }
+  #scheduler td:nth-child(2) { color: var(--accent); }
 }

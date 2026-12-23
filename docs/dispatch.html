@@ -125,8 +125,9 @@
       <p class="lead">Publishing has the highest priority. It still has to wait for both the thumbnail and the color palette. If the thumbnail fails, the app can finish extracting colors, but it must keep the photo unpublished.</p>
       <p>The <a href="https://github.com/dawalama/axiom-lang/blob/main/examples/dispatch/schedule.ax">scheduler</a> decides which job can start. The dispatcher above decides which worker can finish one job. Run the scheduler simulation from the repository root after <a href="guide.html#quickstart">building Axiom</a>.</p>
       <pre><code>bash examples/dispatch/run.sh --schedule
-bash examples/dispatch/run.sh --schedule --fail</code></pre>
-      <p>The second command simulates a failed thumbnail. Look for <code>Publish</code> changing from <code>waiting</code> to <code>blocked</code>.</p>
+bash examples/dispatch/run.sh --schedule --fail
+bash examples/dispatch/run.sh --schedule --recover</code></pre>
+      <p>The second command simulates a failed thumbnail. Look for <code>Publish</code> changing from <code>waiting</code> to <code>blocked</code>. The third command cancels the thumbnail, retries it and lets publication resume after success.</p>
     </section>
 
     <footer>

@@ -24,7 +24,10 @@ one to five jobs. The reference computes transitive prerequisites. A separate
 cycles, including those involving only completed jobs. The small cases cover
 every directed graph and state vector for one to three jobs under two priority
 patterns. A fixed seed supplies larger examples. A separate suite covers all
-543 acyclic four-job graphs with all 81 state vectors and priorities [1, 9, 9, 2].
+543 acyclic four-job graphs with all 81 original state vectors and priorities [1, 9, 9, 2].
+The recovery suite covers the 544 additional state vectors per graph that include
+a cancelled job or retry. It adds five examples and 1,000 mixed requests.
+The checker also replays the three order snapshots published on the homepage.
 
 Run `python3 -B -m unittest test_scheduler` from this directory. With the
 compiler built, `python3 -B check_scheduler.py` compares the compiled Dispatch

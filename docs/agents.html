@@ -27,8 +27,16 @@
   <main class="agent-results">
     <a href="benchmarks.html">&larr; All benchmarks</a>
     <h1>How often do AI agents get it right?</h1>
-    <p class="lead">Can an agent add a feature without breaking earlier behavior? Each model works through three stages, one feature at a time. Each stage allows one repair after a build error, a public test failure or a response that reaches the token limit. Hidden tests never provide repair hints.</p>
-    <p>Each language gets the same requirements and behavioral tests. Axiom also has to pass strict verification. A separate experiment gives Axiom an independently written contract. Each model runs once per language and workflow, so these figures describe individual runs.</p>
+    <p class="lead">Can an agent add a feature without breaking earlier behavior? Start with first drafts, then check how many retries and tokens it took to reach a working program.</p>
+    <div class="toc-bar" aria-label="Agent experiments">
+      <a href="#calendar">Calendar</a>
+      <a href="#lookup">Sorted lookup</a>
+      <a href="#decisions">Decision functions</a>
+      <a href="#workflows">Editing strategies</a>
+    </div>
+    <h2>Adding features in three stages</h2>
+    <p>Each model gets the same requirements and behavior tests in each language. Axiom must also pass strict verification. A build error, a failed public test or a response cut short allows one retry per stage. Hidden tests supply no hints.</p>
+    <p>Each model runs once per language and workflow. A separate Axiom run supplies a contract. Compare it with the full-file runs to see how much the starting material matters.</p>
     <p class="run-label">Axiom 0.10.0 development build <a href="https://github.com/dawalama/axiom-lang/commit/46aeb6f763e0e27fea287e930b4f313d731500c8">46aeb6f</a> &middot; Z3 5.5.0 &middot; <a href="https://github.com/dawalama/axiom-lang/tree/26d51ee8b0958614f8a0c7fb4b0b59ab1d6bcd49/benchmarks/agent-build-eval#reproduce-the-calendar-and-sorted-lookup-measurements">Reproduce these runs</a></p>
 
     <section id="calendar">

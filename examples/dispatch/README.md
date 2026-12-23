@@ -39,9 +39,10 @@ The model assumes one serialized stream per job and trusted worker identities. T
 ```sh
 bash examples/dispatch/run.sh --schedule
 bash examples/dispatch/run.sh --schedule --fail
+bash examples/dispatch/run.sh --schedule --recover
 ```
 
-Reading the photo unlocks two jobs. Making the thumbnail has higher priority than extracting colors. Publication needs both. If the thumbnail fails, color extraction still runs and publication stays blocked. The Rust driver simulates these outcomes without reading image files.
+Reading the photo unlocks two jobs. Making the thumbnail has higher priority than extracting colors. Publication needs both. If the thumbnail fails, color extraction still runs and publication stays blocked. With `--recover`, the thumbnail is cancelled. Once the other work finishes the host requests a retry. Only a successful retry releases publication. The Rust driver simulates these outcomes without reading image files.
 
 For `schedule(n, states, edges, priorities)`, supply one to five jobs numbered from zero. The caller supplies one state and priority per job, with priorities from 0 to 9. Supply up to 25 pairs of valid IDs in a flat edge list. The pair `[a, b]` means job a needs job b. The caller is responsible for ID and element ranges.
 
@@ -50,9 +51,11 @@ For `schedule(n, states, edges, priorities)`, supply one to five jobs numbered f
 | 0 | Pending on input, waiting on output |
 | 1 | Succeeded |
 | 2 | Failed |
-| 3 | Blocked by a failure anywhere upstream |
+| 3 | Blocked by a failure or cancellation anywhere upstream |
 | 4 | Ready |
+| 5 | Cancelled |
+| 6 | Retry requested on input, classified like a pending job |
 
-A cycle returns an empty list. Otherwise the output contains each job’s status followed by the highest-priority ready job ID, or `n` when none is ready. The smallest ID wins ties.
+A cycle returns an empty list. Otherwise the output contains each job’s status followed by the highest-priority ready job ID, or `n` when none is ready. When priorities tie, retries come first, then the smallest ID. Each call reads a fresh snapshot. The host decides when to replace a failed or cancelled state with a retry request.
 
 The contracts check bounds, individual dependency updates, failure flags and the choice between two jobs. The [independent reference](../../benchmarks/agent-build-eval/scheduler_task.py) checks the complete scheduling result on finite cases. Run `python3 -B benchmarks/agent-build-eval/check_scheduler.py` from the repository root to compare them.

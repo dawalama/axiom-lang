@@ -11,7 +11,7 @@ The script archives the exact commits below from local clones in `$AXIOM_UPSTREA
 
 ## Scope and provenance
 
-Axiom 0.10.0, Z3 5.5.0, Go 1.27.5 darwin/arm64 and Node 22.20.0. [The model](shortlist.ax) specifies integer reference behavior. [Rust](vectors.rs) generates examples from the verified implementation. [Node](compare.cjs) and [Go](compare_test.go) compare them with the pinned source. Each row counts one comparison per input with the primary implementation.
+Axiom 0.11.0, Z3 5.5.0, Go 1.27.5 darwin/arm64 and Node 22.20.0. [The model](shortlist.ax) specifies integer reference behavior. [Rust](vectors.rs) generates examples from the verified implementation. [Node](compare.cjs) and [Go](compare_test.go) compare them with the pinned source. Each row counts one comparison per input with the primary implementation.
 
 | Project and source | Model domain and exclusions | Matches |
 | --- | --- | ---: |

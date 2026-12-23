@@ -25,29 +25,32 @@
   </header>
 
   <main>
-    <section style="margin-top: 12px;">
-      <span class="eyebrow">Axiom v0.10.0 &bull; Benchmarks</span>
-      <h1>Which changes break the rules?</h1>
-      <p class="lead">Across two programs, Axiom catches 24 of 24 deliberately introduced bugs during verification. Rust unit tests catch 24 and TypeScript unit tests catch 23.</p>
-      <p>These are hand-written programs. The <a href="agents.html">agent benchmark</a> separately measures how often a model writes working code. We introduce one change at a time. The tables separate compiler checks from unit tests. A dash means there are no separate unit tests.</p>
-      <div class="toc-bar" aria-label="On this page">
-        <a href="agents.html">AI coding accuracy &amp; tokens &rarr;</a>
+    <section class="audit-intro">
+      <span class="eyebrow">Benchmarks · Axiom v0.11.0</span>
+      <h1>What does Axiom catch?</h1>
+      <p class="lead">We introduce 24 bugs into two working programs, one change at a time. Axiom rejects all 24 during verification. Rust unit tests catch all 24. TypeScript unit tests miss one change to the way a store calculates tax.</p>
+      <div class="cards evidence">
+        <a class="card" href="#checkout"><span>Code changes</span><strong>24 regressions</strong>Compare contracts and unit tests on hand-written programs.</a>
+        <a class="card" href="agents.html"><span>AI coding</span><strong>First drafts &amp; repairs</strong>Compare model accuracy, retries and token use by task.</a>
+        <a class="card" href="audits.html"><span>Open source</span><strong>10 library audits</strong>See which inputs produce different results in upstream code.</a>
+      </div>
+      <div class="toc-bar" aria-label="Benchmark sections">
         <a href="#checkout">Checkout</a>
         <a href="#workflow">Workflow</a>
-        <a href="#audits">Library audits</a>
-        <a href="#ledger">Sample ledger</a>
-        <a href="#tests">Compiler tests</a>
-        <a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/README.md">Run the benchmarks &nearr;</a>
+        <a href="#scheduler">Dispatch</a>
+        <a href="#ledger">Ledger</a>
+        <a href="#tests">Reproduce</a>
       </div>
     </section>
 
     <section id="checkout">
+      <span class="eyebrow">Deliberately introduced bugs</span>
       <h2>Checkout and refunds</h2>
-      <p class="lead">All four implementations pass <strong>72/72 runtime cases</strong>. The 18 regressions change rules for discounts, taxes, refunds and payments. We also test six changes with proofs disabled.</p>
+      <p class="lead">All four implementations pass <strong>72/72 runtime cases</strong>. The 18 regressions change rules for discounts, taxes, refunds and payments. Each column counts changes caught at that step. A dash means the program has no separate unit tests. The control disables proofs for six changes.</p>
       <div class="table-wrap">
         <table class="case-results" aria-label="Checkout regressions caught">
           <thead>
-            <tr><th>Language</th><th>Code + tests (lines)</th><th>Compiler</th><th>Unit tests</th></tr>
+            <tr><th>Language</th><th>Lines<br>code + tests</th><th>Compiler</th><th>Unit tests</th></tr>
           </thead>
           <tbody>
             <tr><td><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/checkout-evolution/axiom/checkout_v24.ax">Axiom</a></td><td>558 + 0</td><td><strong>18/18</strong></td><td>&mdash;</td></tr>
@@ -67,7 +70,7 @@
       <div class="table-wrap">
         <table class="case-results" aria-label="Workflow regressions caught">
           <thead>
-            <tr><th>Language</th><th>Code + tests (lines)</th><th>Compiler</th><th>Unit tests</th></tr>
+            <tr><th>Language</th><th>Lines<br>code + tests</th><th>Compiler</th><th>Unit tests</th></tr>
           </thead>
           <tbody>
             <tr><td><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/workflow-eval/axiom/workflow_v8.ax">Axiom</a></td><td>120 + 0</td><td><strong>6/6</strong></td><td>&mdash;</td></tr>
@@ -84,39 +87,22 @@
       </details>
     </section>
 
-    <section id="audits">
-      <h2>Library audits</h2>
-      <p><a href="audits.html">Explore all ten audits</a>, including the Dinero.js allocation and Go backoff rounding cases.</p>
-      <p class="lead">Generated Rust from three bounded Axiom ports agrees with the pinned libraries on <strong>1,677/1,677 ordinary inputs</strong>. Separate tests reproduce eight edge cases directly in the upstream code.</p>
-      <div class="cards">
-        <div class="card">
-          <h3>Day.js &middot; 520/520</h3>
-          <p><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/dayjs-audit/README.md">Commit 7e639f3</a> &middot; Known issue <a href="https://github.com/iamkun/dayjs/issues/2591">#2591</a></p>
-          <ul>
-            <li>The start of a month or year in year 50 falls in 1950.</li>
-            <li>February of year 0 has 28 days despite being in a leap year.</li>
-          </ul>
-        </div>
-        <div class="card">
-          <h3>node-semver &middot; 1,045/1,045</h3>
-          <p><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/semver-audit/README.md">Commit b37b033</a> &middot; Issue <a href="https://github.com/npm/node-semver/issues/977">#977</a></p>
-          <ul>
-            <li>Incrementing a component at the safe integer limit produces an invalid version.</li>
-            <li>Two distinct numeric prereleases compare equal.</li>
-            <li>Some caret and tilde ranges reject their own lower bound.</li>
-          </ul>
-        </div>
-        <div class="card">
-          <h3>Governor &middot; 112/112</h3>
-          <p><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/governor-audit/README.md">v0.10.4</a> &middot; Issue <a href="https://github.com/boinkor-net/governor/issues/306">#306</a></p>
-          <ul>
-            <li>The limiter admits a batch above capacity.</li>
-            <li>A half-nanosecond interval becomes zero.</li>
-            <li>A large burst duration loses precision through integer truncation.</li>
-          </ul>
-        </div>
+    <section id="scheduler">
+      <h2>Can a cancelled order still ship?</h2>
+      <p class="lead">The <a href="index.html#rule">order demo</a> uses Dispatch. Its scheduler must notice a cancelled payment even after packing finishes. It must also let unrelated work continue.</p>
+      <div class="table-wrap">
+        <table>
+          <caption>Compiled Axiom scheduler compared with an independent Python reference</caption>
+          <thead><tr><th scope="col">Input set</th><th scope="col">Matches</th><th scope="col">What it exercises</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Small graphs and mixed examples</th><td>28,953 / 28,953</td><td>Includes cycles that must be rejected, even for finished jobs.</td></tr>
+            <tr><th scope="row">Four jobs without cycles</th><td>43,983 / 43,983</td><td>543 graphs × 81 state combinations with one priority pattern.</td></tr>
+            <tr><th scope="row">Cancellation and retry</th><td>296,397 / 296,397</td><td>Blocked dependencies, recovery and equal-priority retries.</td></tr>
+          </tbody>
+        </table>
       </div>
-      <p>The ports cover selected operations and input ranges. For example, the Governor port rejects the one-day interval in the upstream report because its maximum interval is 1,000 seconds.</p>
+      <p>These are input cases for one program. A second algorithm checks the reference in dependency order. The contracts prove local rules, including how a failed prerequisite affects readiness. The complete graph traversal is checked on the inputs above.</p>
+      <p><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/agent-build-eval/scheduler_task.py">Read the input rules</a> &middot; <a href="dispatch.html#schedule">Run the photo workflow</a></p>
     </section>
 
     <section id="ledger">
@@ -127,11 +113,15 @@
     </section>
 
     <section id="tests">
-      <h2>Compiler tests</h2>
+      <h2>Reproduce the results</h2>
+      <p>Use <a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/README.md">the benchmark commands</a> for the full comparisons, including the Rust and TypeScript test suites. To check Dispatch from the repository root with Rust, Python and Z3 installed, run</p>
+      <pre><code>cargo build --locked -p axiom-cli
+python3 -B benchmarks/agent-build-eval/check_scheduler.py</code></pre>
       <p>CI runs <code>cargo test --workspace</code>, checks Rust 1.85 compatibility and verifies the examples under <code>verified-release</code>. The tests cover parsing, types, capabilities, proof obligations, generated code and calls from Rust.</p>
       <p><a href="https://github.com/dawalama/axiom-lang/actions">View CI results</a></p>
     </section>
 
+    <p id="audits"><a href="audits.html">Explore library comparisons and upstream reports &rarr;</a></p>
     <footer>
       <span>Axiom v0.11.0 &bull; <a href="index.html">Overview</a> &bull; <a href="guide.html">Developer guide</a> &bull; <a href="roadmap.html">Readiness &amp; limits</a></span>
       <span><a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener">github.com/dawalama/axiom-lang</a></span>

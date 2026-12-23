@@ -97,6 +97,24 @@ fn prerequisites(n: U64, job: U64, edges: List[U64]) -> Map[U64, Bool]
     return seen;
 }
 
+// A cancelled prerequisite blocks work. A retry is pending until it succeeds.
+fn dependency_state(state: U64) -> U64
+    ensures (state != 5 or result == 2)
+    ensures (state != 6 or result == 0)
+    =
+    if (state == 5) { 2 } else { if (state == 6) { 0 } else { state } };
+
+fn phase_for(own: U64, flags: Flags) -> U64
+    ensures (not flags.failed or result != 4)
+    ensures (own != 5 or result == 5)
+    =
+    if (own == 5) { 5 } else { status(own, flags.failed, flags.waiting) };
+
+// A retry may displace an earlier ordinary job only on equal priority.
+fn retry_wins(phase: U64, selected: U64, job: U64, n: U64, states: List[U64], priorities: List[U64]) -> Bool =
+    phase == 4 and selected < n and at(states, job) == 6 and at(states, selected) != 6
+    and at(priorities, job) == at(priorities, selected);
+
 pub fn schedule(n: U64, states: List[U64], edges: List[U64], priorities: List[U64]) -> List[U64]
     requires (1 <= n and n <= 5)
     requires (list_len(states) == n and list_len(priorities) == n)
@@ -125,13 +143,17 @@ pub fn schedule(n: U64, states: List[U64], edges: List[U64], priorities: List[U6
             decreases (n - p)
         {
             if (map_contains(parents, p)) {
-                flags = observe(flags, at(states, p));
+                flags = observe(flags, dependency_state(at(states, p)));
             }
             p = p + 1;
         }
-        let phase = status(at(states, job), flags.failed, flags.waiting);
+        let phase = phase_for(at(states, job), flags);
         plan = list_push(plan, phase);
-        selected = pick(phase, selected, job, n, priorities);
+        if (retry_wins(phase, selected, job, n, states, priorities)) {
+            selected = job;
+        } else {
+            selected = pick(phase, selected, job, n, priorities);
+        }
         job = job + 1;
     }
     return list_push(plan, selected);
