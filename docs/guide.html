@@ -135,7 +135,7 @@ printf '%s\n' '[["let item:", "let stock:"], ["id, item);", "id, stock);"]]' |
       </div>
       <p>Look for <code>"status":"preview"</code> and review the returned source. To save the change, repeat the last pipeline with the same snapshot and add <code>--in-place</code>. If the file or an import changes, inspect again and review the new source.</p>
       <p>Each original fragment must match exactly once, in source order. If two functions need to change together, select both by name, for example <code>free,reserve</code>. The compiler checks the changes together. It preserves the signature and existing contracts and allows additional <code>ensures</code> clauses.</p>
-      <p>The original program must type-check. The edited file and its imports must pass <code>verified-release</code> and contract compatibility checks. Check other files that call this code separately. Run tests and a mutation audit to catch behavior the contracts leave open.</p>
+      <p>The original program must type-check. The edited file and its imports must pass <code>verified-release</code> and contract compatibility checks. Check each caller separately. If a caller uses the helper in its contract, changing the helper’s body can change what the caller promises. Run <code>axiomc diff</code> on the caller as well. Run tests and a mutation audit to catch behavior the contracts leave open.</p>
     </section>
 
     <section id="diagnostic-examples">
@@ -317,6 +317,7 @@ pub fn restock(catalog: Map[U64, Stock], id: U64, units: U64) -&gt; Map[U64, Sto
     return map_insert(catalog, id, item);
 }</code></pre>
       <p>The first rule says exactly what the customer sees when looking up the product. The second says that every other entry stays intact. The <a href="https://github.com/dawalama/axiom-lang/blob/main/examples/05_stock.ax">stock example</a> tests both products and a missing key.</p>
+      <p>In <code>ensures</code>, <code>catalog</code> always means the map the caller supplied. Even if you reassign it inside the function, the contract compares the returned map with the original. If you save a copy before an update, the saved map keeps its old entries.</p>
       <pre><code>./target/debug/axiomc test examples/05_stock.ax --profile=verified-release</code></pre>
     </section>
 

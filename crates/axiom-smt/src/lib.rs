@@ -338,6 +338,7 @@ struct Builder<'a> {
     // or a join of different results. Never use this map as a proof assumption.
     opaque_calls: HashMap<String, Rc<str>>,
     assumptions: Vec<Arc<str>>,
+    entry_env: HashMap<String, Term>,
     entry_assumptions: Vec<Arc<str>>,
     obligations: Vec<Obligation>,
     diagnostics_only: bool,
@@ -378,6 +379,7 @@ impl<'a> Builder<'a> {
             env: HashMap::new(),
             opaque_calls: HashMap::new(),
             assumptions: Vec::new(),
+            entry_env: HashMap::new(),
             entry_assumptions: Vec::new(),
             obligations: Vec::new(),
             diagnostics_only: false,
@@ -434,6 +436,9 @@ impl<'a> Builder<'a> {
         for req in &requires {
             let term = self.translate(req);
             self.assume(&term.smt);
+        }
+        if !self.sig.ensures.is_empty() {
+            self.entry_env = self.env.clone();
         }
         self.entry_assumptions = self.assumptions.clone();
         self.in_spec = false;
@@ -880,7 +885,7 @@ impl<'a> Builder<'a> {
                 // body + termination + invariant preservation.
                 let assigned: HashSet<String> = {
                     let mut set = HashSet::new();
-                    collect_assigned(body, &mut set);
+                    axiom_ast::collect_assigned(body, &mut set);
                     set
                 };
                 self.havoc_names(&assigned);
@@ -1027,7 +1032,7 @@ impl<'a> Builder<'a> {
                 let mark = self.assumptions.len();
                 let assigned: HashSet<String> = {
                     let mut set = HashSet::new();
-                    collect_assigned(body, &mut set);
+                    axiom_ast::collect_assigned(body, &mut set);
                     set
                 };
                 self.havoc_names(&assigned);
@@ -1066,7 +1071,7 @@ impl<'a> Builder<'a> {
                     self.bind_pattern(&arm.pattern, &subject_term);
                     let returns = self.walk_block(&arm.body);
                     all_return = all_return && returns;
-                    collect_assigned(&arm.body, &mut assigned);
+                    axiom_ast::collect_assigned(&arm.body, &mut assigned);
                     if !returns {
                         fallthrough_arms.push((cond, self.env.clone()));
                         // bind_pattern includes the arm test. Nested early exits
@@ -1229,26 +1234,25 @@ impl<'a> Builder<'a> {
     }
 
     fn check_return(&mut self, term: &Term, node: NodeId, span: Span) {
-        let prev_spec = self.in_spec;
-        self.in_spec = true;
-        let ensures = self.sig.ensures.clone();
-        let saved = self.env.insert("result".to_string(), term.clone());
-        for ens in &ensures {
-            self.prove_predicate(
-                ens,
-                ObligationKind::Ensures(span),
-                "fix_body_or_strengthen_callee_ensures",
-            );
-        }
-        match saved {
-            Some(old) => {
-                self.env.insert("result".to_string(), old);
+        if !self.sig.ensures.is_empty() {
+            // Callers instantiate postconditions with the original arguments.
+            // Keep the path assumptions and the evaluated return value, but
+            // resolve parameter names in the same scope as the caller.
+            let prev_spec = self.in_spec;
+            self.in_spec = true;
+            std::mem::swap(&mut self.env, &mut self.entry_env);
+            self.env.insert("result".to_string(), term.clone());
+            for ens in &self.sig.ensures.clone() {
+                self.prove_predicate(
+                    ens,
+                    ObligationKind::Ensures(span),
+                    "fix_body_or_strengthen_callee_ensures",
+                );
             }
-            None => {
-                self.env.remove("result");
-            }
+            self.env.remove("result");
+            std::mem::swap(&mut self.env, &mut self.entry_env);
+            self.in_spec = prev_spec;
         }
-        self.in_spec = prev_spec;
         let ret_ty = self.ret_ty.clone();
         if let Some(predicate) = self.refinement_predicate(&ret_ty) {
             let goal = self.predicate_goal(&predicate, term);
@@ -2727,35 +2731,6 @@ fn make_diagnostic(
         .with_fix_kind(obligation.fix.clone());
     diagnostic.file = file;
     diagnostic
-}
-
-fn collect_assigned(block: &Block, out: &mut HashSet<String>) {
-    for stmt in &block.stmts {
-        match &stmt.kind {
-            StmtKind::Assign { name, .. } => {
-                out.insert(name.clone());
-            }
-            StmtKind::If {
-                then_block,
-                else_block,
-                ..
-            } => {
-                collect_assigned(then_block, out);
-                if let Some(block) = else_block {
-                    collect_assigned(block, out);
-                }
-            }
-            StmtKind::While { body, .. } => collect_assigned(body, out),
-            StmtKind::For { body, .. } => collect_assigned(body, out),
-            StmtKind::Match { arms, .. } => {
-                for arm in arms {
-                    collect_assigned(&arm.body, out);
-                }
-            }
-            StmtKind::Region { body, .. } => collect_assigned(body, out),
-            _ => {}
-        }
-    }
 }
 
 fn neg(term: &str) -> String {

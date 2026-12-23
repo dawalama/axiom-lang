@@ -1325,6 +1325,18 @@ fn first_byte(s: NonEmpty) -> U8 { return s[0]; }
 fn encoded_len(s: Str) -> U64 ensures (result == str_len(s)) {
     return bytes_len(str_to_bytes(s));
 }
+fn appended(xs: List[U64]) -> List[U64] ensures (list_len(xs) != 2 or list_get(result, 2) == Some(7)) {
+    if (list_len(xs) == 2) { xs = list_push(xs, 7); }
+    return xs;
+}
+fn copied(xs: List[U64]) -> List[U64] ensures (result == xs) {
+    return xs;
+}
+fn lookup(m: Map[U64, U64], k: U64) -> Option[U64]
+    ensures (result == map_get(m, k))
+{
+    return map_get(m, k);
+}
 fn verify_matrix() -> Unit {
     assert(encoded_len("é🙂") == 6);
     assert(utf8_len(str_append("é", "a")) == 3);
@@ -1337,6 +1349,19 @@ fn verify_matrix() -> Unit {
     assert(unwrap_some(list_get(pair, 1)) == 9);
     assert(is_none(list_get(pair, 4294967296)));
     assert(is_none(list_get(pair, 18446744073709551615)));
+    assert(list_get(appended(pair), 2) == Some(7));
+    let saved: List[U64] = copied(pair);
+    pair = list_push(pair, list_len(pair));
+    assert(list_len(saved) == 2 and list_len(pair) == 3);
+    assert(list_get(pair, 2) == Some(2));
+    let table: Map[U64, U64] = map_new();
+    table = map_insert(table, 2, 9);
+    let snapshot: Map[U64, U64] = table;
+    table = map_insert(table, 2, unwrap_some(lookup(table, 2)) + 1);
+    assert(lookup(snapshot, 2) == Some(9));
+    assert(lookup(table, 2) == Some(10));
+    assert(lookup(map_insert(table, 2, 11), 2) == Some(11));
+    assert(lookup(table, 2) == Some(10));
 "#,
     );
     let widths = [
