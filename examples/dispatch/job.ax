@@ -1,0 +1,45 @@
+struct Job { owner: U64, attempt: U64, done: Bool }
+
+// Owner zero means unclaimed. Attempt three is the last lease.
+fn available(job: Job) -> Bool =
+    not job.done and job.owner == 0 and job.attempt < 3;
+
+fn current(job: Job, worker: U64, ticket: U64) -> Bool =
+    not job.done and job.owner == worker and job.attempt == ticket;
+
+// Events: 0 claim, 1 complete, 2 timeout. A claim carries ticket zero.
+pub fn deliver(job: Job, event: U64, worker: U64, ticket: U64) -> Job
+    requires (worker == 1 or worker == 2)
+    requires (event <= 2 and ticket <= 3)
+    requires (job.attempt <= 3 and job.owner <= 2)
+    requires (job.owner == 0 or (job.attempt > 0 and not job.done))
+    ensures (result.owner <= 2 and result.attempt <= 3)
+    ensures (result.owner == 0 or (result.attempt > 0 and not result.done))
+    ensures (result.attempt == if (event == 0 and ticket == 0 and available(job)) { job.attempt + 1 } else { job.attempt })
+    ensures (result.done == (job.done or (event == 1 and current(job, worker, ticket))))
+    ensures (result.owner == if (event == 0 and ticket == 0 and available(job)) { worker } else { if (event != 0 and current(job, worker, ticket)) { 0 } else { job.owner } })
+{
+    if (event == 0) {
+        if (ticket == 0 and available(job)) {
+            return Job { owner: worker, attempt: job.attempt + 1, done: false };
+        }
+    } else {
+        if (current(job, worker, ticket)) {
+            return Job { owner: 0, attempt: job.attempt, done: event == 1 };
+        }
+    }
+    return job;
+}
+
+@test
+fn late_reply() -> Unit {
+    let start = Job { owner: 0, attempt: 0, done: false };
+    let first = deliver(start, 0, 1, 0);
+    let idle = deliver(first, 2, 1, 1);
+    let second = deliver(idle, 0, 1, 0);
+    let late = deliver(second, 1, 1, 1);
+    assert(not late.done and late.owner == 1 and late.attempt == 2);
+    let finished = deliver(late, 1, 1, 2);
+    assert(finished.done and finished.owner == 0);
+    return ();
+}
