@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Write rules your coding agent must preserve. Try a verified job dispatcher, inspect the proof and run the worker race locally." />
   <title>Axiom — A language for verifiable software</title>
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -25,53 +26,101 @@
   </header>
 
   <main>
-    <!-- HERO -->
-    <div class="hero">
+    <div class="hero" id="dispatch">
       <div class="hero-split">
         <div>
           <span class="eyebrow">A programming language for AI agents</span>
-          <h1>Write the rule. Check every input.</h1>
-          <p class="lead">
-            Withdrawing $30 from $100 should leave exactly $70. Axiom uses a theorem prover to check that the same rule holds for every allowed balance and withdrawal.
-          </p>
+          <h1>Write the rule.<br>Check every input.</h1>
+          <p class="lead">Tell your agent what must stay true. Axiom checks the code against those promises for every allowed input. Its contract checker flags weaker guarantees for review.</p>
           <div class="hero-actions">
-            <a class="btn btn-primary" href="guide.html#quickstart">Try Axiom &rarr;</a>
-            <a class="btn btn-ghost" href="guide.html#agent-prompt">Start with an agent</a>
-            <a class="btn btn-ghost" href="llms.txt">Language reference</a>
+            <a class="btn btn-primary" href="guide.html#agent-prompt">Start with an agent &rarr;</a>
+            <a class="btn btn-ghost" href="guide.html#quickstart">Install Axiom</a>
           </div>
+          <p class="dispatch-links"><a href="llms.txt">Language reference</a> &nbsp;·&nbsp; <a href="agents.html">Agent benchmarks</a></p>
         </div>
-        <div class="pane">
-          <div class="pane-head">
-            <span>balance.ax</span>
-            <span class="pill ok">verified-release &bull; 3 proved</span>
+        <div class="dispatcher" aria-label="Job dispatcher demo" role="region">
+          <div class="dispatch-line"><strong>Dispatch</strong><span>JOB / 042</span></div>
+          <h2>Can a late reply finish the job?</h2>
+          <p>In this scenario, A times out and B takes over. A sends a late reply.</p>
+          <div class="workers">
+            <div id="worker-1"><b>A</b><span>Timed out</span></div>
+            <div id="worker-2" class="active"><b>B</b><span>Working</span></div>
           </div>
-          <pre><code>fn withdraw(balance: U64, amount: U64) -&gt; U64
-    requires (amount &lt;= balance)
-    ensures (result == balance - amount)
-    ensures (result &lt;= balance)
-{
-    return balance - amount;
-}</code></pre>
+          <div aria-live="polite" aria-atomic="true">
+            <div class="dispatch-line"><strong id="phase">Assigned to B</strong><span id="attempt">Attempt 2 / 3</span></div>
+            <p id="feedback">Only the worker holding the current ticket can finish.</p>
+          </div>
+          <div id="actions" hidden>
+            <button type="button" class="btn btn-primary" id="advance">Send A’s late reply &rarr;</button>
+            <button type="button" class="btn btn-ghost" id="reset">Reset</button>
+            <a href="#trace">Inspect run ↓</a>
+          </div>
+          <noscript>Enable JavaScript to replay the messages.</noscript>
+          <details id="manual">
+            <summary>Send your own messages</summary>
+            <form id="message">
+              <label>Worker<select id="worker"><option value="1">A</option><option value="2">B</option></select></label>
+              <label>Event<select id="event"><option value="0">Claim</option><option value="1">Finish</option><option value="2">Timeout</option></select></label>
+              <label>Ticket<select id="ticket"><option>0</option><option>1</option><option>2</option><option>3</option></select></label>
+              <button class="btn btn-ghost" type="submit">Send</button>
+            </form>
+            <p>Claim with ticket 0. Finish or time out with the attempt number. <button type="button" id="empty">Start empty</button></p>
+          </details>
         </div>
       </div>
     </div>
 
-    <section id="pipeline-section">
-      <h2>How to read a contract</h2>
-      <div class="cards">
-        <div class="card">
-          <h3>1. Which inputs are valid?</h3>
-          <p><code>requires</code> says the withdrawal must fit the balance. A caller must establish this before making the call.</p>
+    <section id="trace">
+      <span class="eyebrow">Inspect a run</span>
+      <h2>Which message changed the job?</h2>
+      <p class="lead">Select any step to compare the state before and after it. Try another message against the same starting state. The original run stays intact.</p>
+      <div class="trace-grid">
+        <div>
+          <p id="source">Demo messages</p>
+          <div id="history" aria-label="Message history" role="group"></div>
         </div>
-        <div class="card">
-          <h3>2. What must come back?</h3>
-          <p><code>ensures</code> gives the exact balance. A rule that only says the balance cannot increase would allow the function to return zero every time.</p>
-        </div>
-        <div class="card">
-          <h3>3. What happens after an edit?</h3>
-          <p>Run <code>axiomc check</code> to verify the code. Run <code>axiomc diff</code> to see whether a change also restricts inputs or weakens a promise.</p>
+        <div class="dispatcher">
+          <div class="dispatch-line"><strong>deliver()</strong><span id="decision"></span></div>
+          <div class="workers trace-pair"><div id="before"></div>→<div id="after"></div></div>
+          <p id="reason" aria-live="polite"></p>
+          <strong>What if this message arrived instead?</strong>
+          <form id="alternate"></form>
+          <p id="alternative" aria-live="polite"></p>
         </div>
       </div>
+      <details class="trace-import">
+        <summary>Inspect a local run</summary>
+        <p>From an Axiom checkout with the <a href="guide.html#quickstart">compiler built</a>, run the two workers and select the resulting file. Your browser compares every recorded state with the demo’s transition table. The file stays on your device.</p>
+        <pre><code>bash examples/dispatch/run.sh --trace &gt; job.trace</code></pre>
+        <label>Dispatch trace <input id="upload" type="file" accept=".trace,.txt"></label>
+        <p id="import-status" role="status"></p>
+      </details>
+    </section>
+
+    <section id="pipeline-section">
+      <span class="eyebrow">Inside Dispatch</span>
+      <h2>What if the same worker gets the retry?</h2>
+      <p class="lead">Checking the worker’s name alone would accept a late reply from its first attempt. Each new assignment also gets a ticket. The reply has to match both.</p>
+      <div class="pane">
+        <div class="pane-head"><a href="https://github.com/dawalama/axiom-lang/blob/main/examples/dispatch/job.ax">job.ax &nearr;</a><span class="pill ok">verified-release</span></div>
+        <pre><code>fn current(job: Job, worker: U64, ticket: U64) -&gt; Bool =
+    not job.done and job.owner == worker and <mark>job.attempt == ticket</mark>;</code></pre>
+      </div>
+      <div class="cards">
+        <div class="card">
+          <h3>What Axiom proves</h3>
+          <p>For every allowed message, the job can become complete only on a matching reply. No fourth attempt can start.</p>
+        </div>
+        <div class="card">
+          <h3>What the demo checks</h3>
+          <p>The browser replays the compiled program’s results. A separate model checks all 24 messages in each of 13 reachable states.</p>
+        </div>
+        <div class="card">
+          <h3>What the host handles</h3>
+          <p>Rust runs the workers and orders their messages. The proof covers one step at a time. It makes no promise about delivery or storage.</p>
+        </div>
+      </div>
+      <p><a href="https://github.com/dawalama/axiom-lang/tree/main/examples/dispatch">Run the worker race locally &rarr;</a></p>
     </section>
 
     <section id="demo">
@@ -252,6 +301,8 @@
     </footer>
   </main>
 
+  <script src="dispatch-states.js"></script>
+  <script src="dispatch.js"></script>
   <script>
     const choices = document.querySelectorAll('#demo button[aria-controls]');
     choices.forEach(button => {
