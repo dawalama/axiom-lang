@@ -1,0 +1,42 @@
+import "../lib/rank.ax";
+
+struct Quote { available: Bool, fee: U64, reliability: U64 }
+
+fn qualifies(q: Quote, minimum: U64) -> Bool =
+    q.available and q.reliability >= minimum;
+
+// Return 0 for the first carrier, 1 for the second, or 2 when neither qualifies.
+pub fn choose_quote(a: Quote, b: Quote, minimum: U64) -> U64
+    ensures (result <= 2)
+    ensures ((result == 2) == (not qualifies(a, minimum) and not qualifies(b, minimum)))
+    ensures ((result == 0) == (qualifies(a, minimum) and
+        (not qualifies(b, minimum) or a.fee < b.fee or
+            (a.fee == b.fee and a.reliability >= b.reliability))))
+{
+    let first = rank_offer(rank_empty(2), qualifies(a, minimum),
+        lowest(a.fee), highest(a.reliability), 0);
+    let winner = rank_offer(first, qualifies(b, minimum),
+        lowest(b.fee), highest(b.reliability), 1);
+    return winner.index;
+}
+
+@test
+fn cheaper_before_more_reliable() -> Unit {
+    let basic = Quote { available: true, fee: 9, reliability: 95 };
+    let premium = Quote { available: true, fee: 10, reliability: 99 };
+    assert(choose_quote(basic, premium, 95) == 0);
+    assert(choose_quote(basic, premium, 96) == 1);
+    assert(choose_quote(basic, premium, 100) == 2);
+    return ();
+}
+
+@test
+fn ties_and_extremes() -> Unit {
+    let a = Quote { available: true, fee: 18446744073709551615, reliability: 0 };
+    let b = Quote { available: true, fee: 18446744073709551615, reliability: 1 };
+    let unavailable = Quote { available: false, fee: 0, reliability: 18446744073709551615 };
+    assert(choose_quote(a, b, 0) == 1);
+    assert(choose_quote(b, b, 0) == 0);
+    assert(choose_quote(a, unavailable, 0) == 0);
+    return ();
+}

@@ -63,6 +63,7 @@ user interfaces in the host application.
 | Example | What to look for |
 | --- | --- |
 | [Stock catalog](examples/05_stock.ax) | Prove that a lookup returns the exact record you store. |
+| [Delivery quotes](examples/selection.ax) | Use the [ranking library](lib/rank.ax) and prove that price takes precedence over reliability among eligible carriers. |
 | [Dispatch](examples/dispatch/README.md) | Race two workers and [inspect a late reply](https://dawalama.github.io/axiom-lang/dispatch.html#trace) step by step. |
 | [Checkout](examples/checkout-app/README.md) | Call verified pricing and refund rules from Rust. |
 | [Job workflow](benchmarks/workflow-eval/axiom/workflow_v8.ax) | Limit retries and prevent duplicate completion. |

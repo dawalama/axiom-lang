@@ -53,6 +53,13 @@ jobs:
           for example in examples/*.ax; do
             cargo run -p axiom-cli -- check "$example" --profile=verified-release
           done
+      - name: Verify the ranking library and its caller
+        run: |
+          for source in lib/tests/rank.ax examples/selection.ax; do
+            target/debug/axiomc audit --contracts "$source"
+            target/debug/axiomc audit --mutations "$source" --profile=verified-release --limit=1000 --min-coverage=100
+            target/debug/axiomc test "$source" --profile=verified-release
+          done
       - name: Run Dispatch and compare its reachable transitions with the published demo
         run: |
           target/debug/axiomc audit --contracts examples/dispatch/job.ax

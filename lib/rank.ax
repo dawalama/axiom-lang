@@ -1,0 +1,47 @@
+// Smaller keys sort first. Use lowest or highest at the call site.
+struct RankKey { value: U64 }
+
+pub fn lowest(key: U64) -> RankKey
+    ensures (result.value == key)
+{
+    return RankKey { value: key };
+}
+
+pub fn highest(key: U64) -> RankKey
+    ensures (result.value == 18446744073709551615 - key)
+{
+    return RankKey { value: 18446744073709551615 - key };
+}
+
+// Compare the primary key, secondary key and index in order.
+struct Ranked { eligible: Bool, primary: U64, secondary: U64, index: U64 }
+
+pub fn rank_empty(fallback: U64) -> Ranked
+    ensures (not result.eligible and result.index == fallback)
+    ensures (result.primary == 0 and result.secondary == 0)
+{
+    return Ranked { eligible: false, primary: 0, secondary: 0, index: fallback };
+}
+
+fn rank_precedes(a: Ranked, b: Ranked) -> Bool =
+    a.eligible and (not b.eligible or a.primary < b.primary or
+        (a.primary == b.primary and (a.secondary < b.secondary or
+            (a.secondary == b.secondary and a.index < b.index))));
+
+// Keep the incumbent on a complete tie or when neither entry is eligible.
+pub fn rank_select(current: Ranked, candidate: Ranked) -> Ranked
+    ensures (result == current or result == candidate)
+    ensures (result.eligible == (current.eligible or candidate.eligible))
+    ensures (rank_precedes(candidate, current) or result == current)
+    ensures (not rank_precedes(candidate, current) or result == candidate)
+{
+    if (rank_precedes(candidate, current)) { return candidate; }
+    return current;
+}
+
+pub fn rank_offer(current: Ranked, eligible: Bool, primary: RankKey, secondary: RankKey, index: U64) -> Ranked
+    ensures (result.index == current.index or result.index == index)
+    ensures (result == rank_select(current, Ranked { eligible: eligible, primary: primary.value, secondary: secondary.value, index: index }))
+{
+    return rank_select(current, Ranked { eligible: eligible, primary: primary.value, secondary: secondary.value, index: index });
+}
