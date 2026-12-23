@@ -41,8 +41,6 @@ pub const KEYWORDS: &[&str] = &[
     "self",
     "region",
     "cap",
-    "own",
-    "borrow",
     "requires",
     "ensures",
     "if",
@@ -1043,11 +1041,13 @@ impl Parser {
         let start = self.peek().span;
         let id = self.next_id();
         let kind = match self.peek_tok().clone() {
-            Tok::Kw("own") | Tok::Kw("borrow") => {
-                let is_own = self.eat_kw("own").is_some();
-                if !is_own {
-                    self.bump();
-                }
+            // Region qualifiers are special only in a type followed by a region.
+            Tok::Ident(name)
+                if matches!(name.as_str(), "own" | "borrow")
+                    && matches!(self.peek_at(1), Tok::Punct("[")) =>
+            {
+                let is_own = name == "own";
+                self.bump();
                 self.expect_punct("[")?;
                 let (region, _) = self.expect_ident()?;
                 self.expect_punct("]")?;
@@ -2331,6 +2331,16 @@ mod tests {
                 assert!(t.predicate.is_some());
             }
             other => panic!("expected type alias, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn region_qualifiers_are_contextual() {
+        ok("fn sum(own: U64) -> U64 { let borrow = own; return borrow; }");
+        ok("fn f(region r, own: own[r] Str, borrow: borrow[r] Str) -> Unit { return (); }");
+        for ty in ["own[] Str", "borrow[r Str", "own[r]"] {
+            let result = parse(&format!("fn f(region r, x: {ty}) -> Unit {{ return (); }}"));
+            assert!(!result.diagnostics.is_empty(), "{ty}");
         }
     }
 

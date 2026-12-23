@@ -1,6 +1,6 @@
 # Dispatch
 
-[Try the worker race](https://dawalama.github.io/axiom-lang/index.html#dispatch) · [Inspect a run](https://dawalama.github.io/axiom-lang/index.html#trace)
+[Try the worker race](https://dawalama.github.io/axiom-lang/dispatch.html#dispatch) · [Inspect a run](https://dawalama.github.io/axiom-lang/dispatch.html#trace)
 
 Two workers compete for one job. The first worker times out and sends a late success after another assignment. Which result counts?
 
@@ -17,7 +17,7 @@ bash examples/dispatch/run.sh --trace > job.trace
 
 The [Rust host](dispatch.rs) runs two threads and serializes messages through a single mailbox. Either worker can win. The host sends a timeout, transfers ownership, stops the mailbox, and rebuilds it by replaying its in-memory log. It checks that the late reply leaves the second lease intact and that the second worker can finish.
 
-Open [the inspector](https://dawalama.github.io/axiom-lang/index.html#trace) or open `docs/index.html` locally and choose **Inspect a local run**. Each row after the `dispatch-v1` header contains the event, worker, ticket, resulting owner, attempt and completion flag. Worker 1 is A and 2 is B. Owner 0 means idle. The inspector checks the recorded outcomes before displaying the run. Its alternate message controls explore a different decision without rewriting history.
+Open [the inspector](https://dawalama.github.io/axiom-lang/dispatch.html#trace) or open `docs/dispatch.html` locally and choose **Inspect a local run**. Each row after the `dispatch-v1` header contains the event, worker, ticket, resulting owner, attempt and completion flag. Worker 1 is A and 2 is B. Owner 0 means idle. The inspector checks the recorded outcomes before displaying the run. Its alternate message controls explore a different decision without rewriting history.
 
 ## What the checks cover
 
@@ -31,3 +31,28 @@ bash examples/dispatch/run.sh --graph > /tmp/dispatch-states.js &&
 ```
 
 The model assumes one serialized stream per job and trusted worker identities. The host simulates timeouts. The example has no durable log, authentication or guarantee that external work executes only once. Traces contain application events and snapshots. They are separate from the aggregated metrics that `axiomc viz --metrics` reads.
+
+## Choose the next job
+
+[The scheduler](schedule.ax) chooses work before a worker claims it. Run a simulated photo workflow with and without a failed thumbnail.
+
+```sh
+bash examples/dispatch/run.sh --schedule
+bash examples/dispatch/run.sh --schedule --fail
+```
+
+Reading the photo unlocks two jobs. Making the thumbnail has higher priority than extracting colors. Publication needs both. If the thumbnail fails, color extraction still runs and publication stays blocked. The Rust driver simulates these outcomes without reading image files.
+
+For `schedule(n, states, edges, priorities)`, supply one to five jobs numbered from zero. The caller supplies one state and priority per job, with priorities from 0 to 9. Supply up to 25 pairs of valid IDs in a flat edge list. The pair `[a, b]` means job a needs job b. The caller is responsible for ID and element ranges.
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Pending on input, waiting on output |
+| 1 | Succeeded |
+| 2 | Failed |
+| 3 | Blocked by a failure anywhere upstream |
+| 4 | Ready |
+
+A cycle returns an empty list. Otherwise the output contains each job’s status followed by the highest-priority ready job ID, or `n` when none is ready. The smallest ID wins ties.
+
+The contracts check bounds, individual dependency updates, failure flags and the choice between two jobs. The [independent reference](../../benchmarks/agent-build-eval/scheduler_task.py) checks the complete scheduling result on finite cases. Run `python3 -B benchmarks/agent-build-eval/check_scheduler.py` from the repository root to compare them.

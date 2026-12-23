@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Write rules your coding agent must preserve. Try a verified job dispatcher, inspect the proof and run the worker race locally." />
+  <title>Dispatch — Inspect an Axiom program</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <div class="nav-inner">
+      <a class="brand" href="index.html">
+        <span class="brand-badge">Ax</span>
+        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.11.0</span></span>
+      </a>
+      <nav>
+        <a href="index.html">Overview</a>
+        <a href="guide.html">Developer guide</a>
+        <a href="benchmarks.html">Benchmarks</a>
+        <a href="audits.html">Audits</a>
+        <a href="roadmap.html">Readiness &amp; limits</a>
+        <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener" class="gh-link">GitHub &nearr;</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="hero" id="dispatch">
+      <div class="hero-split">
+        <div>
+          <span class="eyebrow">Dispatch · Interactive example</span>
+          <h1>Whose result counts?</h1>
+          <p class="lead">Two computers are making a thumbnail for the same photo. Computer A takes too long, so the app gives the work to B. Then A sends its image.</p>
+          <p>The rule is simple. Only the current assignment can finish the job. Try sending A’s result, then B’s.</p>
+          <p><a href="#pipeline-section">Read the Axiom rule ↓</a></p>
+        </div>
+        <div class="dispatcher" aria-label="Job dispatcher demo" role="region">
+          <div class="dispatch-line"><strong>Dispatch</strong><span>PHOTO / 042</span></div>
+          <h2>Which thumbnail will the app use?</h2>
+          <div class="workers">
+            <div id="worker-1"><b>A</b><span>Timed out</span></div>
+            <div id="worker-2" class="active"><b>B</b><span>Working</span></div>
+          </div>
+          <div aria-live="polite" aria-atomic="true">
+            <div class="dispatch-line"><strong id="phase">Assigned to B</strong><span id="attempt">Attempt 2 / 3</span></div>
+            <p id="feedback">B is working on the second attempt.</p>
+          </div>
+          <div id="actions" hidden>
+            <button type="button" class="btn btn-primary" id="advance">Send A’s late reply &rarr;</button>
+            <button type="button" class="btn btn-ghost" id="reset">Reset</button>
+            <a href="#trace">Inspect run ↓</a>
+          </div>
+          <noscript>Enable JavaScript to replay the messages.</noscript>
+          <details id="manual">
+            <summary>Send your own messages</summary>
+            <form id="message">
+              <label>Worker<select id="worker"><option value="1">A</option><option value="2">B</option></select></label>
+              <label>Event<select id="event"><option value="0">Claim</option><option value="1">Finish</option><option value="2">Timeout</option></select></label>
+              <label>Ticket<select id="ticket"><option>0</option><option>1</option><option>2</option><option>3</option></select></label>
+              <button class="btn btn-ghost" type="submit">Send</button>
+            </form>
+            <p>Claim with ticket 0. Finish or time out with the attempt number. <button type="button" id="empty">Start empty</button></p>
+          </details>
+        </div>
+      </div>
+    </div>
+
+    <section id="trace">
+      <span class="eyebrow">Inspect a run</span>
+      <h2>Which message changed the job?</h2>
+      <p class="lead">Each assignment has a numbered ticket. The first is #1 and the second is #2. Select a step to see what changed. Try another message against the same starting state. The original run stays intact.</p>
+      <div class="trace-grid">
+        <div>
+          <p id="source">Demo messages</p>
+          <div id="history" aria-label="Message history" role="group"></div>
+        </div>
+        <div class="dispatcher">
+          <div class="dispatch-line"><strong>deliver()</strong><span id="decision"></span></div>
+          <div class="workers trace-pair"><div id="before"></div>→<div id="after"></div></div>
+          <p id="reason" aria-live="polite"></p>
+          <strong>What if this message arrived instead?</strong>
+          <form id="alternate"></form>
+          <p id="alternative" aria-live="polite"></p>
+        </div>
+      </div>
+      <details class="trace-import">
+        <summary>Inspect a local run</summary>
+        <p>From an Axiom checkout with the <a href="guide.html#quickstart">compiler built</a>, run the two workers and select the resulting file. Your browser compares every recorded state with the demo’s transition table. The file stays on your device.</p>
+        <pre><code>bash examples/dispatch/run.sh --trace &gt; job.trace</code></pre>
+        <label>Dispatch trace <input id="upload" type="file" accept=".trace,.txt"></label>
+        <p id="import-status" role="status"></p>
+      </details>
+    </section>
+
+    <section id="pipeline-section">
+      <span class="eyebrow">Inside Dispatch</span>
+      <h2>What if A gets a second try?</h2>
+      <p class="lead">Checking the computer’s name alone would accept an old result from A. Each new assignment also gets a ticket. The reply has to match both.</p>
+      <div class="pane">
+        <div class="pane-head"><a href="https://github.com/dawalama/axiom-lang/blob/main/examples/dispatch/job.ax">job.ax &nearr;</a><span class="pill ok">verified-release</span></div>
+        <pre><code>fn current(job: Job, worker: U64, ticket: U64) -&gt; Bool =
+    not job.done and job.owner == worker and <mark>job.attempt == ticket</mark>;</code></pre>
+      </div>
+      <div class="cards">
+        <div class="card">
+          <h3>What Axiom proves</h3>
+          <p>For every allowed message, the job can become complete only on a matching reply. No fourth attempt can start.</p>
+        </div>
+        <div class="card">
+          <h3>What the demo checks</h3>
+          <p>The browser replays the compiled program’s results. A separate model checks all 24 messages in each of 13 reachable states.</p>
+        </div>
+        <div class="card">
+          <h3>What the host handles</h3>
+          <p>Rust runs the workers and orders their messages. The proof covers one step at a time. It makes no promise about delivery or storage.</p>
+        </div>
+      </div>
+      <p><a href="https://github.com/dawalama/axiom-lang/tree/main/examples/dispatch">Run the worker race locally &rarr;</a></p>
+    </section>
+
+    <section id="schedule">
+      <span class="eyebrow">Run the scheduler</span>
+      <h2>When is it safe to publish the photo?</h2>
+      <p class="lead">Publishing has the highest priority. It still has to wait for both the thumbnail and the color palette. If the thumbnail fails, the app can finish extracting colors, but it must keep the photo unpublished.</p>
+      <p>The <a href="https://github.com/dawalama/axiom-lang/blob/main/examples/dispatch/schedule.ax">scheduler</a> decides which job can start. The dispatcher above decides which worker can finish one job. Run the scheduler simulation from the repository root after <a href="guide.html#quickstart">building Axiom</a>.</p>
+      <pre><code>bash examples/dispatch/run.sh --schedule
+bash examples/dispatch/run.sh --schedule --fail</code></pre>
+      <p>The second command simulates a failed thumbnail. Look for <code>Publish</code> changing from <code>waiting</code> to <code>blocked</code>.</p>
+    </section>
+
+    <footer>
+      <span>Axiom v0.11.0 &bull; Apache-2.0 &bull; <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener">github.com/dawalama/axiom-lang</a></span>
+      <span><a href="https://github.com/dawalama/axiom-lang/actions/workflows/ci.yml">Continuous integration</a></span>
+    </footer>
+  </main>
+
+  <script src="dispatch-states.js"></script>
+  <script src="dispatch.js"></script>
+</body>
+</html>

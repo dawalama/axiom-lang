@@ -136,8 +136,8 @@
     history.push([old, event, worker, ticket, state]);
     renderHistory("Interactive run");
     const outcome = state === old ? "Ignored" : "Accepted";
-    show(guided ? (step === 1 ? outcome + ". A’s ticket expired. B still owns the job."
-      : outcome + ". B’s ticket matches the current attempt.")
+    show(guided ? (step === 1 ? outcome + ". A’s assignment expired. B is still working."
+      : outcome + ". The app uses B’s thumbnail.")
       : outcome + " · Worker " + names[worker] + " · " + verbs[event] + " · ticket " + ticket);
   }
 
@@ -154,7 +154,7 @@
     renderHistory("Demo");
     el("message").reset();
     el("manual").open = false;
-    show("Only the worker holding the current ticket can finish.");
+    show("B is working on the second attempt.");
   }
 
   el("advance").onclick = () => {
