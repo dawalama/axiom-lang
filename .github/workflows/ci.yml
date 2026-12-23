@@ -58,6 +58,8 @@ jobs:
           target/debug/axiomc audit --contracts examples/dispatch/job.ax
           target/debug/axiomc audit --contracts examples/dispatch/schedule.ax --unique=replace
           target/debug/axiomc audit --contracts examples/04_median.ax --unique=median
+          target/debug/axiomc audit --mutations examples/dispatch/schedule.ax --limit=1000 --min-coverage=100
+          target/debug/axiomc audit --mutations benchmarks/rdc-audit/orchestrator_claim_scoped.ax --limit=1000 --min-coverage=100
           python3 -B benchmarks/agent-build-eval/check_scheduler.py
           bash examples/dispatch/run.sh --trace > "$RUNNER_TEMP/job.trace"
           bash examples/dispatch/run.sh --graph > "$RUNNER_TEMP/dispatch-states.js"

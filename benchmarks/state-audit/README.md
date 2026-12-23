@@ -1,6 +1,6 @@
 # XState, Python graphlib and Go CSV
 
-Axiom 0.11.0 with Z3 5.5.0 proves 114 obligations under `verified-release`. The audit kills 27/27 mutants. No proof or mutation check is inconclusive.
+Axiom 0.11.0 with Z3 5.5.0 proves 122 obligations under `verified-release`. The audit kills 47/47 mutants. No proof or mutation check is inconclusive.
 
 | Source | Comparison unit | Matches |
 | --- | --- | ---: |

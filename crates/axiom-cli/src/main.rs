@@ -2066,6 +2066,7 @@ struct AstMutantSite {
 enum MutationKind {
     FlipBinOp(axiom_ast::BinOp),
     FlipBool(bool),
+    NegateGuard,
     PerturbInt(u64),
     ReturnErr,
 }
@@ -2100,14 +2101,14 @@ fn collect_mutants_stmt(fn_name: &str, stmt: &axiom_ast::Stmt, out: &mut Vec<Ast
             then_block,
             else_block,
         } => {
-            collect_mutants_expr(fn_name, cond, out);
+            collect_guard_mutants(fn_name, cond, out);
             collect_mutants_block(fn_name, then_block, out);
             if let Some(eb) = else_block {
                 collect_mutants_block(fn_name, eb, out);
             }
         }
         StmtKind::While { cond, body, .. } => {
-            collect_mutants_expr(fn_name, cond, out);
+            collect_guard_mutants(fn_name, cond, out);
             collect_mutants_block(fn_name, body, out);
         }
         StmtKind::For { body, .. } | StmtKind::Region { body, .. } => {
@@ -2122,6 +2123,41 @@ fn collect_mutants_stmt(fn_name: &str, stmt: &axiom_ast::Stmt, out: &mut Vec<Ast
     }
 }
 
+// A condition is Boolean by construction after the baseline type check.
+// Descend through logical operators only. Comparison operands and call
+// arguments can have arbitrary types and keep their ordinary mutations.
+fn collect_guard_mutants(fn_name: &str, expr: &axiom_ast::Expr, out: &mut Vec<AstMutantSite>) {
+    use axiom_ast::{BinOp, ExprKind, UnOp};
+    match &expr.kind {
+        ExprKind::Binary {
+            op: BinOp::And | BinOp::Or,
+            left,
+            right,
+        } => {
+            collect_guard_mutants(fn_name, left, out);
+            collect_guard_mutants(fn_name, right, out);
+        }
+        ExprKind::Paren { inner }
+        | ExprKind::Unary {
+            op: UnOp::Not,
+            expr: inner,
+        } => collect_guard_mutants(fn_name, inner, out),
+        ExprKind::Ident { .. }
+        | ExprKind::Field { .. }
+        | ExprKind::Call { .. }
+        | ExprKind::Index { .. } => {
+            out.push(AstMutantSite {
+                fn_name: fn_name.to_owned(),
+                node_id: expr.id,
+                description: format!("negate guard `{}`", expr.to_source()),
+                kind: MutationKind::NegateGuard,
+            });
+            collect_mutants_expr(fn_name, expr, out);
+        }
+        _ => collect_mutants_expr(fn_name, expr, out),
+    }
+}
+
 fn collect_mutants_expr(fn_name: &str, expr: &axiom_ast::Expr, out: &mut Vec<AstMutantSite>) {
     use axiom_ast::{BinOp, ExprKind};
     match &expr.kind {
@@ -2130,7 +2166,7 @@ fn collect_mutants_expr(fn_name: &str, expr: &axiom_ast::Expr, out: &mut Vec<Ast
             then_value,
             else_value,
         } => {
-            collect_mutants_expr(fn_name, cond, out);
+            collect_guard_mutants(fn_name, cond, out);
             collect_mutants_expr(fn_name, then_value, out);
             collect_mutants_expr(fn_name, else_value, out);
         }
@@ -2250,6 +2286,17 @@ fn apply_mutant_expr(expr: &mut axiom_ast::Expr, site: &AstMutantSite) -> bool {
                     return true;
                 }
             }
+            MutationKind::NegateGuard => {
+                // Each clone receives one edit. Parser IDs grow from 1 and
+                // next_id is above every allocated ID, including imports.
+                let mut inner = expr.clone();
+                inner.id = axiom_ast::NodeId::MAX;
+                expr.kind = axiom_ast::ExprKind::Unary {
+                    op: axiom_ast::UnOp::Not,
+                    expr: Box::new(inner),
+                };
+                return true;
+            }
             MutationKind::FlipBool(v) => {
                 expr.kind = axiom_ast::ExprKind::BoolLit { value: *v };
                 return true;
@@ -2260,7 +2307,7 @@ fn apply_mutant_expr(expr: &mut axiom_ast::Expr, site: &AstMutantSite) -> bool {
             }
             MutationKind::ReturnErr => {
                 let err_str = axiom_ast::Expr {
-                    id: expr.id + 100_000,
+                    id: axiom_ast::NodeId::MAX,
                     span: expr.span,
                     kind: axiom_ast::ExprKind::StrLit {
                         value: "mutant".to_string(),
@@ -2467,6 +2514,7 @@ fn cmd_audit(args: &[String]) -> i32 {
 
     let mut functions_total = 0usize;
     let mut functions_with_specs = 0usize;
+    let mut no_sites = Vec::new();
     let mut groups = Vec::new();
     for item in &program.items {
         if let axiom_ast::Item::Fn(f) = item {
@@ -2478,6 +2526,8 @@ fn cmd_audit(args: &[String]) -> i32 {
                     collect_mutants_block(&f.name, &f.body, &mut sites);
                     if !sites.is_empty() {
                         groups.push(sites.into_iter());
+                    } else {
+                        no_sites.push(&f.name);
                     }
                 }
             }
@@ -2552,7 +2602,10 @@ fn cmd_audit(args: &[String]) -> i32 {
                         5_000,
                         strict,
                         strict,
-                        axiom_smt::ProofMode::Standard(Some(&proofs)),
+                        axiom_smt::ProofMode::Mutant {
+                            proofs: &proofs,
+                            function: &site.fn_name,
+                        },
                     );
                     let status = if outcome.has_errors() {
                         use axiom_ast::FailureKind;
@@ -2633,6 +2686,7 @@ fn cmd_audit(args: &[String]) -> i32 {
             "functions_total": functions_total,
             "functions_with_specs": functions_with_specs,
             "functions_with_mutants": functions_eligible,
+            "specified_without_mutants": no_sites,
             "functions_mutated": functions_eligible.min(limit),
             "mutants_skipped": skipped,
             "mutants_total": total,
@@ -2653,6 +2707,16 @@ fn cmd_audit(args: &[String]) -> i32 {
         println!(
             "axiomc audit --mutations ({file}): {killed}/{total} killed ({killed_by_contract} contract, {killed_by_safety} safety/type, {inconclusive} inconclusive; {pct_str} spec coverage; {functions_with_specs}/{functions_total} functions specified)"
         );
+        if !no_sites.is_empty() {
+            println!(
+                "  No generated mutations for specified functions: {}",
+                no_sites
+                    .iter()
+                    .map(|s| s.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
         if skipped > 0 {
             println!(
                 "  Sampled {total} of {eligible} mutations across {} of {functions_eligible} eligible functions. Use --limit {eligible} to run all.",

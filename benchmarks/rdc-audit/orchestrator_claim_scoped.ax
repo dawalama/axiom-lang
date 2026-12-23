@@ -28,6 +28,14 @@ fn repository_claim_next(queue: Queue, assigned_to: Project) -> TaskId
 }
 
 pub fn assign_one(queue: Queue) -> Assignment
+    ensures (result.claimed == result.spawned)
+    ensures ((result.claimed == TaskId::First) ==
+        (queue.running < queue.max_concurrent and queue.first_pending and not queue.first_project_busy))
+    ensures ((result.claimed == TaskId::Second) ==
+        (queue.running < queue.max_concurrent and (not queue.first_pending or queue.first_project_busy)
+            and queue.second_pending and not queue.second_project_busy))
+    ensures (result.spawned != TaskId::First or result.spawn_project == Project::Alpha)
+    ensures (result.spawned != TaskId::Second or result.spawn_project == Project::Beta)
     ensures (queue.running < queue.max_concurrent or (result.claimed == TaskId::NoTask and result.spawned == TaskId::NoTask))
     ensures (not (queue.first_pending and queue.second_pending and queue.first_project_busy and not queue.second_project_busy and queue.running < queue.max_concurrent) or (result.claimed == TaskId::Second and result.spawned == TaskId::Second and result.spawn_project == Project::Beta))
 {
