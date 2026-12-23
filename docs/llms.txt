@@ -170,6 +170,7 @@ directly. Generated guards have no editable source span.
   `axiomc diff base.ax head.ax --format=json`
   Require `comparison_complete: true` and a matching exit status. An incomplete comparison blocks the gate.
 - Mutation coverage counts kills over all attempted mutants. Inconclusive results fail strict and threshold gates. Inspect inconclusive_mutants and surviving_mutants separately for function, ast_node_id and mutation.
+  Each mutant is type-checked and its obligations regenerated. Reuse is local to one audit and requires a successful baseline and exact equality of the SMT declarations, ordered path assumptions and goal.
   Only non-test functions with ensures contribute sites. Default --limit 50. When capped, sample one site per function per round in source order. JSON functions_mutated counts sampled functions out of functions_with_mutants. A partial sample reports warning unless a gate fails. Gates apply to attempted mutants. For all generated sites, rerun with --limit N where N = mutants_total + mutants_skipped and confirm mutants_skipped == 0.
   `axiomc audit --mutations file.ax --profile=verified-release --min-coverage=95 --fail-on-survivors --format=json`
 - Function edits (JSON stdout, require exit 0 and the expected status):

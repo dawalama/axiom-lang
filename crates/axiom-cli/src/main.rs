@@ -339,6 +339,26 @@ fn check_program(
     strict_termination: bool,
     prove_overflow: bool,
 ) -> CheckOutcome {
+    check_program_with_proofs(
+        program,
+        file,
+        no_proofs,
+        timeout_ms,
+        strict_termination,
+        prove_overflow,
+        None,
+    )
+}
+
+fn check_program_with_proofs(
+    program: &Program,
+    file: &str,
+    no_proofs: bool,
+    timeout_ms: u64,
+    strict_termination: bool,
+    prove_overflow: bool,
+    proofs: Option<&axiom_smt::AuditProofs>,
+) -> CheckOutcome {
     let mut outcome = CheckOutcome {
         diagnostics: Vec::new(),
         proved: 0,
@@ -366,7 +386,13 @@ fn check_program(
             prove_overflow,
             require_solver: true,
         };
-        let verification = axiom_smt::verify(program, &typed.program, &typed.expr_types, &options);
+        let verification = axiom_smt::verify_with_audit_proofs(
+            program,
+            &typed.program,
+            &typed.expr_types,
+            &options,
+            proofs,
+        );
         outcome.proved = verification.proved;
         outcome.failed = verification.failed;
         outcome.unknown = verification.unknown;
@@ -2366,7 +2392,9 @@ fn cmd_audit(args: &[String]) -> i32 {
     };
 
     let strict = profile == "verified-release";
-    let baseline = check_program(&program, &file, false, 5_000, strict, strict);
+    let proofs = axiom_smt::AuditProofs::default();
+    let baseline =
+        check_program_with_proofs(&program, &file, false, 5_000, strict, strict, Some(&proofs));
     if baseline.has_errors() {
         report(&baseline, &file, format_json);
         return 1;
@@ -2452,7 +2480,15 @@ fn cmd_audit(args: &[String]) -> i32 {
                         local.push((idx, MutantOutcome::Inconclusive));
                         continue;
                     }
-                    let outcome = check_program(&mutated, &file, false, 5_000, strict, strict);
+                    let outcome = check_program_with_proofs(
+                        &mutated,
+                        &file,
+                        false,
+                        5_000,
+                        strict,
+                        strict,
+                        Some(&proofs),
+                    );
                     let status = if outcome.has_errors() {
                         use axiom_ast::FailureKind;
                         let mut status = MutantOutcome::SafetyKill;
