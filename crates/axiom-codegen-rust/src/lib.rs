@@ -30,7 +30,7 @@ pub fn generate(
     checked: &CheckedProgram,
     expr_types: &axiom_types::Core,
 ) -> GeneratedSource {
-    let mut generator = Generator::new(checked, expr_types, false);
+    let mut generator = Generator::new(program, checked, expr_types, false);
     generator.generate_program(program);
     GeneratedSource {
         main_rs: generator.out,
@@ -42,7 +42,7 @@ pub fn generate_lib(
     checked: &CheckedProgram,
     expr_types: &axiom_types::Core,
 ) -> GeneratedLib {
-    let mut generator = Generator::new(checked, expr_types, true);
+    let mut generator = Generator::new(program, checked, expr_types, true);
     generator.generate_program(program);
     let index_dts = generate_ts_declarations(program, checked, &generator.wrappers);
     GeneratedLib {
@@ -56,7 +56,7 @@ pub fn generate_test_runner(
     checked: &CheckedProgram,
     expr_types: &axiom_types::Core,
 ) -> GeneratedSource {
-    let mut generator = Generator::new(checked, expr_types, false);
+    let mut generator = Generator::new(program, checked, expr_types, false);
     generator.generate_test_program(program);
     GeneratedSource {
         main_rs: generator.out,
@@ -70,13 +70,19 @@ struct Generator<'a> {
     indent: usize,
     lib_mode: bool,
     wrappers: HashSet<String>,
+    private_helpers: HashSet<String>,
     cap_names: HashMap<String, String>,
     region_kinds: HashMap<String, bool>,
     self_name: Option<String>,
 }
 
 impl<'a> Generator<'a> {
-    fn new(checked: &'a CheckedProgram, expr_types: &'a axiom_types::Core, lib_mode: bool) -> Self {
+    fn new(
+        program: &Program,
+        checked: &'a CheckedProgram,
+        expr_types: &'a axiom_types::Core,
+        lib_mode: bool,
+    ) -> Self {
         Self {
             checked,
             expr_types,
@@ -84,6 +90,11 @@ impl<'a> Generator<'a> {
             indent: 0,
             lib_mode,
             wrappers: HashSet::new(),
+            private_helpers: program
+                .functions()
+                .filter(|f| !f.is_pub && f.name != "main")
+                .map(|f| f.name.clone())
+                .collect(),
             cap_names: HashMap::new(),
             region_kinds: HashMap::new(),
             self_name: None,
@@ -502,7 +513,7 @@ impl<'a> Generator<'a> {
         };
         let ret = type_from_expr(self.checked, &f.ret);
         let ret_rust = self.rust_type(&ret);
-        let params = self.rust_params(&f.params);
+        let params = self.rust_params(f);
         let exported = self.lib_mode && f.is_pub;
         let vis = if exported { "pub " } else { "" };
         let guards = if exported {
@@ -517,6 +528,23 @@ impl<'a> Generator<'a> {
         self.indent += 1;
         for (cond, msg) in &guards {
             self.line(&format!("assert!({cond}, {msg:?});"));
+        }
+        // A reassigned parameter needs its own value, even inside a branch.
+        let mut assigned = HashSet::new();
+        axiom_ast::collect_assigned(&f.body, &mut assigned);
+        for param in &f.params {
+            if let Param::Value { name, ty, .. } = param {
+                if assigned.contains(name) {
+                    let id = rust_ident(name);
+                    let value =
+                        if self.borrows_collection(&f.name, &type_from_expr(self.checked, ty)) {
+                            format!("{id}.clone()")
+                        } else {
+                            id.clone()
+                        };
+                    self.line(&format!("let mut {id} = {value};"));
+                }
+            }
         }
         self.block(&f.body);
         self.indent -= 1;
@@ -628,13 +656,32 @@ impl<'a> Generator<'a> {
         guards
     }
 
-    fn rust_params(&mut self, params: &[Param]) -> Vec<String> {
+    // Private helpers can borrow collections until
+    // a value is actually needed. Exported signatures stay owned.
+    fn borrows_collection(&self, function: &str, ty: &Type) -> bool {
+        self.private_helpers.contains(function)
+            && matches!(
+                self.checked.resolve_named(ty),
+                Type::List(_) | Type::Map(_, _)
+            )
+    }
+
+    fn rust_params(&mut self, f: &FnDecl) -> Vec<String> {
         let mut out = Vec::new();
-        for param in params {
+        for param in &f.params {
             match param {
                 Param::Value { name, ty, .. } => {
                     let ty = type_from_expr(self.checked, ty);
-                    out.push(format!("{}: {}", rust_ident(name), self.rust_type(&ty)));
+                    let prefix = if self.borrows_collection(&f.name, &ty) {
+                        "&"
+                    } else {
+                        ""
+                    };
+                    out.push(format!(
+                        "{}: {prefix}{}",
+                        rust_ident(name),
+                        self.rust_type(&ty)
+                    ));
                 }
                 Param::Region { name, .. } => {
                     self.region_kinds.insert(name.clone(), true);
@@ -704,6 +751,32 @@ impl<'a> Generator<'a> {
         }
     }
 
+    // The old value is discarded only in a direct self-assignment. Rust's
+    // method call evaluates the arguments before mutating the collection,
+    // including arguments that read the old value.
+    fn collection_update(&mut self, name: &str, value: &Expr) -> Option<String> {
+        let Op::Builtin(op, args) = self.expr_types.get(&value.id)?.operation(value)? else {
+            return None;
+        };
+        let first = args.first()?;
+        let Op::Ident(source) = self.expr_types.get(&first.id)?.operation(first)? else {
+            return None;
+        };
+        if source != name {
+            return None;
+        }
+        let target = rust_ident(name);
+        match (op, args) {
+            (Builtin::ListPush, [_, item]) => Some(format!("{target}.push({});", self.expr(item))),
+            (Builtin::MapInsert, [_, key, item]) => Some(format!(
+                "{target}.insert({}, {});",
+                self.expr(key),
+                self.expr(item)
+            )),
+            _ => None,
+        }
+    }
+
     fn stmt(&mut self, stmt: &Stmt) {
         match &stmt.kind {
             StmtKind::Let { name, ty, init } => {
@@ -717,6 +790,10 @@ impl<'a> Generator<'a> {
                 self.line(&format!("let mut {}: {rust} = {value};", rust_ident(name)));
             }
             StmtKind::Assign { name, value } => {
+                if let Some(update) = self.collection_update(name, value) {
+                    self.line(&update);
+                    return;
+                }
                 let value = self.expr(value);
                 self.line(&format!("{} = {value};", rust_ident(name)));
             }
@@ -1010,9 +1087,13 @@ impl<'a> Generator<'a> {
             let mut value_index = 0;
             for param in &sig.params {
                 match param {
-                    ParamInfo::Value { .. } => {
+                    ParamInfo::Value { ty, .. } => {
                         if let Some(arg) = args.get(value_index) {
-                            rendered_args.push(self.expr(arg));
+                            if self.borrows_collection(name, ty) {
+                                rendered_args.push(format!("&({})", self.read_operand(arg)));
+                            } else {
+                                rendered_args.push(self.expr(arg));
+                            }
                         }
                         value_index += 1;
                     }
@@ -1039,8 +1120,43 @@ impl<'a> Generator<'a> {
         "compile_error!(\"missing function signature\")".into()
     }
 
+    // In a borrowing position, read a place directly. Other expressions
+    // still evaluate once, producing an owned temporary when necessary.
+    fn read_operand(&mut self, expr: &Expr) -> String {
+        match self
+            .expr_types
+            .get(&expr.id)
+            .and_then(|e| e.operation(expr))
+        {
+            Some(Op::Ident(name)) if name != "self" => rust_ident(name),
+            Some(Op::Field(base, field)) => {
+                format!("{}.{}", self.read_operand(base), rust_ident(field))
+            }
+            _ => self.expr(expr),
+        }
+    }
+
     fn builtin_call(&mut self, builtin: Builtin, args: &[Expr]) -> String {
-        let rendered: Vec<String> = args.iter().map(|arg| self.expr(arg)).collect();
+        let rendered: Vec<String> = args
+            .iter()
+            .enumerate()
+            .map(|(i, arg)| {
+                if i == 0
+                    && matches!(
+                        builtin,
+                        Builtin::ListLen
+                            | Builtin::ListGet
+                            | Builtin::MapLen
+                            | Builtin::MapGet
+                            | Builtin::MapContains
+                    )
+                {
+                    self.read_operand(arg)
+                } else {
+                    self.expr(arg)
+                }
+            })
+            .collect();
         let a = rendered.first().map(String::as_str).unwrap_or("");
         match builtin {
             Builtin::Utf8Len | Builtin::StrLen => format!("axiom_rt::utf8_len(&{a})"),
@@ -1085,7 +1201,7 @@ impl<'a> Generator<'a> {
             Builtin::ListPush => format!("{{ let mut __v = {a}; __v.push({}); __v }}", rendered[1]),
             // A U64 index can exceed usize on Wasm32. Never wrap to an earlier item.
             Builtin::ListGet => format!(
-                "(match ({a}, usize::try_from({})) {{ (xs, Ok(i)) => xs.get(i).cloned(), _ => None }})",
+                "(match (&({a}), usize::try_from({})) {{ (xs, Ok(i)) => xs.get(i).cloned(), _ => None }})",
                 rendered[1]
             ),
             Builtin::ListRemoveAt => format!(
@@ -1404,6 +1520,35 @@ fn parse_both(a: Bytes, b: Bytes, cap clk: Clock) -> Result[U64, Str] {
         );
         assert!(code.contains("axiom_rt::parse_u64_bytes(&a.clone())?"));
         assert!(code.contains("clk.now_unix_secs()"));
+    }
+
+    #[test]
+    fn collection_reads_borrow_but_owned_results_and_distinct_updates_clone() {
+        let code = generate_source(
+            r#"
+struct Batch { items: List[U64] }
+fn read(xs: List[U64], m: Map[U64, U64]) -> Option[U64] {
+    if (map_contains(m, list_len(xs))) { return map_get(m, map_len(m)); }
+    return list_get(xs, 0);
+}
+pub fn inspect(batch: Batch, index: Map[U64, U64]) -> Option[U64] {
+    return read(batch.items, index);
+}
+fn extend(xs: List[U64]) -> List[U64] {
+    let ys: List[U64] = list_push(xs, 1);
+    ys = list_push(ys, list_len(ys));
+    return ys;
+}
+"#,
+        );
+        let (readers, writer) = code.split_once("fn extend").unwrap();
+        assert!(readers.contains("fn read(xs: &Vec<u64>, m: &std::collections::BTreeMap"));
+        assert!(readers.contains("fn inspect(batch: Batch, index: std::collections::BTreeMap"));
+        assert!(!readers.contains(".clone()"), "{readers}");
+        assert!(readers.contains("m.get(") && readers.contains(".cloned()"));
+        assert!(writer.contains("xs.clone()"));
+        assert!(writer.contains("ys.push("));
+        assert!(!writer.contains("let mut __v = ys.clone()"));
     }
 
     #[test]

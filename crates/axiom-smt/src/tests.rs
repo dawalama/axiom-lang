@@ -2676,3 +2676,33 @@ fn audit_rechecks_callers_after_helper_body_changes() {
         assert_eq!(result.has_errors(), changed, "{:?}", result.diagnostics);
     }
 }
+
+#[test]
+fn postconditions_use_input_values_after_parameter_assignment() {
+    if skip_without_z3() {
+        return;
+    }
+    let bad = verify_source(
+        r#"
+fn overwrite(x: U64) -> U64 ensures (result == x) {
+    x = 0;
+    return x;
+}
+"#,
+    );
+    assert!(
+        bad.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+        "{:?}",
+        bad.diagnostics
+    );
+    let good = verify_source(
+        r#"
+fn keep(x: U64) -> U64 ensures (result == x) {
+    let original = x;
+    x = 0;
+    return original;
+}
+"#,
+    );
+    assert!(!good.has_errors(), "{:?}", good.diagnostics);
+}

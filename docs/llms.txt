@@ -12,7 +12,8 @@ Start from the caller’s requirements. Use `requires` for the valid input domai
 `ensures` for the observable outcome. For each allowed input, ask whether two different
 answers could satisfy the contract. If only one should be valid, specify what selects it.
 For a state change, include what stays unchanged. For a fallible operation, specify
-when it succeeds and what each outcome contains.
+when it succeeds and what each outcome contains. Parameter names in `ensures` refer
+to the values supplied by the caller, even after reassignment in the body.
 
 ## 1. Syntax
 
@@ -115,6 +116,9 @@ directly. Generated guards have no editable source span.
 - Strings & Bytes: `utf8_len(s: Str) -> U64`, `int_to_str(n: I64) -> Str`, `u64_to_str(n: U64) -> Str`,
   `bytes_len(b: Bytes) -> U64`, `bytes_get(b: Bytes, i: U64) -> Option[U8]`, `bytes_slice(b: Bytes, start: U64, end: U64) -> Option[Bytes]`,
   `parse_u64_bytes(b: Bytes) -> Result[U64, Str]`. Compare strings with `a == b` or `a != b`.
+- Lists and maps have value semantics. When building a collection in a loop, use
+  `xs = list_push(xs, item);` or `m = map_insert(m, key, item);`. The Rust backend
+  reuses the local collection for these updates. Previously saved values stay unchanged.
 - Lists: `list_new() -> List[T]`, `list_push(xs: List[T], v: T) -> List[T]`,
   `list_get(xs: List[T], i: U64) -> Option[T]`, `list_len(xs: List[T]) -> U64`. Empty lists have length zero.
   A push preserves prior items and appends at the old length when growth fits U64. Out-of-range lookup returns `None`.

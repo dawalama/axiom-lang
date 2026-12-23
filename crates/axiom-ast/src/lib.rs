@@ -268,6 +268,36 @@ pub struct Block {
     pub stmts: Vec<Stmt>,
 }
 
+/// Collect names assigned anywhere in this block, including nested branches.
+pub fn collect_assigned(block: &Block, out: &mut std::collections::HashSet<String>) {
+    for stmt in &block.stmts {
+        match &stmt.kind {
+            StmtKind::Assign { name, .. } => {
+                out.insert(name.clone());
+            }
+            StmtKind::If {
+                then_block,
+                else_block,
+                ..
+            } => {
+                collect_assigned(then_block, out);
+                if let Some(block) = else_block {
+                    collect_assigned(block, out);
+                }
+            }
+            StmtKind::While { body, .. } => collect_assigned(body, out),
+            StmtKind::For { body, .. } => collect_assigned(body, out),
+            StmtKind::Match { arms, .. } => {
+                for arm in arms {
+                    collect_assigned(&arm.body, out);
+                }
+            }
+            StmtKind::Region { body, .. } => collect_assigned(body, out),
+            _ => {}
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Stmt {
     pub id: NodeId,
