@@ -47,7 +47,7 @@ jobs:
           python3 -B check_audit_report.py
       - name: Check agent benchmark baselines and behavioral oracles
         working-directory: benchmarks/agent-build-eval
-        run: python3 -B -m unittest test_pilot.Baseline test_pilot.Oracles test_pilot.FixedRules test_lru.PilotGuards test_intervals.Transfer test_sequence.Sequence test_decisions test_scheduler test_resolver test_search test_calendar_task test_openrouter test_artifacts test_ledger_adapter
+        run: python3 -B -m unittest test_pilot.Baseline test_pilot.Oracles test_pilot.FixedRules test_lru.PilotGuards test_intervals.Transfer test_sequence.Sequence test_decisions test_scheduler test_workflow test_workflow_host test_resolver test_search test_calendar_task test_openrouter test_artifacts test_ledger_adapter
       - name: Check examples (verified-release)
         run: |
           for example in examples/*.ax; do
