@@ -1858,6 +1858,20 @@ fn mutation_report(source: &str, flags: &[&str], success: bool) -> serde_json::V
 }
 
 #[test]
+fn audit_without_mutants_has_no_coverage_and_fails_a_threshold() {
+    let src = "fn identity(x: U64) -> U64 ensures (result == x) { return x; }";
+    let report = strict_mutations(src);
+    assert_eq!(report["mutants_total"], 0);
+    assert_eq!(report["status"], "warning");
+    assert_eq!(
+        report.get("spec_coverage_pct"),
+        Some(&serde_json::Value::Null)
+    );
+    let gated = mutation_report(src, &["--min-coverage=1"], false);
+    assert_eq!(gated["status"], "error");
+}
+
+#[test]
 fn audit_distinguishes_guard_strength_and_missing_sites() {
     let weak = "struct Flags { blocked: Bool }
         fn ready(permissions: Bool, f: Flags, waiting: Bool) -> U64

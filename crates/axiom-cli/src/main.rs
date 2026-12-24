@@ -2742,7 +2742,11 @@ fn cmd_audit(args: &[String]) -> i32 {
     let killed = killed_by_contract + killed_by_safety;
     let inconclusive = unresolved.len();
     let survived = surviving.len();
-    let pct_opt = (total > 0).then(|| (killed as f64 / total as f64) * 100.0);
+    let pct_opt = if total == 0 {
+        None
+    } else {
+        Some((killed as f64 / total as f64) * 100.0)
+    };
     let gate_failed = (fail_on_survivors && survived > 0)
         || (inconclusive > 0 && (strict || fail_on_survivors || min_coverage.is_some()))
         || min_coverage.is_some_and(|min| pct_opt.is_none_or(|p| p < min));
