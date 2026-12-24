@@ -82,6 +82,36 @@ one more direct delivery. It returns the first failing prefix length or `None`.
 Check direct deliveries against the reference separately because the two
 functions can share a bug.
 
+### Generate an ordered fold
+
+The experimental [Python generator](fold.py) emits Axiom source for a loop that
+passes each complete frame to a pure step function. For example, the substitution
+rules `[1, 2, 2, 9]` change a starting symbol of 1 to 2 and then to 9. A final
+unpaired number has no effect.
+
+Run this Python snippet from the benchmark directory to generate the function.
+The [tests](test_fold.py) supply the step function and run the compiled result.
+
+```python
+from fold import fold
+
+print("pub fn apply(symbol: U64, events: List[U64]) -> U64")
+print(fold("substitute", 2, "U64", ["symbol"]))
+```
+
+The step receives the current state followed by the frame values in order.
+Widths range from 1 to 32. For a record with several fields, list the input
+parameters in step order and use matching field names. For example,
+`fold("deliver", 5, "Pair", ["parent", "child"])` threads both jobs through
+each delivery. The optional `properties` argument accepts trusted Axiom
+invariants about the accumulator `acc`.
+
+The generated contracts cover zero and one complete frame. Loop invariants
+check alignment and relate each update to the preceding state. An early return
+can still skip later frames. Keep multi-frame tests and compare replay with
+direct delivery. Build `axiomc` with `cargo build -p axiom-cli`, then run
+`python3 -B -m unittest test_fold` to check both scalar and record examples.
+
 ## Check job scheduling
 
 The [scheduler specification](scheduler_task.py) defines a bounded task for
