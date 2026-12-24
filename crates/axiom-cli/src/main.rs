@@ -943,6 +943,78 @@ fn cmd_build(args: &[String], run: bool) -> i32 {
     }
 }
 
+// Two invocations can have the same source filename, even in different projects.
+struct TestProject(PathBuf);
+
+impl TestProject {
+    fn create() -> std::io::Result<Self> {
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        let pid = std::process::id();
+        for suffix in 0..128 {
+            let path = std::env::temp_dir().join(format!("axiom_tests_{pid}_{suffix}"));
+            match builder.create(&path) {
+                Ok(()) => return Ok(Self(path)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Err(std::io::ErrorKind::AlreadyExists.into())
+    }
+}
+
+impl Drop for TestProject {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn test_report_complete(stdout: &str, names: &[String], passed: usize, failed: usize) -> bool {
+    let summary = format!("AXIOM_TEST_SUMMARY passed={passed} failed={failed}");
+    let reported = stdout.lines().filter_map(|line| {
+        line.strip_prefix("AXIOM_TEST_PASS ")
+            .or_else(|| line.strip_prefix("AXIOM_TEST_FAIL "))
+    });
+    stdout.lines().last() == Some(summary.as_str()) && reported.eq(names.iter().map(String::as_str))
+}
+
+#[test]
+fn test_runner_projects_are_isolated() {
+    let a = TestProject::create().unwrap();
+    let b = TestProject::create().unwrap();
+    assert_ne!(a.0, b.0);
+    drop(a);
+    assert!(b.0.is_dir());
+}
+
+#[test]
+fn test_runner_requires_matching_cases_and_summary() {
+    let names = ["first".to_owned(), "second".to_owned()];
+    let valid =
+        "AXIOM_TEST_PASS first\nAXIOM_TEST_PASS second\nAXIOM_TEST_SUMMARY passed=2 failed=0\n";
+    assert!(test_report_complete(valid, &names, 2, 0));
+    assert!(!test_report_complete("", &names, 0, 0));
+    assert!(!test_report_complete(
+        &valid.replace("second", "first"),
+        &names,
+        2,
+        0
+    ));
+    assert!(!test_report_complete(
+        &valid.replace("passed=2", "passed=1"),
+        &names,
+        2,
+        0
+    ));
+    assert!(!test_report_complete(
+        &valid.replace("AXIOM_TEST_PASS first\n", ""),
+        &names,
+        1,
+        0
+    ));
+}
+
 fn cmd_test(args: &[String]) -> i32 {
     let flags = match parse_flags(args, "test") {
         Ok(f) => f,
@@ -1020,24 +1092,29 @@ fn cmd_test(args: &[String]) -> i32 {
         })
         .collect();
     let crate_name = format!("ax_{clean}_tests");
-    let build_dir = std::env::temp_dir().join(format!("axiom_test_{crate_name}"));
-    if let Err(err) = write_project(&build_dir, &crate_name, &generated.main_rs) {
+    let project = match TestProject::create() {
+        Ok(project) => project,
+        Err(err) => {
+            eprintln!("axiomc test: cannot create test project: {err}");
+            return 1;
+        }
+    };
+    let build_dir = &project.0;
+    if let Err(err) = write_project(build_dir, &crate_name, &generated.main_rs) {
         eprintln!("axiomc test: {err}");
         return 1;
     }
-    let offline = Command::new("cargo")
-        .args(["build", "--offline", "--quiet"])
-        .current_dir(&build_dir)
-        .status();
-    let built_ok = match offline {
-        Ok(s) if s.success() => true,
-        _ => Command::new("cargo")
-            .args(["build", "--quiet"])
-            .current_dir(&build_dir)
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false),
+    let build = |offline: bool| {
+        let mut cargo = Command::new("cargo");
+        cargo
+            .args(["build", "--quiet", "--target-dir", "target"])
+            .current_dir(build_dir);
+        if offline {
+            cargo.arg("--offline");
+        }
+        cargo.status().is_ok_and(|status| status.success())
     };
+    let built_ok = build(true) || build(false);
     if !built_ok {
         eprintln!("axiomc test: failed to compile generated test runner");
         return 1;
@@ -1069,11 +1146,19 @@ fn cmd_test(args: &[String]) -> i32 {
             }
         }
     }
+    let complete = test_report_complete(&stdout, &test_names, passed, failed);
+    let success = complete && failed == 0 && output.status.success();
+    if !complete || (failed == 0 && !output.status.success()) {
+        eprintln!(
+            "axiomc test: incomplete or unsuccessful test runner ({})",
+            output.status
+        );
+    }
     if flags.format_json {
         println!(
             "{}",
             serde_json::json!({
-                "status": if failed == 0 { "ok" } else { "error" },
+                "status": if success { "ok" } else { "error" },
                 "file": file_str,
                 "passed": passed,
                 "failed": failed,
@@ -1083,10 +1168,10 @@ fn cmd_test(args: &[String]) -> i32 {
     } else {
         println!(
             "\ntest result: {}. {passed} passed; {failed} failed",
-            if failed == 0 { "ok" } else { "FAILED" }
+            if success { "ok" } else { "FAILED" }
         );
     }
-    if failed == 0 && output.status.success() {
+    if success {
         0
     } else {
         1
