@@ -16,6 +16,40 @@ Passing requires a build and all public and hidden cases. Axiom also requires
 `verified-release`. A complete trial passes every requested stage. Track regressions on
 earlier cases separately from lost builds.
 
+## Change a workflow engine
+
+A worker loses its lease. A replacement starts the job, then the first worker
+reports success. The engine must ignore that late completion, even if the same
+worker holds the new lease.
+
+The [workflow task](workflow_task.py) adds eight requirements in order.
+Each submission implements one pure function that returns the job's phase,
+owner, attempt number and revision. Rejected events preserve all four fields.
+
+| Ticket | What changes |
+|---|---|
+| 1. Submit | Each job ID can enter the workflow once. |
+| 2. Activate | All prerequisites must be complete. |
+| 3. Lease and complete | Only the current owner with the current ticket can finish. |
+| 4. Retry | An expired lease permits another attempt up to the third lease. |
+| 5. Cancel | Cancellation prevents late completion. |
+| 6. Compensate | Undo dependent work before undoing its prerequisites. |
+| 7. Recover | Explicitly release an interrupted lease after restart. |
+| 8. Conditional delivery | Competing updates can require the same starting revision. Only one can advance it. |
+
+Run `python3 -B -m unittest test_workflow test_workflow_host` in this directory.
+An [independent table](test_workflow.py) checks the reference answers. Use
+`cases(stage)` to replay cumulative inputs. Each row includes the ticket that
+introduces it, the arguments and the expected result. The worker sample covers
+zero, two ordinary IDs and the maximum ID. Each stage includes all earlier rows.
+
+The [SQLite reference host](workflow_host.py) serializes writes and reconstructs
+job states from accepted events. It owns the fixed dependency graph and supplies
+the two dependency checks. Tests cover competing connections, reopening after a
+process exits before commit, and rejecting stale tickets. The language comparison
+measures the transition function. Storage, external side effects and distributed
+coordination are outside that comparison.
+
 ## Check job scheduling
 
 The [scheduler specification](scheduler_task.py) defines a bounded task for
