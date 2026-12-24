@@ -50,6 +50,38 @@ process exits before commit, and rejecting stale tickets. The language compariso
 measures the transition function. Storage, external side effects and distributed
 coordination are outside that comparison.
 
+### Resume two dependent jobs
+
+The [replay benchmark](workflow_replay.py) moves dependency checks and
+checkpoint recovery into the submitted code. The child can start only after its
+parent finishes. The parent can undo its work only when the child is absent,
+exhausted, cancelled or already undone.
+
+1. Implement `deliver` using the job reducer. Select one job and compute both
+   dependency flags from the current pair. Preserve every field of the other job.
+2. Implement `resume` using `deliver`. Read events in order from a flat buffer of
+   up to 120 numbers. Each frame contains the job ID, operation, worker, ticket
+   and expected revision code. Zero means unconditional delivery. A positive
+   code must equal the current revision plus one. Ignore invalid frames and a
+   partial tail. Recovery happens only on an explicit recovery event.
+
+Run `python3 -B -m unittest test_workflow_replay` here. The tests compare the
+reference histories with the SQLite journal and restart at every event boundary.
+The journal only stores accepted events. The replay input also includes rejected
+attempts, duplicate deliveries and competing updates in both orders.
+
+Use `corpus()` to obtain cases and checkpoint splits. A case contains its row ID,
+ticket, starting state, event data, expected state and public-example flag. A
+state holds the parent's four fields followed by the child's four fields. Each
+split identifies a full history, prefix and suffix. Feed the submission's own
+prefix result into the suffix and compare with its full replay.
+
+A program that ignores every event also passes that split check. Use
+`check_replay(step, restore, state, data)` to compare each complete prefix with
+one more direct delivery. It returns the first failing prefix length or `None`.
+Check direct deliveries against the reference separately because the two
+functions can share a bug.
+
 ## Check job scheduling
 
 The [scheduler specification](scheduler_task.py) defines a bounded task for
