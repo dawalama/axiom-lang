@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from fold import fold
+from fold import check_fold, fold, fold_from_ast
 from grade import AX, STRICT, strict_success
 
 # Ordered substitutions are noncommutative. Changing the current symbol
@@ -57,7 +57,7 @@ class FoldTests(unittest.TestCase):
             [AX, *args], cwd=self.folder, capture_output=True, text=True, timeout=90
         )
         self.assertEqual(p.returncode, code, p.stdout + p.stderr)
-        if "--format=json" in args:
+        if "--format=json" in args or args[0] == "ast":
             return json.loads(p.stdout)
 
     def verify(self, step, program):
@@ -81,6 +81,74 @@ class FoldTests(unittest.TestCase):
                 audit["mutants_total"],
             )
         self.command("test", "apply.ax", STRICT)
+
+    def test_prefixes_detect_early_exit(self):
+        def step(state, pair):
+            return pair[1] if state == pair[0] else state
+
+        def first_only(state, data):
+            return step(state, data[:2]) if len(data) >= 2 else state
+
+        # The last substitution hides the wrong intermediate state.
+        data = (1, 2, 2, 9, 9, 2)
+        self.assertEqual(first_only(1, data), 2)
+        self.assertEqual(
+            check_fold(
+                step, first_only, 1, data, width=2, valid=lambda x: type(x) is int
+            ),
+            4,
+        )
+
+    def test_derived_fold(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.folder = Path(tmp)
+            (self.folder / "step.ax").write_text(SUBSTITUTE)
+            ast = self.command("ast", "step.ax")
+            generated = fold_from_ast(ast, "substitute", "apply")
+            program = SUBSTITUTE + generated + TESTS
+            self.verify(SUBSTITUTE, program)
+            for step_name, name in (("unknown", "apply"), ("substitute", "substitute")):
+                with self.assertRaises(ValueError):
+                    fold_from_ast(ast, step_name, name)
+            fn = ast["items"][0]
+            for override in (
+                {"ensures": []},
+                {"requires": [1]},
+                {"params": fn["params"][:1]},
+                {"is_test": True},
+                {"params": [{"kind": "cap"}]},
+            ):
+                with self.assertRaises(ValueError):
+                    fold_from_ast(
+                        {"items": [dict(fn, **override)]}, "substitute", "apply"
+                    )
+
+            # Returning a partial cursor violates the private worker contract.
+            marker = "i = i + 2;"
+            self.assertEqual(program.count(marker), 1)
+            early = program.replace(
+                marker,
+                marker
+                + " if (i == 2) { return FoldApply { state: acc, consumed: i }; }",
+            )
+            (self.folder / "incomplete.ax").write_text(early)
+            proof = self.command(
+                "check", "incomplete.ax", STRICT, "--format=json", code=1
+            )
+            self.assertEqual(proof["verification"]["unknown"], 0)
+            self.assertTrue(
+                any(
+                    d["id"] == "AX-PROOF-001" and "consumed" in d["expected_predicate"]
+                    for d in proof["diagnostics"]
+                )
+            )
+            diff = self.command("diff", "apply.ax", "incomplete.ax", "--format=json")
+            self.assertTrue(diff["comparison_complete"])
+            self.assertFalse(diff["spec_approval_required"])
+            self.command(
+                "audit", "--mutations", "incomplete.ax", STRICT, "--format=json", code=1
+            )
+            self.command("test", "incomplete.ax", STRICT, code=1)
 
     def test_record_accumulator(self):
         step = """struct Bounds { low: U64, high: U64 }
@@ -116,6 +184,11 @@ fn retain_extremes() -> Unit {
         with tempfile.TemporaryDirectory() as tmp:
             self.folder = Path(tmp)
             self.verify(step, step + signature + body + tests)
+            ast = self.command("ast", "step.ax")
+            self.verify(step, step + fold_from_ast(ast, "extend", "bounds") + tests)
+            ast["items"][0]["fields"].reverse()
+            with self.assertRaises(ValueError):
+                fold_from_ast(ast, "extend", "bounds")
 
     def test_ordered_frames(self):
         with tempfile.TemporaryDirectory() as tmp:

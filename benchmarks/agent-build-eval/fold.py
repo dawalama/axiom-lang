@@ -3,6 +3,11 @@
 import re
 
 
+def _validate_width(width):
+    if type(width) is not int or not 1 <= width <= 32:
+        raise ValueError("frame width must be an integer between 1 and 32")
+
+
 def fold(step, width, kind, fields, properties=()):
     """Emit extra postconditions and a body for an Axiom function ending in events.
 
@@ -12,8 +17,12 @@ def fold(step, width, kind, fields, properties=()):
     takes those values followed by one argument per frame slot, in order.
     Extra properties are trusted Axiom loop invariants referring to acc.
     """
-    if type(width) is not int or not 1 <= width <= 32:
-        raise ValueError("frame width must be an integer between 1 and 32")
+    post, body = _generate(step, width, kind, fields, properties)
+    return post + "\n" + body
+
+
+def _generate(step, width, kind, fields, properties=(), progress=None):
+    _validate_width(width)
     if not isinstance(fields, (list, tuple)) or not fields:
         raise ValueError("provide at least one state parameter")
     if not isinstance(properties, (list, tuple)) or any(
@@ -68,10 +77,27 @@ def fold(step, width, kind, fields, properties=()):
         f"i != {width} or ({initial('prior')})",
         *properties,
     ]
-    return "\n".join(
+
+    def guarantees(result):
+        return (
+            f"    ensures (list_len(events) >= {width} or ({initial(result)}))\n"
+            f"    ensures (list_len(events) < {width} or list_len(events) >= {2 * width} or {result} == {call(fields, '0')})"
+        )
+
+    exit_lines = [f"    assert(n - i < {width});", "    return acc;"]
+    header = []
+    if progress:
+        # A normal-exit assertion alone is bypassed by an early return.
+        header = [
+            f"    ensures (result.consumed <= list_len(events) and list_len(events) - result.consumed < {width})",
+            f"    ensures (result.consumed % {width} == 0)",
+            guarantees("result.state"),
+        ]
+        exit_lines = [f"    return {progress} {{ state: acc, consumed: i }};"]
+
+    body = "\n".join(
         [
-            f"    ensures (list_len(events) >= {width} or ({initial('result')}))",
-            f"    ensures (list_len(events) < {width} or list_len(events) >= {2 * width} or result == {call(fields, '0')})",
+            *header,
             "{",
             "    let n: U64 = list_len(events);",
             f"    let acc: {kind} = {seed};",
@@ -85,8 +111,110 @@ def fold(step, width, kind, fields, properties=()):
             f"        acc = {call(parts('acc'), 'i')};",
             f"        i = i + {width};",
             "    }",
-            f"    assert(n - i < {width});",
-            "    return acc;",
+            *exit_lines,
             "}",
         ]
     )
+    return guarantees("result"), body
+
+
+def fold_from_ast(program, step, name):
+    """Generate a complete fold declaration from a trusted axiomc ast result.
+
+    The caller chooses the step. Its state is either the first parameter
+    (same type as the result), or a record unpacked into leading parameters
+    in declaration order. Each remaining U64 parameter consumes one slot.
+    Always check the combined Axiom source before using it.
+    """
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+        raise ValueError("expected a function name")
+
+    progress = "Fold" + "".join(part[:1].upper() + part[1:] for part in name.split("_"))
+    worker = f"traverse_{name}"
+
+    def named_type(node):
+        ty = node["kind"]
+        if ty["kind"] != "name":
+            raise ValueError("expected a named type")
+        return ty["name"]
+
+    def unique(items, key, kind):
+        matches = [item for item in items if item["name"] == key]
+        if len(matches) != 1 or matches[0]["kind"] != kind:
+            raise ValueError(f"expected exactly one {kind} named {key}")
+        return matches[0]
+
+    try:
+        items = program["items"]
+        if any(item["name"] in (name, progress, worker) for item in items):
+            raise ValueError("fold name already in use")
+        fn = unique(items, step, "fn")
+        if (
+            fn["is_test"] is not False
+            or fn["requires"] != []
+            or not isinstance(fn["ensures"], list)
+            or not fn["ensures"]
+        ):
+            raise ValueError("expected a total step with a postcondition")
+        params = fn["params"]
+        if not params or any(p["kind"] != "value" for p in params):
+            raise ValueError("expected state and event values only")
+        kind = named_type(fn["ret"])
+        args = [(p["name"], named_type(p["ty"])) for p in params]
+        if args[0][1] == kind:
+            state = args[:1]
+        else:
+            record = unique(items, kind, "struct")
+            state = [(f["name"], named_type(f["ty"])) for f in record["fields"]]
+            if len(state) < 2 or args[: len(state)] != state:
+                raise ValueError(
+                    "step must start with the result record's fields in order"
+                )
+        events = args[len(state) :]
+        if not events or any(ty != "U64" for _, ty in events):
+            raise ValueError("expected one or more U64 frame parameters")
+    except (KeyError, TypeError) as exc:
+        raise ValueError("incomplete axiomc AST") from exc
+
+    fields = [field for field, _ in state]
+    post, body = _generate(step, len(events), kind, fields, progress=progress)
+    inputs = ", ".join(f"{field}: {ty}" for field, ty in state)
+    params = f"{inputs}, events: List[U64]"
+    args = ", ".join([*fields, "events"])
+    return f"""struct {progress} {{ state: {kind}, consumed: U64 }}
+
+fn {worker}({params}) -> {progress}
+{body}
+
+pub fn {name}({params}) -> {kind}
+{post}
+{{
+    let acc = {worker}({args});
+    return acc.state;
+}}"""
+
+
+def check_fold(step, restore, state, data, *, width, valid):
+    """Return the first failing prefix length in slots, or None for success.
+
+    Both callbacks receive an immutable state and a tuple of U64 slots. The
+    step consumes one frame. The restore function consumes a whole prefix.
+    The caller supplies the state validator and checks step independently.
+    """
+    _validate_width(width)
+    if not valid(state):
+        raise ValueError("invalid initial state")
+    previous = restore(state, ())
+    if not valid(previous) or previous != state:
+        return 0
+    for end in range(width, len(data) + 1, width):
+        actual = restore(state, data[:end])
+        expected = step(previous, data[end - width : end])
+        if not valid(actual) or not valid(expected) or actual != expected:
+            return end
+        previous = actual
+    if len(data) % width:
+        tail = restore(state, data)
+        if not valid(tail) or tail != previous:
+            return len(data)
+    return None
