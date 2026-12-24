@@ -3,6 +3,7 @@
 from itertools import product
 from random import Random
 
+from fold import check_fold
 from workflow_task import INITIAL, transition
 
 EMPTY = INITIAL + INITIAL
@@ -154,20 +155,7 @@ def check_replay(step, restore, state, data):
             and (value == state or all(v <= top for v, top in zip(value, STATE_LIMITS)))
         )
 
-    previous = restore(state, ())
-    if not valid(previous) or previous != state:
-        return 0
-    for end in range(5, len(data) + 1, 5):
-        actual = restore(state, data[:end])
-        expected = step(previous, data[end - 5 : end])
-        if not valid(actual) or not valid(expected) or actual != expected:
-            return end
-        previous = actual
-    if len(data) % 5:
-        tail = restore(state, data)
-        if not valid(tail) or tail != previous:
-            return len(data)
-    return None
+    return check_fold(step, restore, state, data, width=5, valid=valid)
 
 
 def corpus():

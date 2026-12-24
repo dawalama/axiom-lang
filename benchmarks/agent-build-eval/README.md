@@ -84,33 +84,53 @@ functions can share a bug.
 
 ### Generate an ordered fold
 
-The experimental [Python generator](fold.py) emits Axiom source for a loop that
-passes each complete frame to a pure step function. For example, the substitution
-rules `[1, 2, 2, 9]` change a starting symbol of 1 to 2 and then to 9. A final
-unpaired number has no effect.
+A fold applies one step to each complete frame, carrying the result into the
+next step. For example, a substitution step takes a symbol and a pair of
+numbers. Starting with symbol 1, the frames `[1, 2, 2, 9]` change 1 to 2 and
+then 2 to 9. A final unpaired number has no effect.
 
-Run this Python snippet from the benchmark directory to generate the function.
-The [tests](test_fold.py) supply the step function and run the compiled result.
+The experimental [Python generator](fold.py) reads the step signature from
+the compiler's syntax tree. Build the compiler with `cargo build -p axiom-cli`.
+From this directory, try the [substitution example](test_fold.py) in Python.
 
 ```python
-from fold import fold
+import json
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-print("pub fn apply(symbol: U64, events: List[U64]) -> U64")
-print(fold("substitute", 2, "U64", ["symbol"]))
+from fold import fold_from_ast
+from grade import AX, STRICT
+from test_fold import SUBSTITUTE, TESTS
+
+with TemporaryDirectory() as folder:
+    path = Path(folder) / "rules.ax"
+    path.write_text(SUBSTITUTE)
+    ast = json.loads(subprocess.check_output([AX, "ast", path]))
+    apply = fold_from_ast(ast, "substitute", "apply")
+    path.write_text(SUBSTITUTE + apply + TESTS)
+    subprocess.run([AX, "check", path, STRICT], check=True)
+    subprocess.run([AX, "test", path, STRICT], check=True)
 ```
 
-The step receives the current state followed by the frame values in order.
-Widths range from 1 to 32. For a record with several fields, list the input
-parameters in step order and use matching field names. For example,
-`fold("deliver", 5, "Pair", ["parent", "child"])` threads both jobs through
-each delivery. The optional `properties` argument accepts trusted Axiom
-invariants about the accumulator `acc`.
+Choose a pure step without preconditions and with at least one postcondition.
+The first argument can hold the entire state if its type matches the return
+type. For a record split across several arguments, their names, types and order
+must match the record fields. The remaining 1 to 32 `U64` arguments determine
+the frame width. Use compiler output from trusted source and verify the
+combined program. Parsing a signature alone establishes no guarantees.
 
-The generated contracts cover zero and one complete frame. Loop invariants
-check alignment and relate each update to the preceding state. An early return
-can still skip later frames. Keep multi-frame tests and compare replay with
-direct delivery. Build `axiomc` with `cargo build -p axiom-cli`, then run
-`python3 -B -m unittest test_fold` to check both scalar and record examples.
+The generated worker returns the state and a count of consumed slots. The
+verifier checks that the count ends on a frame boundary and leaves fewer than
+one frame. The result contract covers zero and one complete frame. A correct
+count can still accompany a stale state. Use `check_fold` to compare every
+prefix with direct application of the step, and test the step independently.
+
+For a custom signature, `fold("deliver", 5, "Pair", ["parent", "child"])`
+emits clauses and a loop body to append to a declaration ending in
+`events: List[U64]`. This lower-level form accepts trusted loop invariants
+via `properties` and checks the remaining length at normal loop exit.
+Run `python3 -B -m unittest test_fold` for both forms.
 
 ## Check job scheduling
 
