@@ -142,6 +142,31 @@ each complete frame. The checker returns the first failing prefix length
 in slots, or `None` if all checks pass. These checks cover the supplied
 inputs. Keep the step's postconditions for inputs outside the test set.
 
+#### Prove a result for histories of any length
+
+When the expected state can be described directly from the input, write
+one Boolean function for every complete prefix. For example, a log of
+`(revision, value)` pairs keeps the last complete value. An unfinished
+pair leaves the value unchanged.
+
+```axiom
+fn latest(old: U64, events: List[U64], used: U64, state: U64) -> Bool =
+    used <= list_len(events) and
+    state == if (used == 0) { old } else { unwrap_some(list_get(events, used - 1)) };
+```
+
+Include this function alongside the step before reading the syntax tree.
+The [tested example](test_fold.py) calls
+`fold_from_ast(ast, "write", "restore", history="latest")`.
+The predicate takes the initial state arguments, the full input, the
+number of consumed slots and the resulting state. Use an expression
+function or a total function with a postcondition that defines its result.
+
+The generator uses the rule as a loop invariant and a postcondition on
+both the worker and the public function. The verifier checks the initial
+state, each step and every return. Only the properties stated in the rule
+are guaranteed. Keep independent tests for omissions in the rule.
+
 For a custom signature, `fold("deliver", 5, "Pair", ["parent", "child"])`
 emits clauses and a loop body to append to a declaration ending in
 `events: List[U64]`. This lower-level form accepts trusted loop invariants
