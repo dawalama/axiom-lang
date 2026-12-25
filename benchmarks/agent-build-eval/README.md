@@ -124,7 +124,23 @@ The generated worker returns the state and a count of consumed slots. The
 verifier checks that the count ends on a frame boundary and leaves fewer than
 one frame. The result contract covers zero and one complete frame. A correct
 count can still accompany a stale state. Use `check_fold` to compare every
-prefix with direct application of the step, and test the step independently.
+prefix with direct application of the step.
+
+If replay and the checker call the same faulty step, they can agree on a
+wrong answer. Pass an independent rule to check the result of each frame.
+For example, replacing a matching symbol with zero must work even though
+Python treats zero as false.
+
+```python
+def matches(before, frame, after):
+    find, replacement = frame
+    return after == (replacement if before == find else before)
+```
+
+Pass `outcome=matches` to `check_fold`. The rule must return `True` for
+each complete frame. The checker returns the first failing prefix length
+in slots, or `None` if all checks pass. These checks cover the supplied
+inputs. Keep the step's postconditions for inputs outside the test set.
 
 For a custom signature, `fold("deliver", 5, "Pair", ["parent", "child"])`
 emits clauses and a loop body to append to a declaration ending in

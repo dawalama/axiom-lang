@@ -194,12 +194,13 @@ pub fn {name}({params}) -> {kind}
 }}"""
 
 
-def check_fold(step, restore, state, data, *, width, valid):
+def check_fold(step, restore, state, data, *, width, valid, outcome=None):
     """Return the first failing prefix length in slots, or None for success.
 
     Both callbacks receive an immutable state and a tuple of U64 slots. The
     step consumes one frame. The restore function consumes a whole prefix.
-    The caller supplies the state validator and checks step independently.
+    An optional independent outcome(previous, frame, actual) must return
+    True on each complete frame, even when step and restore agree.
     """
     _validate_width(width)
     if not valid(state):
@@ -209,8 +210,13 @@ def check_fold(step, restore, state, data, *, width, valid):
         return 0
     for end in range(width, len(data) + 1, width):
         actual = restore(state, data[:end])
-        expected = step(previous, data[end - width : end])
-        if not valid(actual) or not valid(expected) or actual != expected:
+        if not valid(actual):
+            return end
+        frame = data[end - width : end]
+        expected = step(previous, frame)
+        if not valid(expected) or actual != expected:
+            return end
+        if outcome is not None and outcome(previous, frame, actual) is not True:
             return end
         previous = actual
     if len(data) % width:

@@ -99,6 +99,42 @@ class FoldTests(unittest.TestCase):
             4,
         )
 
+    def test_shared_step_error_needs_independent_outcome(self):
+        # Both functions ignore replacement by zero. A later substitution
+        # can hide the error if we only check the final symbol.
+        def step(symbol, frame):
+            find, replacement = frame
+            return replacement if symbol == find and replacement else symbol
+
+        def restore(symbol, data):
+            for i in range(0, len(data) - 1, 2):
+                symbol = step(symbol, data[i : i + 2])
+            return symbol
+
+        def matches(before, frame, after):
+            find, replacement = frame
+            return after == (replacement if before == find else before)
+
+        def check(data, **kwargs):
+            return check_fold(
+                step,
+                restore,
+                1,
+                data,
+                width=2,
+                valid=lambda x: type(x) is int,
+                **kwargs,
+            )
+
+        data = (1, 2, 2, 0, 0, 2)
+        self.assertEqual(restore(1, data), 2)
+        self.assertIsNone(check(data))
+        self.assertEqual(check(data, outcome=matches), 4)
+        self.assertIsNone(check((1, 2, 2, 9, 9), outcome=matches))
+        for missing in (None, 1, "unknown"):
+            with self.subTest(missing=missing):
+                self.assertEqual(check(data, outcome=lambda *_: missing), 2)
+
     def test_derived_fold(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.folder = Path(tmp)
