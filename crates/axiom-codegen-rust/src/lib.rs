@@ -1004,7 +1004,11 @@ impl<'a> Generator<'a> {
                 }
             }
             Op::Index(kind, base, index) => {
-                let base_code = self.expr(base);
+                let base_code = if matches!(kind, IndexKind::List) {
+                    self.read_operand(base)
+                } else {
+                    self.expr(base)
+                };
                 let index_code = self.expr(index);
                 match kind {
                     IndexKind::Utf8 => {
@@ -1145,6 +1149,8 @@ impl<'a> Generator<'a> {
                     && matches!(
                         builtin,
                         Builtin::ListLen
+                            | Builtin::ListPrefixLt
+                            | Builtin::ListPrefixLe
                             | Builtin::ListGet
                             | Builtin::MapLen
                             | Builtin::MapGet
@@ -1204,6 +1210,13 @@ impl<'a> Generator<'a> {
                 "(match (&({a}), usize::try_from({})) {{ (xs, Ok(i)) => xs.get(i).cloned(), _ => None }})",
                 rendered[1]
             ),
+            Builtin::ListPrefixLt | Builtin::ListPrefixLe => {
+                let cmp = if builtin == Builtin::ListPrefixLt { "<" } else { "<=" };
+                format!(
+                    "(|xs: &[u64], end: u64, bound: u64| usize::try_from(end).ok().and_then(|n| xs.get(..n)).is_some_and(|part| part.iter().all(|&x| x {cmp} bound)))(&({a}), {}, {})",
+                    rendered[1], rendered[2]
+                )
+            }
             Builtin::ListRemoveAt => format!(
                 "(match ({a}, usize::try_from({})) {{ (mut xs, Ok(i)) if i < xs.len() => {{ xs.remove(i); xs }}, (xs, _) => xs }})",
                 rendered[1]

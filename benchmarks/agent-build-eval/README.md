@@ -175,6 +175,15 @@ Run `python3 -B -m unittest test_fold` for both forms.
 
 ### Check a claim about every reading
 
+For a bound on a prefix of a `List[U64]`, use `list_prefix_lt(xs, end, key)`
+or `list_prefix_le(xs, end, key)` in the contract. The
+[threshold example](../../examples/lower_bound.ax) shows how the caller
+uses the strict bound to prove subtraction safe. For a maximum, pair an
+index witnessing the value with
+`list_prefix_le(xs, list_len(xs), result.value)`.
+
+#### Independent benchmark control
+
 For a nonempty list, a maximum must occur in the input and be at least as
 large as every reading. The [peak example](test_index_probe.py) returns an
 index and a value. Its contract checks that the reading at that index equals

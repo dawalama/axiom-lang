@@ -2706,3 +2706,64 @@ fn keep(x: U64) -> U64 ensures (result == x) {
     );
     assert!(!good.has_errors(), "{:?}", good.diagnostics);
 }
+
+#[test]
+fn prefix_bounds_reject_bad_lengths_limits_and_reads() {
+    for (expr, id) in [
+        ("list_prefix_lt(xs, 1, 7)", "AX-PROOF-001"),
+        ("list_prefix_le(xs, 1, 6)", "AX-PROOF-001"),
+        ("list_prefix_le(xs, 2, 9)", "AX-PROOF-001"),
+        ("not list_prefix_le(xs, 1, 7)", "AX-PROOF-001"),
+        ("xs[1] == 0", "AX-PROOF-005"),
+        ("unwrap_some(list_get(xs, 1)) == 0", "AX-PROOF-012"),
+    ] {
+        let report = verify_source(&format!(
+            "fn f() -> Bool ensures (result) {{
+            let xs: List[U64] = list_new();
+            xs = list_push(xs, 7);
+            return {expr};
+        }}"
+        ));
+        assert!(
+            report.diagnostics.iter().any(|d| d.id == id),
+            "{expr}: {:?}",
+            report.diagnostics
+        );
+    }
+}
+
+#[test]
+fn prefix_contract_preserves_neighbor_and_rejects_equal_values() {
+    let neighbor = "pub fn cut(xs: List[U64], k: U64) -> U64
+        ensures (result <= list_len(xs))
+        ensures (result == 0 or unwrap_some(list_get(xs, result - 1)) < k)
+        { return 0; }";
+    let strict = "pub fn cut(xs: List[U64], k: U64) -> U64
+        ensures (list_prefix_lt(xs, result, k))
+        { return 0; }";
+    let compatible = check_compat_sources(neighbor, strict);
+    assert!(!compatible.has_errors(), "{:?}", compatible.diagnostics);
+    for weak in [
+        strict.replace("prefix_lt", "prefix_le"),
+        strict.replace("xs, result, k", "xs, 0, k"),
+    ] {
+        let report = check_compat_sources(strict, &weak);
+        assert!(
+            report.diagnostics.iter().any(|d| d.id == "AX-COMPAT-005"),
+            "{:?}",
+            report.diagnostics
+        );
+    }
+}
+
+#[test]
+fn prefix_quantification_respects_unsigned_element_bounds() {
+    let result = verify_source(
+        "fn bounds(xs: List[U64]) -> Bool ensures (result) {
+        let n = list_len(xs);
+        return list_prefix_le(xs, n, 18446744073709551615)
+            and (n == 0 or not list_prefix_lt(xs, n, 0));
+    }",
+    );
+    assert!(!result.has_errors(), "{:?}", result.diagnostics);
+}

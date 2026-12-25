@@ -172,6 +172,27 @@ impl Builder<'_> {
             }
             Builtin::UnwrapOk | Builtin::UnwrapSome => match args.first() {
                 Some(arg) => {
+                    // Keep the array read in the term itself. Compatibility
+                    // queries compare contract terms outside their local path
+                    // assumptions, so an opaque Option projection loses the index.
+                    if builtin == Builtin::UnwrapSome && ty == Type::U64 {
+                        if let Some(Op::Builtin(Builtin::ListGet, [xs, i])) =
+                            self.expr_types.get(&arg.id).and_then(|e| e.operation(arg))
+                        {
+                            let list = self.translate(xs);
+                            let index = self.translate(i);
+                            self.declare_fun("list_len", &["List"], "Int");
+                            self.obligation(
+                                format!("(< {} (list_len {}))", index.smt, list.smt),
+                                ObligationKind::Variant,
+                                arg.id,
+                                arg.span,
+                                format!("is_some({})", arg.to_source()),
+                                "guard_extraction",
+                            );
+                            return self.u64_list_read(&list, &index);
+                        }
+                    }
                     let term = self.translate(arg);
                     let test = if builtin == Builtin::UnwrapOk {
                         "is_ok"
@@ -254,6 +275,34 @@ impl Builder<'_> {
                     ));
                 }
                 out
+            }
+            Builtin::ListPrefixLt | Builtin::ListPrefixLe => {
+                let list = self.translate(&args[0]).smt;
+                let end = self.translate(&args[1]).smt;
+                let bound = self.translate(&args[2]).smt;
+                let cmp = if builtin == Builtin::ListPrefixLt {
+                    "<"
+                } else {
+                    "<="
+                };
+                self.declare_fun("list_len", &["List"], "Int");
+                let items = self.list_items(&Type::U64);
+                // Arrays use SMT Int. Individual reads carry their U64 bounds,
+                // but a quantified comparison also sees positions never read.
+                let item = format!("(select ({items} {list}) prefix.j)");
+                let fits = Int(&item).fits(Integer::U64).render();
+                self.assume(&format!(
+                    "(forall ((prefix.j Int)) (=> (and (<= 0 prefix.j) (< prefix.j (list_len {list}))) {fits}))"
+                ));
+                // Bind only valid prefix indices. The dot prevents capture of
+                // Axiom variables. Keep the quantifier inside the Boolean term
+                // so negation and conditional uses retain their full meaning.
+                let smt = format!(
+                    "(and (<= {end} (list_len {list})) (forall ((prefix.j Int)) \
+                     (=> (and (<= 0 prefix.j) (< prefix.j {end})) \
+                     ({cmp} {item} {bound}))))"
+                );
+                Term { smt, ty }
             }
             Builtin::ListGet => {
                 let list = self.translate(&args[0]);
@@ -425,6 +474,16 @@ impl Builder<'_> {
                 term
             }
         }
+    }
+
+    pub(super) fn u64_list_read(&mut self, list: &Term, index: &Term) -> Term {
+        let items = self.list_items(&Type::U64);
+        let value = Term {
+            smt: format!("(select ({items} {}) {})", list.smt, index.smt),
+            ty: Type::U64,
+        };
+        self.assume_bounds(&value);
+        value
     }
 
     fn list_items(&mut self, element: &Type) -> String {
