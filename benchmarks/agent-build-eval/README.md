@@ -173,6 +173,38 @@ emits clauses and a loop body to append to a declaration ending in
 via `properties` and checks the remaining length at normal loop exit.
 Run `python3 -B -m unittest test_fold` for both forms.
 
+### Check a claim about every reading
+
+For a nonempty list, a maximum must occur in the input and be at least as
+large as every reading. The [peak example](test_index_probe.py) returns an
+index and a value. Its contract checks that the reading at that index equals
+the value. To check the second claim, the benchmark introduces an arbitrary
+`U64` index named `probe`.
+
+```python
+from index_probe import index_probe
+from test_index_probe import PEAK
+
+proof = index_probe(
+    PEAK, "calculate",
+    ensures="probe >= list_len(events) or result.value >= unwrap_some(list_get(events, probe))",
+    invariant="probe >= i or best.value >= unwrap_some(list_get(events, probe))",
+)
+```
+
+The [generator](index_probe.py) appends a temporary function and compares
+the compiler's syntax trees to ensure the executable body stays identical.
+Otherwise a function could return the queried reading and pass its own
+comparison. Run `python3 -B -m unittest test_index_probe` to verify the
+example and its negative controls.
+
+Use trusted rules and a self-contained function with value inputs, no
+preconditions, a postcondition and one top-level `while` with an invariant
+and a termination measure. Reserve `probe` for the generated clauses.
+Generation alone establishes no proof. Run strict verification and the
+contract audit on the generated source. Keep the original source for builds.
+Callers of the original function can rely only on its declared contract.
+
 ## Check job scheduling
 
 The [scheduler specification](scheduler_task.py) defines a bounded task for
