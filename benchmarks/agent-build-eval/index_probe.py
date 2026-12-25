@@ -65,8 +65,12 @@ def _require_copy(original, generated):
         raise ValueError("proof copy changed the implementation")
 
 
-def index_probe(source, name, *, ensures, invariant):
-    """Append a copy with a fresh probe parameter and two trusted expressions."""
+def index_probe(source, name, *, ensures, invariant, allow_preconditions=False):
+    """Append a copy with a fresh probe parameter and two trusted expressions.
+
+    With allow_preconditions=True, the proof covers only the original input
+    domain. The syntax comparison requires that domain to stay unchanged.
+    """
     if re.search(r"\bprobe\b", source):
         raise ValueError("probe must be fresh")
     if not all(
@@ -82,13 +86,13 @@ def index_probe(source, name, *, ensures, invariant):
     fn = matches[0]
     if (
         fn["is_test"]
-        or fn["requires"]
+        or (fn["requires"] and allow_preconditions is not True)
         or not fn["ensures"]
         or not fn["params"]
         or any(p["kind"] != "value" for p in fn["params"])
     ):
         raise ValueError(
-            "expected a total function with value inputs and a postcondition"
+            "expected a function with value inputs, a postcondition and permitted preconditions"
         )
     copy = "probe_" + name
     if any(f["name"] == copy for f in items):

@@ -207,12 +207,33 @@ Otherwise a function could return the queried reading and pass its own
 comparison. Run `python3 -B -m unittest test_index_probe` to verify the
 example and its negative controls.
 
-Use trusted rules and a self-contained function with value inputs, no
-preconditions, a postcondition and one top-level `while` with an invariant
-and a termination measure. Reserve `probe` for the generated clauses.
+Use trusted rules and a self-contained function with value inputs, a
+postcondition and one top-level `while` with an invariant and a termination
+measure. Preconditions are rejected by default. Set `allow_preconditions=True`
+only after checking the original input domain. The copy must retain the exact
+preconditions, so the proof covers only that domain. Reserve `probe` for the generated clauses.
 Generation alone establishes no proof. Run strict verification and the
 contract audit on the generated source. Keep the original source for builds.
 Callers of the original function can rely only on its declared contract.
+
+## Allocate stock to competing reservations
+
+The [reservation task](reservation_task.py) asks for one shipment. Rank
+orders by their outstanding demand, break ties by earliest slot, then
+limit the award to available stock. The second ticket excludes cancelled
+and expired orders. Replay the original cases as well as the new cases.
+
+Run `python3 -B -m unittest test_reservation` to compare the ranking oracle
+with a streaming implementation. The test also checks an independent rule
+for the selector. For each eligible competitor, the chosen slot must have
+greater demand or win the tie. The rule checks the deadline and cancellation
+itself. This keeps a mistake in the eligibility helper from silently changing
+what counts as a correct answer.
+
+The selector assumes an empty expiry list or one deadline per order. The
+public function must handle mismatched lengths before calling it. The
+temporary proof covers selection only. Test stock limits and the final
+quantity separately. Regenerate the proof for each changed implementation.
 
 ## Check job scheduling
 
