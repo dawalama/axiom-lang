@@ -124,13 +124,95 @@ The generated worker returns the state and a count of consumed slots. The
 verifier checks that the count ends on a frame boundary and leaves fewer than
 one frame. The result contract covers zero and one complete frame. A correct
 count can still accompany a stale state. Use `check_fold` to compare every
-prefix with direct application of the step, and test the step independently.
+prefix with direct application of the step.
+
+If replay and the checker call the same faulty step, they can agree on a
+wrong answer. Pass an independent rule to check the result of each frame.
+For example, replacing a matching symbol with zero must work even though
+Python treats zero as false.
+
+```python
+def matches(before, frame, after):
+    find, replacement = frame
+    return after == (replacement if before == find else before)
+```
+
+Pass `outcome=matches` to `check_fold`. The rule must return `True` for
+each complete frame. The checker returns the first failing prefix length
+in slots, or `None` if all checks pass. These checks cover the supplied
+inputs. Keep the step's postconditions for inputs outside the test set.
+
+#### Prove a result for histories of any length
+
+When the expected state can be described directly from the input, write
+one Boolean function for every complete prefix. For example, a log of
+`(revision, value)` pairs keeps the last complete value. An unfinished
+pair leaves the value unchanged.
+
+```axiom
+fn latest(old: U64, events: List[U64], used: U64, state: U64) -> Bool =
+    used <= list_len(events) and
+    state == if (used == 0) { old } else { unwrap_some(list_get(events, used - 1)) };
+```
+
+Include this function alongside the step before reading the syntax tree.
+The [tested example](test_fold.py) calls
+`fold_from_ast(ast, "write", "restore", history="latest")`.
+The predicate takes the initial state arguments, the full input, the
+number of consumed slots and the resulting state. Use an expression
+function or a total function with a postcondition that defines its result.
+
+The generator uses the rule as a loop invariant and a postcondition on
+both the worker and the public function. The verifier checks the initial
+state, each step and every return. Only the properties stated in the rule
+are guaranteed. Keep independent tests for omissions in the rule.
 
 For a custom signature, `fold("deliver", 5, "Pair", ["parent", "child"])`
 emits clauses and a loop body to append to a declaration ending in
 `events: List[U64]`. This lower-level form accepts trusted loop invariants
 via `properties` and checks the remaining length at normal loop exit.
 Run `python3 -B -m unittest test_fold` for both forms.
+
+### Check a claim about every reading
+
+For a bound on a prefix of a `List[U64]`, use `list_prefix_lt(xs, end, key)`
+or `list_prefix_le(xs, end, key)` in the contract. The
+[threshold example](../../examples/lower_bound.ax) shows how the caller
+uses the strict bound to prove subtraction safe. For a maximum, pair an
+index witnessing the value with
+`list_prefix_le(xs, list_len(xs), result.value)`.
+
+#### Independent benchmark control
+
+For a nonempty list, a maximum must occur in the input and be at least as
+large as every reading. The [peak example](test_index_probe.py) returns an
+index and a value. Its contract checks that the reading at that index equals
+the value. To check the second claim, the benchmark introduces an arbitrary
+`U64` index named `probe`.
+
+```python
+from index_probe import index_probe
+from test_index_probe import PEAK
+
+proof = index_probe(
+    PEAK, "calculate",
+    ensures="probe >= list_len(events) or result.value >= unwrap_some(list_get(events, probe))",
+    invariant="probe >= i or best.value >= unwrap_some(list_get(events, probe))",
+)
+```
+
+The [generator](index_probe.py) appends a temporary function and compares
+the compiler's syntax trees to ensure the executable body stays identical.
+Otherwise a function could return the queried reading and pass its own
+comparison. Run `python3 -B -m unittest test_index_probe` to verify the
+example and its negative controls.
+
+Use trusted rules and a self-contained function with value inputs, no
+preconditions, a postcondition and one top-level `while` with an invariant
+and a termination measure. Reserve `probe` for the generated clauses.
+Generation alone establishes no proof. Run strict verification and the
+contract audit on the generated source. Keep the original source for builds.
+Callers of the original function can rely only on its declared contract.
 
 ## Check job scheduling
 

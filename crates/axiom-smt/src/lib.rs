@@ -1728,7 +1728,11 @@ impl<'a> Builder<'a> {
                     format!("{} < len({})", index.to_source(), base.to_source()),
                     "add_bounds_guard",
                 );
-                self.opaque(&ty, "index")
+                if matches!(kind, IndexKind::List) && ty == Type::U64 {
+                    self.u64_list_read(&base_term, &index_term)
+                } else {
+                    self.opaque(&ty, "index")
+                }
             }
             Op::Try(inner) => {
                 let inner_term = self.translate(inner);

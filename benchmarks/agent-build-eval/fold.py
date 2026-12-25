@@ -21,7 +21,7 @@ def fold(step, width, kind, fields, properties=()):
     return post + "\n" + body
 
 
-def _generate(step, width, kind, fields, properties=(), progress=None):
+def _generate(step, width, kind, fields, properties=(), progress=None, history=None):
     _validate_width(width)
     if not isinstance(fields, (list, tuple)) or not fields:
         raise ValueError("provide at least one state parameter")
@@ -78,11 +78,22 @@ def _generate(step, width, kind, fields, properties=(), progress=None):
         *properties,
     ]
 
+    def relation(length, value):
+        return f"{history}({', '.join(fields)}, events, {length}, {value})"
+
+    if history is not None:
+        invariants.append(relation("i", "acc"))
+
     def guarantees(result):
-        return (
+        clauses = (
             f"    ensures (list_len(events) >= {width} or ({initial(result)}))\n"
             f"    ensures (list_len(events) < {width} or list_len(events) >= {2 * width} or {result} == {call(fields, '0')})"
         )
+
+        if history is not None:
+            length = f"list_len(events) - (list_len(events) % {width})"
+            clauses += f"\n    ensures ({relation(length, result)})"
+        return clauses
 
     exit_lines = [f"    assert(n - i < {width});", "    return acc;"]
     header = []
@@ -118,12 +129,14 @@ def _generate(step, width, kind, fields, properties=(), progress=None):
     return guarantees("result"), body
 
 
-def fold_from_ast(program, step, name):
+def fold_from_ast(program, step, name, *, history=None):
     """Generate a complete fold declaration from a trusted axiomc ast result.
 
     The caller chooses the step. Its state is either the first parameter
     (same type as the result), or a record unpacked into leading parameters
     in declaration order. Each remaining U64 parameter consumes one slot.
+    An optional history predicate takes the initial state arguments, events,
+    consumed slot count and resulting state. It must hold at each frame boundary.
     Always check the combined Axiom source before using it.
     """
     if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
@@ -170,6 +183,34 @@ def fold_from_ast(program, step, name):
                 raise ValueError(
                     "step must start with the result record's fields in order"
                 )
+        if history is not None:
+            if not isinstance(history, str) or not re.fullmatch(
+                r"[A-Za-z_][A-Za-z0-9_]*", history
+            ):
+                raise ValueError("expected a history predicate name")
+            predicate = unique(items, history, "fn")
+            inputs = predicate["params"]
+            if (
+                predicate["is_test"] is not False
+                or predicate["requires"] != []
+                or not isinstance(predicate["ensures"], list)
+                or not predicate["ensures"]
+                or named_type(predicate["ret"]) != "Bool"
+                or len(inputs) != len(state) + 3
+                or any(p["kind"] != "value" for p in inputs)
+            ):
+                raise ValueError(
+                    "expected a total Boolean history predicate with a postcondition"
+                )
+            buffer = inputs[-3]["ty"]["kind"]
+            if (
+                [named_type(p["ty"]) for p in inputs[:-3]] != [ty for _, ty in state]
+                or buffer["kind"] != "list"
+                or named_type(buffer["elem"]) != "U64"
+                or named_type(inputs[-2]["ty"]) != "U64"
+                or named_type(inputs[-1]["ty"]) != kind
+            ):
+                raise ValueError("history predicate does not match the step")
         events = args[len(state) :]
         if not events or any(ty != "U64" for _, ty in events):
             raise ValueError("expected one or more U64 frame parameters")
@@ -177,7 +218,9 @@ def fold_from_ast(program, step, name):
         raise ValueError("incomplete axiomc AST") from exc
 
     fields = [field for field, _ in state]
-    post, body = _generate(step, len(events), kind, fields, progress=progress)
+    post, body = _generate(
+        step, len(events), kind, fields, progress=progress, history=history
+    )
     inputs = ", ".join(f"{field}: {ty}" for field, ty in state)
     params = f"{inputs}, events: List[U64]"
     args = ", ".join([*fields, "events"])
@@ -194,12 +237,13 @@ pub fn {name}({params}) -> {kind}
 }}"""
 
 
-def check_fold(step, restore, state, data, *, width, valid):
+def check_fold(step, restore, state, data, *, width, valid, outcome=None):
     """Return the first failing prefix length in slots, or None for success.
 
     Both callbacks receive an immutable state and a tuple of U64 slots. The
     step consumes one frame. The restore function consumes a whole prefix.
-    The caller supplies the state validator and checks step independently.
+    An optional independent outcome(previous, frame, actual) must return
+    True on each complete frame, even when step and restore agree.
     """
     _validate_width(width)
     if not valid(state):
@@ -209,8 +253,13 @@ def check_fold(step, restore, state, data, *, width, valid):
         return 0
     for end in range(width, len(data) + 1, width):
         actual = restore(state, data[:end])
-        expected = step(previous, data[end - width : end])
-        if not valid(actual) or not valid(expected) or actual != expected:
+        if not valid(actual):
+            return end
+        frame = data[end - width : end]
+        expected = step(previous, frame)
+        if not valid(expected) or actual != expected:
+            return end
+        if outcome is not None and outcome(previous, frame, actual) is not True:
             return end
         previous = actual
     if len(data) % width:

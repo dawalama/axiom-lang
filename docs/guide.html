@@ -225,6 +225,13 @@ new=benchmarks/evolution-eval/step9_transformative_refactor.ax
       <pre><code>./target/debug/axiomc audit --contracts examples/dispatch/job.ax</code></pre>
       <p>In <a href="dispatch.html">Dispatch</a>, <code>step</code> accepts any nonzero worker ID. Its caller <code>deliver</code> restricts the demo to workers 1 and 2. The verifier proves from the contract of <code>step</code> that no third worker can become the owner in the demo.</p>
       <p>The audit uses verified-release checks and disables helper body expansion. Expression functions publish their defining equality. Public functions that return a value need a postcondition. The audit checks the obligations you write, so a missing business rule can still go unnoticed.</p>
+      <h3>What can a caller learn from a search?</h3>
+      <p>In <code>[2, 7, 7]</code>, the first reading at or above 7 is at index 1. To rule out the second 7, the search promises that every earlier reading is strictly below the threshold.</p>
+      <pre><code>pub fn lower(xs: List[U64], key: U64) -&gt; U64
+    ensures (list_prefix_lt(xs, result, key))
+    ensures (result == list_len(xs) or xs[result] &gt;= key)</code></pre>
+      <p>The first promise also puts the result within the list length. If <code>j &lt; lower(xs, key)</code>, the caller can safely read <code>xs[j]</code> and subtract it from <code>key</code>. The verifier checks both operations without asking the caller to repeat the search. Use <code>list_prefix_le</code> when equality is allowed.</p>
+      <pre><code>./target/debug/axiomc audit --contracts examples/lower_bound.ax</code></pre>
       <h3>Can two answers satisfy the same contract?</h3>
       <pre><code>./target/debug/axiomc audit --contracts examples/04_median.ax --unique=median</code></pre>
       <p>For the same inputs and the same pure helper functions, the verifier tries to find two distinct results. Three “between” conditions pin down the median even when inputs tie. A range alone can allow several answers. When it does, <code>AX-SPEC-004</code> shows one input and two permitted results.</p>

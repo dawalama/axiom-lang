@@ -257,6 +257,8 @@ builtins! {
     StrLen => ("str_len", 1, None),
     BytesLen => ("bytes_len", 1, None),
     ListLen => ("list_len", 1, None),
+    ListPrefixLt => ("list_prefix_lt", 3, None),
+    ListPrefixLe => ("list_prefix_le", 3, None),
     MapLen => ("map_len", 1, None),
     Log => ("log", 1, Some("Logger")),
     LogWarn => ("log_warn", 1, Some("Logger")),
@@ -1790,6 +1792,19 @@ impl<'a> BodyChecker<'a> {
                 self.check_arg(name, args, 0, &Type::Bytes, call.id, call.span);
                 Type::U64
             }
+            Builtin::ListPrefixLt | Builtin::ListPrefixLe => {
+                self.check_arg(
+                    name,
+                    args,
+                    0,
+                    &Type::List(Box::new(Type::U64)),
+                    call.id,
+                    call.span,
+                );
+                self.check_arg(name, args, 1, &Type::U64, call.id, call.span);
+                self.check_arg(name, args, 2, &Type::U64, call.id, call.span);
+                Type::Bool
+            }
             Builtin::ListLen => {
                 match args.first() {
                     Some(arg) => match self.env.resolve_named(&self.check_expr(arg, None)) {
@@ -2707,6 +2722,19 @@ fn area(s: Shape) -> F64 {
             "fn f(x: U64) -> U64 { if (x > 0) { return x; } }",
             "AX-TYPE-004",
         );
+    }
+
+    #[test]
+    fn prefix_bounds_require_u64_elements_length_and_limit() {
+        for name in ["list_prefix_lt", "list_prefix_le"] {
+            for args in ["flags, 1, 2", "xs, true, 2", "xs, 1, true"] {
+                assert_err(&format!("fn f(xs: List[U64], flags: List[Bool]) -> Bool {{ return {name}({args}); }}"), "AX-TYPE-003");
+            }
+            assert_err(
+                &format!("fn f(xs: List[U64]) -> Bool {{ return {name}(xs, 0); }}"),
+                "AX-TYPE-007",
+            );
+        }
     }
 
     #[test]

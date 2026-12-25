@@ -1,0 +1,37 @@
+// Find the first reading at or above the threshold. Return the length if none qualifies.
+pub fn lower(xs: List[U64], key: U64) -> U64
+    ensures (list_prefix_lt(xs, result, key))
+    ensures (result == list_len(xs) or xs[result] >= key)
+{
+    let i: U64 = 0;
+    while (i < list_len(xs))
+        invariant (list_prefix_lt(xs, i, key))
+        decreases (list_len(xs) - i)
+    {
+        if (xs[i] >= key) { return i; }
+        i = i + 1;
+    }
+    return i;
+}
+
+// Before the crossing, the reading is in bounds and strictly below the key.
+pub fn gap(xs: List[U64], key: U64, j: U64) -> U64
+    ensures (result == if (j < lower(xs, key)) { key - xs[j] } else { 0 })
+{
+    if (j < lower(xs, key)) { return key - xs[j]; }
+    return 0;
+}
+
+@test
+fn duplicate_threshold() -> Unit {
+    let xs: List[U64] = list_new();
+    assert(lower(xs, 7) == 0);
+    xs = list_push(xs, 2);
+    xs = list_push(xs, 7);
+    xs = list_push(xs, 7);
+    assert(lower(xs, 7) == 1);
+    assert(lower(xs, 8) == 3);
+    assert(gap(xs, 7, 0) == 5);
+    assert(gap(xs, 7, 1) == 0);
+    return ();
+}

@@ -1344,6 +1344,14 @@ fn verify_matrix() -> Unit {
     let first: List[U64] = list_push(empty, 7);
     let pair: List[U64] = list_push(first, 9);
     assert(list_len(empty) == 0 and list_len(pair) == 2);
+    assert(list_prefix_lt(list_new(), 0, 0));
+    assert(list_prefix_lt(pair, 1, 8));
+    assert(not list_prefix_lt(pair, 2, 9));
+    assert(list_prefix_le(pair, 2, 9));
+    assert(not list_prefix_le(pair, 2, 8));
+    assert(not list_prefix_lt(pair, 3, 10));
+    assert(not list_prefix_le(pair, 4294967296, 18446744073709551615));
+    assert(pair[1] == unwrap_some(list_get(pair, 1)));
     assert(is_none(list_get(first, 1)));
     assert(unwrap_some(list_get(pair, 0)) == 7);
     assert(unwrap_some(list_get(pair, 1)) == 9);

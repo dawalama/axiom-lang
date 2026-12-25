@@ -99,6 +99,131 @@ class FoldTests(unittest.TestCase):
             4,
         )
 
+    def test_shared_step_error_needs_independent_outcome(self):
+        # Both functions ignore replacement by zero. A later substitution
+        # can hide the error if we only check the final symbol.
+        def step(symbol, frame):
+            find, replacement = frame
+            return replacement if symbol == find and replacement else symbol
+
+        def restore(symbol, data):
+            for i in range(0, len(data) - 1, 2):
+                symbol = step(symbol, data[i : i + 2])
+            return symbol
+
+        def matches(before, frame, after):
+            find, replacement = frame
+            return after == (replacement if before == find else before)
+
+        def check(data, **kwargs):
+            return check_fold(
+                step,
+                restore,
+                1,
+                data,
+                width=2,
+                valid=lambda x: type(x) is int,
+                **kwargs,
+            )
+
+        data = (1, 2, 2, 0, 0, 2)
+        self.assertEqual(restore(1, data), 2)
+        self.assertIsNone(check(data))
+        self.assertEqual(check(data, outcome=matches), 4)
+        self.assertIsNone(check((1, 2, 2, 9, 9), outcome=matches))
+        for missing in (None, 1, "unknown"):
+            with self.subTest(missing=missing):
+                self.assertEqual(check(data, outcome=lambda *_: missing), 2)
+
+    def test_history_rule_covers_worker_and_public_return(self):
+        step = """pub fn write(old: U64, revision: U64, value: U64) -> U64
+    ensures (result == value)
+{
+    return value;
+}
+
+fn latest(old: U64, events: List[U64], used: U64, state: U64) -> Bool =
+    used <= list_len(events) and
+    state == if (used == 0) { old } else { unwrap_some(list_get(events, used - 1)) };
+"""
+        tests = """
+@test
+fn partial_tail() -> Unit {
+    let events: List[U64] = list_new();
+    events = list_push(events, 1);
+    events = list_push(events, 8);
+    events = list_push(events, 2);
+    events = list_push(events, 9);
+    events = list_push(events, 3);
+    assert(restore(0, events) == 9);
+    return ();
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            self.folder = Path(tmp)
+            (self.folder / "step.ax").write_text(step)
+            ast = self.command("ast", "step.ax")
+            source = (
+                step + fold_from_ast(ast, "write", "restore", history="latest") + tests
+            )
+            self.verify(step, source)
+            for bad in ("missing", "write", "", "latest()"):
+                with self.assertRaises(ValueError):
+                    fold_from_ast(ast, "write", "restore", history=bad)
+            predicate = ast["items"][1]
+            for override in (
+                {"ensures": []},
+                {"requires": [1]},
+                {"params": predicate["params"][::-1]},
+            ):
+                invalid = {"items": [ast["items"][0], dict(predicate, **override)]}
+                with self.assertRaises(ValueError):
+                    fold_from_ast(invalid, "write", "restore", history="latest")
+
+            # Both edits count every slot correctly and pass the short example.
+            for marker, stale in (
+                (
+                    "state: acc, consumed: i",
+                    "state: if (i >= 100) { prior } else { acc }, consumed: i",
+                ),
+                (
+                    "return acc.state;",
+                    "if (list_len(events) >= 100) { return old; } return acc.state;",
+                ),
+            ):
+                with self.subTest(edit=marker):
+                    self.assertEqual(source.count(marker), 1)
+                    (self.folder / "broken.ax").write_text(
+                        source.replace(marker, stale)
+                    )
+                    for args in (
+                        ("check", "broken.ax", STRICT),
+                        ("audit", "--contracts", "broken.ax"),
+                    ):
+                        proof = self.command(*args, "--format=json", code=1)
+                        self.assertEqual(proof["verification"]["unknown"], 0)
+                        self.assertTrue(
+                            any(
+                                d["id"] == "AX-PROOF-001"
+                                and "latest" in d["expected_predicate"]
+                                for d in proof["diagnostics"]
+                            )
+                        )
+                    diff = self.command(
+                        "diff", "apply.ax", "broken.ax", "--format=json"
+                    )
+                    self.assertTrue(diff["comparison_complete"])
+                    self.assertFalse(diff["spec_approval_required"])
+                    self.command(
+                        "audit",
+                        "--mutations",
+                        "broken.ax",
+                        STRICT,
+                        "--format=json",
+                        code=1,
+                    )
+                    self.command("test", "broken.ax", STRICT, code=1)
+
     def test_derived_fold(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.folder = Path(tmp)

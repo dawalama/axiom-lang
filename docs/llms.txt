@@ -134,6 +134,11 @@ directly. Generated guards have no editable source span.
   `list_get(xs: List[T], i: U64) -> Option[T]`, `list_len(xs: List[T]) -> U64`. Empty lists have length zero.
   A push preserves prior items and appends at the old length when growth fits U64. Out-of-range lookup returns `None`.
   `list_remove_at(xs: List[T], i: U64) -> List[T]` removes one item at zero-based index i, preserving the order of all other items. An out-of-range index leaves the list unchanged.
+  For List[U64], use xs[i] when i < list_len(xs) is provable. Otherwise use list_get and handle None. The verifier relates xs[i] to unwrap_some(list_get(xs, i)).
+  `list_prefix_lt(xs: List[U64], end: U64, bound: U64) -> Bool` means end <= list_len(xs) and every xs[j] with j < end is strictly below bound.
+  `list_prefix_le(xs: List[U64], end: U64, bound: U64) -> Bool` uses <= bound. Both accept end == 0 and reject end > list_len(xs). No sortedness assumption.
+  For the first position at or above key, use `ensures (list_prefix_lt(xs, result, key))` then `ensures (result == list_len(xs) or xs[result] >= key)`. Maintain `invariant (list_prefix_lt(xs, i, key))` when scanning from zero. See examples/lower_bound.ax.
+  For a maximum, `list_prefix_le(xs, list_len(xs), best)` proves an upper bound. Also prove best equals an input reading for nonempty xs. Prefix predicates scan up to end items in executable expressions. In contracts and invariants they add no runtime traversal.
 - Maps (SMT array theory): `map_new() -> Map[K, V]`, `map_insert(m: Map[K, V], k: K, v: V) -> Map[K, V]`,
   `map_get(m: Map[K, V], k: K) -> Option[V]`, `map_contains(m: Map[K, V], k: K) -> Bool`,
   `map_remove(m: Map[K, V], k: K) -> Map[K, V]`, `map_len(m: Map[K, V]) -> U64`.

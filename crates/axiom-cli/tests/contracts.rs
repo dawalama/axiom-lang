@@ -195,3 +195,22 @@ fn ranking_requires_a_key_instead_of_an_unordered_number() {
     assert_eq!(diagnostic["category"], "type_error", "{diagnostic}");
     assert!(diagnostic["message"].as_str().unwrap().contains("RankKey"));
 }
+
+#[test]
+fn prefix_contract_proves_caller_bounds_and_rejects_skipped_ties() {
+    let src = include_str!("../../../examples/lower_bound.ax");
+    let bad = src.replace("xs[i] >= key", "xs[i] > key");
+    for flags in [
+        ["check", "--profile=verified-release"],
+        ["audit", "--contracts"],
+    ] {
+        let pass = audit(src, &flags, true);
+        assert_eq!(pass["verification"]["unknown"], 0);
+        let fail = audit(&bad, &flags, false);
+        assert!(fail["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["id"] == "AX-PROOF-008"));
+    }
+}
