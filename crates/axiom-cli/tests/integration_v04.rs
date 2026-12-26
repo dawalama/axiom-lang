@@ -1075,6 +1075,14 @@ struct Interval { lo: Small, hi: Small, } invariant (self.lo <= self.hi)
 enum Entry { Empty, Range(Interval) }
 fn helper() -> Unit { return (); }
 pub fn accept(data: Map[Str, List[Option[Result[Entry, Small]]]]) -> Unit { helper(); return (); }
+pub fn same_size(xs: List[U64], ys: List[U64]) -> Bool
+    requires (list_len(xs) > 0)
+    ensures (result == (list_len(xs) == list_len(ys)))
+{ return list_len(xs) == list_len(ys); }
+pub fn twice(xs: List[U64]) -> Bool
+    requires (list_len(xs) > 0)
+    ensures (result)
+{ return same_size(xs, xs); }
 "#;
     fs::write(dir.join("host.ax"), source).unwrap();
     let build = || {
@@ -1110,9 +1118,15 @@ pub fn accept(data: Map[Str, List[Option[Result[Entry, Small]]]]) -> Unit { help
     let lib_path = dir.join("lib/src/lib.rs");
     let mut lib = fs::read_to_string(&lib_path).unwrap();
     assert!(!lib.contains("pub fn helper("));
+    assert!(!lib.contains("xs.clone()"), "{lib}");
     lib.push_str(r#"
 #[test]
 fn foreign_values() {
+    let public: fn(Vec<u64>, Vec<u64>) -> bool = same_size;
+    assert!(twice(vec![7, 8]));
+    assert!(!public(vec![1], vec![]));
+    assert!(same_size_checked(vec![], vec![]).is_err());
+    assert!(std::panic::catch_unwind(|| public(vec![], vec![])).is_err());
     let input = |entry| std::collections::BTreeMap::from([("x".to_string(),vec![None, Some(entry)])]);
     let range = |lo,hi| input(Ok(Entry::Range(Interval {lo,hi})));
     assert!(accept_checked(range(1,10)).is_ok());
