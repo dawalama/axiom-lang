@@ -1167,6 +1167,7 @@ impl<'a> Generator<'a> {
         match builtin {
             Builtin::Utf8Len | Builtin::StrLen => format!("axiom_rt::utf8_len(&{a})"),
             Builtin::BytesLen => format!("axiom_rt::bytes_len(&{a})"),
+            Builtin::AllIndices => format!("(0u64..({a})).all(|{}| {})", rendered[1], rendered[2]),
             Builtin::ListLen => format!("({a}.len() as u64)"),
             Builtin::MapLen => format!("({a}.len() as u64)"),
             Builtin::Log

@@ -232,6 +232,16 @@ new=benchmarks/evolution-eval/step9_transformative_refactor.ax
     ensures (result == list_len(xs) or xs[result] &gt;= key)</code></pre>
       <p>The first promise also puts the result within the list length. If <code>j &lt; lower(xs, key)</code>, the caller can safely read <code>xs[j]</code> and subtract it from <code>key</code>. The verifier checks both operations without asking the caller to repeat the search. Use <code>list_prefix_le</code> when equality is allowed.</p>
       <pre><code>./target/debug/axiomc audit --contracts examples/lower_bound.ax</code></pre>
+      <h3>What if each reading has its own limit?</h3>
+      <p>A batch fits when every reading fits its corresponding limit. The helper <code>within</code> checks the batch once and tells callers exactly what a successful check means.</p>
+      <pre><code>pub fn within(xs: List[U64], limits: List[U64]) -&gt; Bool
+    requires (list_len(xs) == list_len(limits))
+    ensures (result == all_indices(list_len(xs), j, xs[j] &lt;= limits[j]))</code></pre>
+      <p><code>all_indices</code> covers every index from zero up to the given length, excluding the length itself. An empty batch fits. Equal lengths make both reads safe.</p>
+      <pre><code>if (within(xs, limits)) { return limits[j] - xs[j]; }
+return 0;</code></pre>
+      <p>The caller supplies any valid index <code>j</code>. When the check succeeds, the verifier uses the promise at that index to prove the subtraction cannot underflow. The contract adds no second scan.</p>
+      <pre><code>./target/debug/axiomc audit --contracts examples/limits.ax</code></pre>
       <h3>Can two answers satisfy the same contract?</h3>
       <pre><code>./target/debug/axiomc audit --contracts examples/04_median.ax --unique=median</code></pre>
       <p>For the same inputs and the same pure helper functions, the verifier tries to find two distinct results. Three “between” conditions pin down the median even when inputs tie. A range alone can allow several answers. When it does, <code>AX-SPEC-004</code> shows one input and two permitted results.</p>

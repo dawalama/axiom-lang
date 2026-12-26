@@ -182,6 +182,13 @@ uses the strict bound to prove subtraction safe. For a maximum, pair an
 index witnessing the value with
 `list_prefix_le(xs, list_len(xs), result.value)`.
 
+When the bound varies by position, use
+`all_indices(list_len(xs), j, xs[j] <= limits[j])` with equal-length lists.
+The [limits example](../../examples/limits.ax) shows how to check a batch
+and use the guarantee at an arbitrary position in another function.
+Run `axiomc audit --contracts examples/limits.ax` from the repository root
+to check that the exported guarantee suffices for the caller.
+
 #### Independent benchmark control
 
 For a nonempty list, a maximum must occur in the input and be at least as

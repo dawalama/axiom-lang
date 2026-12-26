@@ -214,3 +214,33 @@ fn prefix_contract_proves_caller_bounds_and_rejects_skipped_ties() {
             .any(|d| d["id"] == "AX-PROOF-008"));
     }
 }
+
+#[test]
+fn callers_use_a_pointwise_guarantee_without_unfolding() {
+    let src = include_str!("../../../examples/limits.ax");
+    // The caller's j must stay independent of the helper's bound j.
+    let weak = src.replace(
+        "result == all_indices(list_len(xs), j, xs[j] <= limits[j])",
+        "result == result",
+    );
+    let wrong = src.replace("xs[i] > limits[i]", "xs[i] >= limits[i]");
+    for flags in [
+        ["check", "--profile=verified-release"],
+        ["audit", "--contracts"],
+    ] {
+        let pass = audit(src, &flags, true);
+        assert_eq!(pass["verification"]["unknown"], 0);
+        for (source, id) in [(&weak, "AX-PROOF-006"), (&wrong, "AX-PROOF-001")] {
+            let fail = audit(source, &flags, false);
+            assert_eq!(fail["verification"]["unknown"], 0);
+            assert!(
+                fail["diagnostics"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|e| e["id"] == id),
+                "{fail}"
+            );
+        }
+    }
+}

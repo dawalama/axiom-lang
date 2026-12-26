@@ -257,6 +257,7 @@ builtins! {
     StrLen => ("str_len", 1, None),
     BytesLen => ("bytes_len", 1, None),
     ListLen => ("list_len", 1, None),
+    AllIndices => ("all_indices", 3, None),
     ListPrefixLt => ("list_prefix_lt", 3, None),
     ListPrefixLe => ("list_prefix_le", 3, None),
     MapLen => ("map_len", 1, None),
@@ -1766,6 +1767,37 @@ impl<'a> BodyChecker<'a> {
         }
     }
 
+    // The quantified body must lower to an exact SMT term. In particular,
+    // an opaque result from a call could accidentally be shared by all indices.
+    fn index_predicate_term(&self, expr: &Expr) -> bool {
+        let Some(typed) = self.expr_types.get(&expr.id) else {
+            return false;
+        };
+        if !matches!(typed.ty, Type::Bool | Type::U64) {
+            return false;
+        }
+        match typed.operation(expr) {
+            Some(Op::Bool(_) | Op::Int(_, _) | Op::Ident(_)) => true,
+            Some(Op::Field(base, _)) => matches!(base.kind, ExprKind::Ident { .. }),
+            Some(Op::Paren(arg) | Op::Unary(UnOp::Not, arg)) => self.index_predicate_term(arg),
+            Some(Op::Binary(op, _, a, b))
+                if op.is_comparison() || matches!(op, BinOp::And | BinOp::Or) =>
+            {
+                self.index_predicate_term(a) && self.index_predicate_term(b)
+            }
+            Some(Op::If(guard, yes, no)) => [guard, yes, no]
+                .into_iter()
+                .all(|part| self.index_predicate_term(part)),
+            Some(Op::Index(IndexKind::List, base, index)) => {
+                matches!(base.kind, ExprKind::Ident { .. }) && self.index_predicate_term(index)
+            }
+            Some(Op::Builtin(Builtin::ListLen, [base])) => {
+                matches!(base.kind, ExprKind::Ident { .. })
+            }
+            _ => false,
+        }
+    }
+
     fn check_builtin(
         &mut self,
         builtin: Builtin,
@@ -1791,6 +1823,49 @@ impl<'a> BodyChecker<'a> {
             Builtin::BytesLen => {
                 self.check_arg(name, args, 0, &Type::Bytes, call.id, call.span);
                 Type::U64
+            }
+            Builtin::AllIndices => {
+                let [end, binder, body] = args else {
+                    return Type::Error;
+                };
+                let ExprKind::Ident { name: index } = &binder.kind else {
+                    self.error(
+                        "AX-TYPE-003",
+                        "all_indices needs a fresh index name as its second argument",
+                        binder.id,
+                        binder.span,
+                    );
+                    return Type::Error;
+                };
+                if matches!(
+                    index.as_str(),
+                    "self" | "result" | "_" | "Self" | "crate" | "super"
+                ) {
+                    self.error(
+                        "AX-TYPE-012",
+                        "reserved name for all_indices index",
+                        binder.id,
+                        binder.span,
+                    );
+                    return Type::Error;
+                }
+                self.check_arg(name, args, 0, &Type::U64, call.id, call.span);
+                self.push_scope();
+                self.declare(index, Type::U64, binder.id, binder.span);
+                self.check_expr(binder, None);
+                self.check_arg(name, args, 2, &Type::Bool, call.id, call.span);
+                self.pop_scope();
+                for expr in [end, body] {
+                    if !self.index_predicate_term(expr) {
+                        self.error(
+                            "AX-TYPE-003",
+                            "all_indices supports U64 and Bool values, comparisons, Boolean operators, if, list_len and direct U64 list reads",
+                            expr.id,
+                            expr.span,
+                        );
+                    }
+                }
+                Type::Bool
             }
             Builtin::ListPrefixLt | Builtin::ListPrefixLe => {
                 self.check_arg(
@@ -2721,6 +2796,30 @@ fn area(s: Shape) -> F64 {
         assert_err(
             "fn f(x: U64) -> U64 { if (x > 0) { return x; } }",
             "AX-TYPE-004",
+        );
+    }
+
+    #[test]
+    fn bounded_indices_are_local_and_only_admit_exact_terms() {
+        for (args, id) in [
+            ("n, n, n == 0", "AX-TYPE-012"),
+            ("n, result, true", "AX-TYPE-012"),
+            ("n, 0, true", "AX-TYPE-003"),
+            ("n, j, j", "AX-TYPE-003"),
+            ("true, j, true", "AX-TYPE-003"),
+            ("n, j", "AX-TYPE-007"),
+            ("n, j, j + 1 > 0", "AX-TYPE-003"),
+            ("n, j, ok(j)", "AX-TYPE-003"),
+            ("n, j, all_indices(n, k, true)", "AX-TYPE-003"),
+        ] {
+            let src = format!(
+                "fn ok(k: U64) -> Bool = true; fn f(n: U64) -> Bool {{ return all_indices({args}); }}"
+            );
+            assert_err(&src, id);
+        }
+        assert_err(
+            "fn f(n: U64) -> Bool { return all_indices(n, i, true) and i == 0; }",
+            "AX-TYPE-006",
         );
     }
 
