@@ -2767,3 +2767,89 @@ fn prefix_quantification_respects_unsigned_element_bounds() {
     );
     assert!(!result.has_errors(), "{:?}", result.diagnostics);
 }
+
+#[test]
+fn bounded_indices_preserve_range_scope_and_reject_unproved_reads() {
+    for clause in ["requires", "ensures"] {
+        let bad = verify_source(&format!(
+            "fn bad(xs: List[U64], n: U64) -> Bool
+             {clause} (all_indices(n, j, xs[j] == xs[j])) {{ return true; }}"
+        ));
+        assert_eq!(bad.unknown, 0);
+        assert!(bad.diagnostics.iter().any(|d| d.id == "AX-PROOF-005"));
+    }
+    let good = verify_source(
+        "fn empty(n: U64) -> Bool ensures (result) {
+        return all_indices(0, j, false) and all_indices(n, j, j < n);
+    }
+    fn safe(xs: List[U64], n: U64) -> Bool ensures (result) {
+        return all_indices(n, j, j >= list_len(xs) or xs[j] <= 18446744073709551615);
+    }
+    fn unsigned(xs: List[U64]) -> Bool ensures (result) {
+        return all_indices(list_len(xs), i, xs[i] >= 0);
+    }",
+    );
+    assert!(!good.has_errors(), "{:?}", good.diagnostics);
+    for (condition, id) in [
+        ("all_indices(n, j, xs[j] == xs[j])", "AX-PROOF-005"),
+        ("all_indices(2, j, j == 0)", "AX-PROOF-001"),
+        ("not all_indices(0, j, false)", "AX-PROOF-001"),
+        ("all_indices(0, j, false) and false", "AX-PROOF-001"),
+    ] {
+        let result = verify_source(&format!(
+            "fn bad(xs: List[U64], n: U64) -> Bool ensures (result) {{ return {condition}; }}"
+        ));
+        assert_eq!(result.unknown, 0);
+        assert!(
+            result.diagnostics.iter().any(|d| d.id == id),
+            "{condition}: {:?}",
+            result.diagnostics
+        );
+    }
+}
+
+#[test]
+fn compatible_quantified_contracts_allow_renaming_but_protect_strict_bounds() {
+    let src = "fn check(xs: List[U64], limit: U64) -> Bool
+        ensures (not result or all_indices(list_len(xs), j, xs[j] < limit))
+        { return false; }";
+    let renamed = src.replace(", j,", ", k,").replace("[j]", "[k]");
+    let ok = check_compat_sources(src, &renamed);
+    assert!(!ok.has_errors(), "{:?}", ok.diagnostics);
+    let fail = check_compat_sources(src, &src.replace("< limit", "<= limit"));
+    assert!(
+        fail.diagnostics.iter().any(|d| d.id == "AX-COMPAT-005"),
+        "{:?}",
+        fail.diagnostics
+    );
+}
+
+#[test]
+fn compatibility_respects_unsigned_list_domains() {
+    // A nonempty list of unsigned integers cannot be strictly below zero.
+    let old = "fn empty(xs: List[U64]) -> Bool
+        ensures (result == list_prefix_lt(xs, list_len(xs), 0))
+        { return list_len(xs) == 0; }";
+    let new = old.replace("list_prefix_lt(xs, list_len(xs), 0)", "(list_len(xs) == 0)");
+    for (a, b) in [(old, new.as_str()), (new.as_str(), old)] {
+        let result = check_compat_sources(a, b);
+        assert!(!result.has_errors(), "{:?}", result.diagnostics);
+    }
+    let changed = old.replace(", 0))", ", 1))");
+    let fail = check_compat_sources(old, &changed);
+    assert!(fail.diagnostics.iter().any(|d| d.id == "AX-COMPAT-005"));
+}
+
+#[test]
+fn unsigned_list_bounds_apply_to_preconditions_and_result_elements() {
+    let pairs = [
+        ("fn read(xs: List[U64]) -> Bool requires (list_len(xs) > 0) { return true; }",
+         "fn read(xs: List[U64]) -> Bool requires (list_len(xs) > 0 and xs[0] >= 0) { return true; }"),
+        ("fn copy(xs: List[U64]) -> List[U64] ensures (all_indices(list_len(result), i, result[i] >= 0)) { return xs; }",
+         "fn copy(xs: List[U64]) -> List[U64] ensures (list_len(result) >= 0) { return xs; }"),
+    ];
+    for (old, new) in pairs {
+        let result = check_compat_sources(old, new);
+        assert!(!result.has_errors(), "{:?}", result.diagnostics);
+    }
+}

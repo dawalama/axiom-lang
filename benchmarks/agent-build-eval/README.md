@@ -173,6 +173,25 @@ emits clauses and a loop body to append to a declaration ending in
 via `properties` and checks the remaining length at normal loop exit.
 Run `python3 -B -m unittest test_fold` for both forms.
 
+### Decode a table through a second index
+
+The [dictionary decoder](decoder_task.py) tests whether a caller can use a
+validator twice. The first ticket looks up a value through one table. The
+second adds a view into that table. A bad entry anywhere invalidates the
+lookup, even when the selected path is safe.
+
+Give the agent `INITIAL` first, then `CHANGE` with its own first draft.
+Keep the oracle and cases hidden. For each row from `cases(stage)`, compare
+`[valid(ids, pos), calculate(data, ids, view, pos)]` with the expected pair.
+The standalone check uses `pos` as a separate size bound. The decoder uses
+the actual table lengths. Report failures on earlier rows separately.
+
+Run `python3 -B -m unittest test_decoder` to compare a direct lookup with
+the oracle that builds both complete tables. For Axiom, check
+`axiomc audit --contracts` and `axiomc diff` separately. A first draft may
+promise an answer for nonempty views before the task defines one. The
+second ticket can break that promise while preserving every earlier case.
+
 ### Check a claim about every reading
 
 For a bound on a prefix of a `List[U64]`, use `list_prefix_lt(xs, end, key)`
@@ -181,6 +200,13 @@ or `list_prefix_le(xs, end, key)` in the contract. The
 uses the strict bound to prove subtraction safe. For a maximum, pair an
 index witnessing the value with
 `list_prefix_le(xs, list_len(xs), result.value)`.
+
+When the bound varies by position, use
+`all_indices(list_len(xs), j, xs[j] <= limits[j])` with equal-length lists.
+The [limits example](../../examples/limits.ax) shows how to check a batch
+and use the guarantee at an arbitrary position in another function.
+Run `axiomc audit --contracts examples/limits.ax` from the repository root
+to check that the exported guarantee suffices for the caller.
 
 #### Independent benchmark control
 
@@ -207,12 +233,60 @@ Otherwise a function could return the queried reading and pass its own
 comparison. Run `python3 -B -m unittest test_index_probe` to verify the
 example and its negative controls.
 
-Use trusted rules and a self-contained function with value inputs, no
-preconditions, a postcondition and one top-level `while` with an invariant
-and a termination measure. Reserve `probe` for the generated clauses.
+Use trusted rules and a self-contained function with value inputs, a
+postcondition and one top-level `while` with an invariant and a termination
+measure. Preconditions are rejected by default. Set `allow_preconditions=True`
+only after checking the original input domain. The copy must retain the exact
+preconditions, so the proof covers only that domain. Reserve `probe` for the generated clauses.
 Generation alone establishes no proof. Run strict verification and the
 contract audit on the generated source. Keep the original source for builds.
 Callers of the original function can rely only on its declared contract.
+
+### Verify a choice and the caller that uses it
+
+Suppose a router quotes the cheapest available link with enough capacity.
+An in-range route number alone would allow an expensive link or a link
+that cannot carry the traffic. The [choice rule](choice_rule.py) checks
+the winner against an arbitrary competitor.
+
+- A nonzero winner must name an eligible entry.
+- For every eligible competitor, a winner must exist and be at least as
+  good. This rules out returning zero when a choice exists.
+- The application defines eligibility and ordering. Include the tie rule
+  and allow an entry to compare equal to itself.
+
+The [routing example](test_choice_rule.py) uses one-based route numbers
+and reserves zero for no route. The rule's callbacks take zero-based index
+expressions. The caller must also return the price of the selected route.
+
+Pass `caller="quote"` and `caller_ensures=...` to `index_probe` to check
+that the caller preserves the choice. Its temporary copy forwards the same
+arbitrary index through one direct binding such as `let slot = select(...);`.
+The generator checks that the original arguments, branches and return
+logic stay unchanged. Regenerate both copies after every edit.
+
+Run `python3 -B -m unittest test_choice_rule`. Keep independent examples
+for policy boundaries. If the rule and implementation both reject a link
+whose capacity exactly equals the request, they can agree on a wrong answer.
+
+## Allocate stock to competing reservations
+
+The [reservation task](reservation_task.py) asks for one shipment. Rank
+orders by their outstanding demand, break ties by earliest slot, then
+limit the award to available stock. The second ticket excludes cancelled
+and expired orders. Replay the original cases as well as the new cases.
+
+Run `python3 -B -m unittest test_reservation` to compare the ranking oracle
+with a streaming implementation. The test also checks an independent rule
+for the selector. For each eligible competitor, the chosen slot must have
+greater demand or win the tie. The rule checks the deadline and cancellation
+itself. This keeps a mistake in the eligibility helper from silently changing
+what counts as a correct answer.
+
+The selector assumes an empty expiry list or one deadline per order. The
+public function must handle mismatched lengths before calling it. The
+temporary proof covers selection only. Test stock limits and the final
+quantity separately. Regenerate the proof for each changed implementation.
 
 ## Check job scheduling
 

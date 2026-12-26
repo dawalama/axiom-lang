@@ -276,6 +276,60 @@ impl Builder<'_> {
                 }
                 out
             }
+            Builtin::AllIndices => {
+                let end = self.translate(&args[0]).smt;
+                let Some(Op::Ident(index)) = self
+                    .expr_types
+                    .get(&args[1].id)
+                    .and_then(|e| e.operation(&args[1]))
+                else {
+                    self.pending.push(
+                        Diagnostic::error(
+                            "AX-SMT-005",
+                            "missing_type_information",
+                            "missing all_indices binding",
+                        )
+                        .at(args[1].id, args[1].span),
+                    );
+                    return self.opaque(&ty, "invalid_index");
+                };
+                // Check reads with a fresh arbitrary index. The same symbol
+                // becomes bound in the returned term, never a runtime input.
+                let sym = self.fresh("all_index");
+                self.declare_const(&sym, "Int");
+                let range = format!("(and (<= 0 {sym}) (< {sym} {end}))");
+                let saved = self.env.insert(
+                    index.to_owned(),
+                    Term {
+                        smt: sym.clone(),
+                        ty: Type::U64,
+                    },
+                );
+                let mark = self.assumptions.len();
+                self.assume(&range);
+                let predicate = self.translate(&args[2]).smt;
+                let facts = self.assumptions.split_off(mark + 1);
+                self.assumptions.truncate(mark);
+                if let Some(old) = saved {
+                    self.env.insert(index.to_owned(), old);
+                } else {
+                    self.env.remove(index);
+                }
+                let quantify = |body: &str| format!("(forall (({sym} Int)) (=> {range} {body}))");
+                // Preserve guarded element bounds even when proving a negation.
+                if !facts.is_empty() {
+                    let constraints = facts
+                        .iter()
+                        .map(AsRef::as_ref)
+                        .collect::<Vec<&str>>()
+                        .join(" ");
+                    self.assume(&quantify(&format!("(and {constraints})")));
+                }
+                Term {
+                    smt: quantify(&predicate),
+                    ty,
+                }
+            }
             Builtin::ListPrefixLt | Builtin::ListPrefixLe => {
                 let list = self.translate(&args[0]).smt;
                 let end = self.translate(&args[1]).smt;
@@ -286,14 +340,7 @@ impl Builder<'_> {
                     "<="
                 };
                 self.declare_fun("list_len", &["List"], "Int");
-                let items = self.list_items(&Type::U64);
-                // Arrays use SMT Int. Individual reads carry their U64 bounds,
-                // but a quantified comparison also sees positions never read.
-                let item = format!("(select ({items} {list}) prefix.j)");
-                let fits = Int(&item).fits(Integer::U64).render();
-                self.assume(&format!(
-                    "(forall ((prefix.j Int)) (=> (and (<= 0 prefix.j) (< prefix.j (list_len {list}))) {fits}))"
-                ));
+                let item = self.bounded_u64_list_item(&list);
                 // Bind only valid prefix indices. The dot prevents capture of
                 // Axiom variables. Keep the quantifier inside the Boolean term
                 // so negation and conditional uses retain their full meaning.
@@ -476,6 +523,18 @@ impl Builder<'_> {
         }
     }
 
+    // SMT arrays store Int. Bind the whole in-range domain, including
+    // positions that a prefix predicate may inspect without a direct read.
+    pub(super) fn bounded_u64_list_item(&mut self, list: &str) -> String {
+        let items = self.list_items(&Type::U64);
+        let item = format!("(select ({items} {list}) prefix.j)");
+        let fits = Int(&item).fits(Integer::U64).render();
+        self.assume(&format!(
+            "(forall ((prefix.j Int)) (=> (and (<= 0 prefix.j) (< prefix.j (list_len {list}))) {fits}))"
+        ));
+        item
+    }
+
     pub(super) fn u64_list_read(&mut self, list: &Term, index: &Term) -> Term {
         let items = self.list_items(&Type::U64);
         let value = Term {
@@ -486,7 +545,7 @@ impl Builder<'_> {
         value
     }
 
-    fn list_items(&mut self, element: &Type) -> String {
+    pub(super) fn list_items(&mut self, element: &Type) -> String {
         let sort = self.sort_of(element);
         let name = format!("list_items_{}", sanitize(&sort));
         self.declare_fun(&name, &["List"], &format!("(Array Int {sort})"));

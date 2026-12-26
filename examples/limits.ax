@@ -1,0 +1,44 @@
+// Each usage reading must fit the limit at the same position.
+pub fn within(xs: List[U64], limits: List[U64]) -> Bool
+    requires (list_len(xs) == list_len(limits))
+    ensures (result == all_indices(list_len(xs), j, xs[j] <= limits[j]))
+{
+    let i: U64 = 0;
+    while (i < list_len(xs))
+        invariant (i <= list_len(xs))
+        invariant (all_indices(i, j, xs[j] <= limits[j]))
+        decreases (list_len(xs) - i)
+    {
+        if (xs[i] > limits[i]) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+// Return the available headroom at j only if the whole batch fits.
+pub fn slack(xs: List[U64], limits: List[U64], j: U64) -> U64
+    requires (list_len(xs) == list_len(limits) and j < list_len(xs))
+    ensures (result <= limits[j])
+{
+    if (within(xs, limits)) { return limits[j] - xs[j]; }
+    return 0;
+}
+
+@test
+fn check_limits() -> Unit {
+    let usage: List[U64] = list_new();
+    let limits: List[U64] = list_new();
+    assert(within(usage, limits));
+    usage = list_push(usage, 4);
+    limits = list_push(limits, 9);
+    usage = list_push(usage, 7);
+    limits = list_push(limits, 7);
+    assert(within(usage, limits));
+    assert(slack(usage, limits, 0) == 5);
+    assert(slack(usage, limits, 1) == 0);
+    usage = list_push(usage, 3);
+    limits = list_push(limits, 2);
+    assert(not within(usage, limits));
+    assert(slack(usage, limits, 0) == 0);
+    return ();
+}

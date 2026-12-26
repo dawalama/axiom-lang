@@ -130,6 +130,7 @@ impl Z3Session {
         current: &[Arc<str>],
         goal: &str,
         parts: &[super::Conjunct],
+        witness: Option<&str>,
     ) -> Result<(String, Option<usize>), String> {
         let mut script = String::new();
         if let Some(decls) = decls {
@@ -147,6 +148,18 @@ impl Z3Session {
         }
         for assumption in &current[shared..] {
             script.push_str(&format!("(push 1)\n(assert {assumption})\n"));
+        }
+        if let Some(hint) = witness {
+            // A restricted model can disprove a goal, never prove one. solve()
+            // pops the restriction before the unrestricted query or next path.
+            script.push_str(&format!(
+                "(push 1)\n(assert {hint})\n(assert (not {goal}))\n(check-sat)\n"
+            ));
+            let probe = self.solve(&script, parts)?;
+            if probe.0.lines().next().map(str::trim) == Some("sat") {
+                return Ok(probe);
+            }
+            script.clear();
         }
         script.push_str(&format!("(push 1)\n(assert (not {goal}))\n(check-sat)\n"));
         self.solve(&script, parts)
@@ -218,6 +231,7 @@ mod tests {
                             path,
                             goal,
                             &[],
+                            Some("(= x 0)"),
                         )
                         .unwrap();
                     assert_eq!(independent.lines().next(), shared.0.lines().next());
