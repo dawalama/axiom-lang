@@ -540,7 +540,7 @@ impl Builder<'_> {
         value
     }
 
-    fn list_items(&mut self, element: &Type) -> String {
+    pub(super) fn list_items(&mut self, element: &Type) -> String {
         let sort = self.sort_of(element);
         let name = format!("list_items_{}", sanitize(&sort));
         self.declare_fun(&name, &["List"], &format!("(Array Int {sort})"));

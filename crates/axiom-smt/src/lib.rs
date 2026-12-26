@@ -422,6 +422,7 @@ struct Builder<'a> {
     // Diagnostic provenance only. Exact terms follow aliases, but not arithmetic
     // or a join of different results. Never use this map as a proof assumption.
     opaque_calls: HashMap<String, Rc<str>>,
+    list_witnesses: Vec<String>,
     assumptions: Vec<Arc<str>>,
     entry_env: HashMap<String, Term>,
     entry_assumptions: Vec<Arc<str>>,
@@ -464,6 +465,7 @@ impl<'a> Builder<'a> {
             declared_funs: HashSet::new(),
             env: HashMap::new(),
             opaque_calls: HashMap::new(),
+            list_witnesses: Vec::new(),
             assumptions: Vec::new(),
             entry_env: HashMap::new(),
             entry_assumptions: Vec::new(),
@@ -501,6 +503,19 @@ impl<'a> Builder<'a> {
 
     // -- setup --------------------------------------------------------------
 
+    // A uniform list has a compact model even when the loop index approaches
+    // U64::MAX. Only constrain independent input and loop-head values during
+    // counterexample search. Derived lists retain their full semantics.
+    fn suggest_uniform_list(&mut self, term: &Term) {
+        if matches!(&term.ty, Type::List(inner) if **inner == Type::U64) {
+            let items = self.list_items(&Type::U64);
+            let array = format!("({items} {})", term.smt);
+            self.list_witnesses.push(format!(
+                "(= {array} ((as const (Array Int Int)) (select {array} 0)))"
+            ));
+        }
+    }
+
     fn assume_inputs(&mut self) {
         self.in_spec = true;
         let params = self.sig.params.clone();
@@ -513,6 +528,7 @@ impl<'a> Builder<'a> {
                     smt: sym,
                     ty: ty.clone(),
                 };
+                self.suggest_uniform_list(&term);
                 self.env.insert(name.clone(), term.clone());
                 self.assume_bounds(&term);
                 self.assume_refinement(&term);
@@ -1545,6 +1561,7 @@ impl<'a> Builder<'a> {
                     smt: sym,
                     ty: old.ty,
                 };
+                self.suggest_uniform_list(&term);
                 self.assume_bounds(&term);
                 self.env.insert(name.clone(), term);
             }
@@ -2571,6 +2588,7 @@ impl<'a> Builder<'a> {
         }
         let mut previous: &[Arc<str>] = &[];
         let mut started = false;
+        let witness = format!("(and true {})", self.list_witnesses.join(" "));
         for (index, obligation) in self.obligations.iter().enumerate() {
             // The position is only a lookup hint. Compare the complete SMT
             // input by content, including the ordered path, before reuse.
@@ -2591,6 +2609,15 @@ impl<'a> Builder<'a> {
                 &obligation.assumptions,
                 &obligation.goal,
                 &obligation.conjuncts,
+                // Overflow can force a huge loop index. After a failure Z3
+                // can keep choosing that index on subsequent paths.
+                ((obligation.kind == ObligationKind::ArithmeticOverflow || failed > 0)
+                    && !self.list_witnesses.is_empty()
+                    && obligation
+                        .assumptions
+                        .iter()
+                        .any(|a| a.contains("(forall ")))
+                .then_some(witness.as_str()),
             );
             let mut part = None;
             let output = output.map(|(output, index)| {

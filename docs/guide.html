@@ -245,7 +245,10 @@ return 0;</code></pre>
       <h3>Can two answers satisfy the same contract?</h3>
       <pre><code>./target/debug/axiomc audit --contracts examples/04_median.ax --unique=median</code></pre>
       <p>For the same inputs and the same pure helper functions, the verifier tries to find two distinct results. Three “between” conditions pin down the median even when inputs tie. A range alone can allow several answers. When it does, <code>AX-SPEC-004</code> shows one input and two permitted results.</p>
-      <p>Use this check when the requirement calls for a single answer. It supports <code>Bool</code>, <code>U8</code>, <code>U32</code>, <code>U64</code> and <code>I64</code> parameters and results. A unique answer can still be wrong. Keep independent examples for rules such as which worker wins a tie.</p>
+      <p>Use this check when the requirement calls for a single answer. It supports <code>Bool</code>, <code>U8</code>, <code>U32</code>, <code>U64</code> and <code>I64</code> parameters and results. You can also use a nonempty struct with fields of these types and no struct invariants.</p>
+      <p>Suppose a payout divides one cent between a seller and a platform. A contract that preserves the total allows either party to receive the cent. Every arithmetic mutation might break the total, so the mutation score can reach 100% while the recipient is still unspecified.</p>
+      <pre><code>ensures (result.seller + result.platform == amount)</code></pre>
+      <p>For <code>amount == 1</code>, <code>--unique</code> can show two valid results, <code>{seller: 1, platform: 0}</code> and <code>{seller: 0, platform: 1}</code>. Specify the fee rule to settle who gets paid. A unique answer can still be wrong, so keep independent examples of the intended payouts.</p>
       <h3>Would the contract catch a faulty edit?</h3>
       <p>A mutation audit makes small changes to the body in memory and checks each one against the original contract.</p>
       <p>For a condition like <code>pending and not busy</code>, the audit negates each flag separately. A contract that checks only the output range can miss a job starting while its worker is busy.</p>

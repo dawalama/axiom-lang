@@ -244,3 +244,130 @@ fn callers_use_a_pointwise_guarantee_without_unfolding() {
         }
     }
 }
+
+#[test]
+fn quantified_transform_audit_finds_bad_loop_bounds_and_steps() {
+    let src = r#"pub fn clamp(xs: List[U64], limit: U64) -> List[U64]
+    ensures (list_len(result) == list_len(xs))
+    ensures (all_indices(list_len(xs), j, result[j] == if (xs[j] <= limit) { xs[j] } else { limit }))
+{
+    let i: U64 = 0;
+    let out: List[U64] = list_new();
+    while (i < list_len(xs))
+        invariant (i <= list_len(xs))
+        invariant (list_len(out) == i)
+        invariant (all_indices(i, j, out[j] == if (xs[j] <= limit) { xs[j] } else { limit }))
+        decreases (list_len(xs) - i)
+    {
+        let value = if (xs[i] < limit) { xs[i] } else { limit };
+        out = list_push(out, value);
+        i = i + 1;
+    }
+    return out;
+}
+"#;
+    let report = audit(
+        src,
+        &["audit", "--mutations", "--profile=verified-release"],
+        true,
+    );
+    assert_eq!(report["mutants_inconclusive"], 0);
+    assert_eq!(report["mutants_killed"], 3);
+    assert_eq!(report["mutants_survived"], 1);
+    // min(x, limit) returns the same value on either branch at equality.
+    assert!(report["surviving_mutants"][0]["mutation"]
+        .as_str()
+        .unwrap()
+        .contains("xs[i] < limit"));
+    for (from, to) in [("i + 1", "i + 2"), ("i < list_len", "i <= list_len")] {
+        let bad = audit(
+            &src.replace(from, to),
+            &["check", "--profile=verified-release"],
+            false,
+        );
+        assert_eq!(bad["verification"]["unknown"], 0);
+        assert!(bad["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["id"] == "AX-PROOF-006"));
+    }
+}
+
+#[test]
+fn uniform_counterexample_search_cannot_prove_nonuniform_inputs_safe() {
+    let src = "pub fn diff(xs: List[U64]) -> U64
+        requires (list_len(xs) == 2)
+        requires (all_indices(2, j, xs[j] <= 10))
+        ensures (result <= 10)
+        { return xs[0] - xs[1]; }";
+    let fail = audit(src, &["check", "--profile=verified-release"], false);
+    assert_eq!(fail["verification"]["unknown"], 0);
+    assert!(fail["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["id"] == "AX-PROOF-006"));
+}
+
+#[test]
+fn conserving_a_total_can_leave_two_valid_allocations() {
+    let src = "struct Split { seller: U64, platform: U64, }
+        pub fn pay(before: Split, amount: U64) -> Split
+            requires (before.seller == 0 and before.platform == 0 and amount == 1)
+            ensures (result.seller + result.platform == before.seller + before.platform + amount)
+        {
+            return Split { seller: before.seller, platform: before.platform + amount };
+        }";
+    let mutations = audit(
+        src,
+        &["audit", "--mutations", "--profile=verified-release"],
+        true,
+    );
+    assert_eq!(mutations["mutants_killed"], 1);
+    assert_eq!(mutations["mutants_survived"], 0);
+    let flags = ["audit", "--contracts", "--unique=pay"];
+    let report = audit(src, &flags, false);
+    let diag = &report["diagnostics"][0];
+    assert_eq!(diag["id"], "AX-SPEC-004");
+    let pair = &diag["solver_counterexample"];
+    assert_eq!(
+        pair["inputs"],
+        serde_json::json!({"before":{"seller":0,"platform":0},"amount":1})
+    );
+    let results = pair["results"].as_array().unwrap();
+    assert_eq!(results.len(), 2);
+    assert!(results.contains(&serde_json::json!({"seller":1,"platform":0})));
+    assert!(results.contains(&serde_json::json!({"seller":0,"platform":1})));
+    let exact = src.replace(
+        "ensures (result.seller +",
+        "ensures (result.seller == before.seller) ensures (result.seller +",
+    );
+    audit(&exact, &flags, true);
+}
+
+#[test]
+fn uniqueness_checks_omitted_fields_and_rejects_unsupported_structs() {
+    let flags = ["audit", "--contracts", "--unique=pick"];
+    let src = "struct Item { active: Bool, count: U8, }
+        fn pick(x: Item) -> Item ensures (result.active == x.active) { return x; }";
+    let fail = audit(src, &flags, false);
+    let pair = &fail["diagnostics"][0]["solver_counterexample"];
+    let results = pair["results"].as_array().unwrap();
+    for r in results {
+        assert_eq!(r["active"], pair["inputs"]["x"]["active"]);
+        assert!(r["count"].as_u64().unwrap() <= 255);
+    }
+    assert_ne!(results[0]["count"], results[1]["count"]);
+    for unsupported in [
+        src.replace("count: U8", "count: List[U64]"),
+        src.replace("fn pick", "invariant (self.count <= 10) fn pick"),
+        format!(
+            "struct Inner {{ n: U64, }} {}",
+            src.replace("count: U8", "count: Inner")
+        ),
+    ] {
+        let fail = audit(&unsupported, &flags, false);
+        assert_eq!(fail["diagnostics"][0]["id"], "AX-SPEC-005", "{fail}");
+    }
+}
