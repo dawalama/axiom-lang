@@ -2823,3 +2823,33 @@ fn compatible_quantified_contracts_allow_renaming_but_protect_strict_bounds() {
         fail.diagnostics
     );
 }
+
+#[test]
+fn compatibility_respects_unsigned_list_domains() {
+    // A nonempty list of unsigned integers cannot be strictly below zero.
+    let old = "fn empty(xs: List[U64]) -> Bool
+        ensures (result == list_prefix_lt(xs, list_len(xs), 0))
+        { return list_len(xs) == 0; }";
+    let new = old.replace("list_prefix_lt(xs, list_len(xs), 0)", "(list_len(xs) == 0)");
+    for (a, b) in [(old, new.as_str()), (new.as_str(), old)] {
+        let result = check_compat_sources(a, b);
+        assert!(!result.has_errors(), "{:?}", result.diagnostics);
+    }
+    let changed = old.replace(", 0))", ", 1))");
+    let fail = check_compat_sources(old, &changed);
+    assert!(fail.diagnostics.iter().any(|d| d.id == "AX-COMPAT-005"));
+}
+
+#[test]
+fn unsigned_list_bounds_apply_to_preconditions_and_result_elements() {
+    let pairs = [
+        ("fn read(xs: List[U64]) -> Bool requires (list_len(xs) > 0) { return true; }",
+         "fn read(xs: List[U64]) -> Bool requires (list_len(xs) > 0 and xs[0] >= 0) { return true; }"),
+        ("fn copy(xs: List[U64]) -> List[U64] ensures (all_indices(list_len(result), i, result[i] >= 0)) { return xs; }",
+         "fn copy(xs: List[U64]) -> List[U64] ensures (list_len(result) >= 0) { return xs; }"),
+    ];
+    for (old, new) in pairs {
+        let result = check_compat_sources(old, new);
+        assert!(!result.has_errors(), "{:?}", result.diagnostics);
+    }
+}

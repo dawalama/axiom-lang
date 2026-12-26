@@ -173,6 +173,25 @@ emits clauses and a loop body to append to a declaration ending in
 via `properties` and checks the remaining length at normal loop exit.
 Run `python3 -B -m unittest test_fold` for both forms.
 
+### Decode a table through a second index
+
+The [dictionary decoder](decoder_task.py) tests whether a caller can use a
+validator twice. The first ticket looks up a value through one table. The
+second adds a view into that table. A bad entry anywhere invalidates the
+lookup, even when the selected path is safe.
+
+Give the agent `INITIAL` first, then `CHANGE` with its own first draft.
+Keep the oracle and cases hidden. For each row from `cases(stage)`, compare
+`[valid(ids, pos), calculate(data, ids, view, pos)]` with the expected pair.
+The standalone check uses `pos` as a separate size bound. The decoder uses
+the actual table lengths. Report failures on earlier rows separately.
+
+Run `python3 -B -m unittest test_decoder` to compare a direct lookup with
+the oracle that builds both complete tables. For Axiom, check
+`axiomc audit --contracts` and `axiomc diff` separately. A first draft may
+promise an answer for nonempty views before the task defines one. The
+second ticket can break that promise while preserving every earlier case.
+
 ### Check a claim about every reading
 
 For a bound on a prefix of a `List[U64]`, use `list_prefix_lt(xs, end, key)`

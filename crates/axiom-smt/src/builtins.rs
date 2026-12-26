@@ -340,14 +340,7 @@ impl Builder<'_> {
                     "<="
                 };
                 self.declare_fun("list_len", &["List"], "Int");
-                let items = self.list_items(&Type::U64);
-                // Arrays use SMT Int. Individual reads carry their U64 bounds,
-                // but a quantified comparison also sees positions never read.
-                let item = format!("(select ({items} {list}) prefix.j)");
-                let fits = Int(&item).fits(Integer::U64).render();
-                self.assume(&format!(
-                    "(forall ((prefix.j Int)) (=> (and (<= 0 prefix.j) (< prefix.j (list_len {list}))) {fits}))"
-                ));
+                let item = self.bounded_u64_list_item(&list);
                 // Bind only valid prefix indices. The dot prevents capture of
                 // Axiom variables. Keep the quantifier inside the Boolean term
                 // so negation and conditional uses retain their full meaning.
@@ -528,6 +521,18 @@ impl Builder<'_> {
                 term
             }
         }
+    }
+
+    // SMT arrays store Int. Bind the whole in-range domain, including
+    // positions that a prefix predicate may inspect without a direct read.
+    pub(super) fn bounded_u64_list_item(&mut self, list: &str) -> String {
+        let items = self.list_items(&Type::U64);
+        let item = format!("(select ({items} {list}) prefix.j)");
+        let fits = Int(&item).fits(Integer::U64).render();
+        self.assume(&format!(
+            "(forall ((prefix.j Int)) (=> (and (<= 0 prefix.j) (< prefix.j (list_len {list}))) {fits}))"
+        ));
+        item
     }
 
     pub(super) fn u64_list_read(&mut self, list: &Term, index: &Term) -> Term {

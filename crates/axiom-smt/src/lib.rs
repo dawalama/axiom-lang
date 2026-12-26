@@ -733,6 +733,12 @@ impl<'a> Builder<'a> {
                 break;
             }
         }
+        // Compatibility compares two contracts without inheriting facts
+        // from either body or guarded expression. Put list element type
+        // bounds in the common domain, independently of the clauses.
+        if matches!(ty, Type::List(inner) if **inner == Type::U64) {
+            self.bounded_u64_list_item(&term.smt);
+        }
         let mut out: Vec<String> = predicates
             .iter()
             .map(|p| self.predicate_goal(p, term))
