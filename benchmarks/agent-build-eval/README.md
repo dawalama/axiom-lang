@@ -216,6 +216,33 @@ Generation alone establishes no proof. Run strict verification and the
 contract audit on the generated source. Keep the original source for builds.
 Callers of the original function can rely only on its declared contract.
 
+### Verify a choice and the caller that uses it
+
+Suppose a router quotes the cheapest available link with enough capacity.
+An in-range route number alone would allow an expensive link or a link
+that cannot carry the traffic. The [choice rule](choice_rule.py) checks
+the winner against an arbitrary competitor.
+
+- A nonzero winner must name an eligible entry.
+- For every eligible competitor, a winner must exist and be at least as
+  good. This rules out returning zero when a choice exists.
+- The application defines eligibility and ordering. Include the tie rule
+  and allow an entry to compare equal to itself.
+
+The [routing example](test_choice_rule.py) uses one-based route numbers
+and reserves zero for no route. The rule's callbacks take zero-based index
+expressions. The caller must also return the price of the selected route.
+
+Pass `caller="quote"` and `caller_ensures=...` to `index_probe` to check
+that the caller preserves the choice. Its temporary copy forwards the same
+arbitrary index through one direct binding such as `let slot = select(...);`.
+The generator checks that the original arguments, branches and return
+logic stay unchanged. Regenerate both copies after every edit.
+
+Run `python3 -B -m unittest test_choice_rule`. Keep independent examples
+for policy boundaries. If the rule and implementation both reject a link
+whose capacity exactly equals the request, they can agree on a wrong answer.
+
 ## Allocate stock to competing reservations
 
 The [reservation task](reservation_task.py) asks for one shipment. Rank

@@ -3,6 +3,8 @@
 from itertools import product
 from random import Random
 
+from choice_rule import choice_rule
+
 INITIAL = """Allocate a single shipment from stock to competing reservations. Each
 demand entry is an outstanding quantity. Slots are one-based. Choose the largest
 positive demand before limiting it by stock. Ties go to the earliest slot.
@@ -78,15 +80,16 @@ def winner_rule(count, winner):
     directly so a faulty eligibility helper cannot redefine the oracle.
     """
 
-    def active(index):
+    def eligible(i):
         return (
-            f"({index} + 1 != cancel and (list_len(expiry) == 0 or "
-            f"expiry[{index}] == 0 or expiry[{index}] > now))"
+            f"demand[{i}] > 0 and {i} + 1 != cancel and "
+            f"(list_len(expiry) == 0 or expiry[{i}] == 0 or expiry[{i}] > now)"
         )
 
-    j = f"({winner} - 1)"
-    return f"""({winner} == 0 or ({winner} <= {count} and {active(j)} and demand[{j}] > 0)) and
-        (probe >= {count} or demand[probe] == 0 or not {active('probe')} or
-        ({winner} > 0 and {winner} <= {count} and
-            (demand[{j}] > demand[probe] or
-             (demand[{j}] == demand[probe] and {winner} <= probe + 1))))"""
+    def preferred(i, j):
+        return (
+            f"demand[{i}] > demand[{j}] or "
+            f"(demand[{i}] == demand[{j}] and {i} <= {j})"
+        )
+
+    return choice_rule(count, winner, eligible, preferred)
