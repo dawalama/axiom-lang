@@ -467,7 +467,7 @@ fn emit(
             .diagnostics
             .iter()
             .map(|d| {
-                serde_json::json!({
+                let mut diagnostic = serde_json::json!({
                     "id": d.id,
                     "category": d.category,
                     "severity": match d.severity { Severity::Error => "error", Severity::Warning => "warning" },
@@ -481,7 +481,11 @@ fn emit(
                     "expected_predicate": d.expected_predicate,
                     "solver_counterexample": d.solver_counterexample,
                     "suggested_fix_kind": d.suggested_fix_kind,
-                })
+                });
+                if let Some(inputs) = &d.counterexample_inputs {
+                    diagnostic["counterexample_inputs"] = inputs.clone();
+                }
+                diagnostic
             })
             .collect();
         let status = if outcome.has_errors() { "error" } else { "ok" };

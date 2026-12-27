@@ -548,7 +548,14 @@ impl<'a> Builder<'a> {
 
     fn run(&mut self) {
         self.assume_inputs();
-        if !self.sig.ensures.is_empty() {
+        // Assertions can fail after a parameter was reassigned, even in
+        // functions without a postcondition. Keep the original record handles.
+        if !self.sig.ensures.is_empty()
+            || self
+                .sig
+                .value_params()
+                .any(|(_, ty)| matches!(ty, Type::Named(_)))
+        {
             self.entry_env = self.env.clone();
         }
         self.entry_assumptions = self.assumptions.clone();
@@ -2616,10 +2623,10 @@ impl<'a> Builder<'a> {
                 proved += 1;
                 continue;
             }
+            let mut inputs = None;
             let output = session.check_path(
                 (!started).then_some(self.decls.as_slice()),
-                previous,
-                &obligation.assumptions,
+                (previous, &obligation.assumptions),
                 &obligation.goal,
                 &obligation.conjuncts,
                 // Overflow can force a huge loop index. After a failure Z3
@@ -2631,6 +2638,10 @@ impl<'a> Builder<'a> {
                         .iter()
                         .any(|a| a.contains("(forall ")))
                 .then_some(witness.as_str()),
+                |session| {
+                    inputs = self.record_inputs(session)?;
+                    Ok(())
+                },
             );
             let mut part = None;
             let output = output.map(|(output, index)| {
@@ -2644,12 +2655,10 @@ impl<'a> Builder<'a> {
                 Outcome::Failed(mut model) => {
                     failed += 1;
                     decode_enum_tags(&mut model, &self.sig, self.checked);
-                    diagnostics.push(make_diagnostic(
-                        obligation,
-                        part,
-                        model,
-                        self.options.file.clone(),
-                    ));
+                    let mut diagnostic =
+                        make_diagnostic(obligation, part, model, self.options.file.clone());
+                    diagnostic.counterexample_inputs = inputs;
+                    diagnostics.push(diagnostic);
                 }
                 Outcome::Unknown(reason) => {
                     unknown += 1;

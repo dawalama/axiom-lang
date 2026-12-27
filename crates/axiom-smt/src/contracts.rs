@@ -55,6 +55,25 @@ pub(super) enum Witness {
 }
 
 impl Witness {
+    pub(super) fn observe(b: &Builder<'_>, term: &Term, terms: &mut Vec<String>) -> Self {
+        let Type::Named(name) = &term.ty else {
+            terms.push(term.smt.clone());
+            return Self::Scalar(term.smt.clone());
+        };
+        let mut fields = Vec::new();
+        for (field, _) in &b.checked.structs[name].fields {
+            let key = format!(
+                "(field_{}_{} {})",
+                sanitize(name),
+                sanitize(field),
+                term.smt
+            );
+            terms.push(key.clone());
+            fields.push((field.clone(), key));
+        }
+        Self::Fields(fields)
+    }
+
     fn equality(&self, other: &Self) -> Result<String, String> {
         match (self, other) {
             (Self::Scalar(a), Self::Scalar(b)) => Ok(format!("(= {a} {b})")),
@@ -242,5 +261,74 @@ impl Builder<'_> {
             self.assume(&predicate.smt);
         }
         witness
+    }
+}
+
+// Only observe terms that the verifier already declared. A model may omit
+// unused fields or assign a value outside their source type. Never fill
+// missing fields with defaults or label a partial projection as input.
+impl Builder<'_> {
+    pub(super) fn record_inputs(
+        &self,
+        session: &mut Z3Session,
+    ) -> Result<Option<serde_json::Value>, String> {
+        if !self
+            .sig
+            .value_params()
+            .any(|(_, ty)| matches!(ty, Type::Named(_)))
+        {
+            return Ok(None);
+        }
+        let mut terms = Vec::new();
+        let mut inputs = Vec::new();
+        for param in &self.sig.params {
+            let ParamInfo::Value { name, ty } = param else {
+                return Ok(None);
+            };
+            if !self.supported_witness(ty) {
+                return Ok(None);
+            }
+            if let Type::Named(record) = ty {
+                for (field, _) in &self.checked.structs[record].fields {
+                    let projection = format!("field_{}_{}", sanitize(record), sanitize(field));
+                    if !self.declared_funs.contains(&projection) {
+                        return Ok(None);
+                    }
+                }
+            }
+            let Some(term) = self.entry_env.get(name) else {
+                return Ok(None);
+            };
+            inputs.push((name, ty, Witness::observe(self, term, &mut terms)));
+        }
+        let values = session.values(&terms)?;
+        let bindings = terms.into_iter().zip(values).collect();
+        let mut result = serde_json::Map::new();
+        for (name, ty, witness) in inputs {
+            let value = witness.decode(&bindings)?;
+            let valid = match ty {
+                Type::Named(record) => self.checked.structs[record]
+                    .fields
+                    .iter()
+                    .all(|(field, kind)| fits(kind, &value[field])),
+                _ => fits(ty, &value),
+            };
+            if !valid {
+                return Ok(None);
+            }
+            result.insert(name.clone(), value);
+        }
+        Ok(Some(result.into()))
+    }
+}
+
+fn fits(ty: &Type, value: &serde_json::Value) -> bool {
+    match ty {
+        Type::Bool => value.is_boolean(),
+        Type::U8 => value.as_u64().is_some_and(|v| u8::try_from(v).is_ok()),
+        Type::U32 => value.as_u64().is_some_and(|v| u32::try_from(v).is_ok()),
+        Type::U64 => value.is_u64(),
+        Type::I64 => value.is_i64(),
+        _ => false,
     }
 }

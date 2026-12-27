@@ -668,6 +668,9 @@ pub struct Diagnostic {
     pub expected_predicate: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub solver_counterexample: Option<serde_json::Value>,
+    /// Complete source-level inputs observed in the same failing solver model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counterexample_inputs: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggested_fix_kind: Option<String>,
 }
@@ -705,6 +708,7 @@ impl Diagnostic {
             span: None,
             expected_predicate: None,
             solver_counterexample: None,
+            counterexample_inputs: None,
             suggested_fix_kind: None,
         }
     }
@@ -761,7 +765,9 @@ impl fmt::Display for Diagnostic {
             )?,
             None => write!(f, "{sev}[{}]: {}", self.id, self.message)?,
         }
-        if let Some(serde_json::Value::Object(map)) = &self.solver_counterexample {
+        if let Some(inputs) = &self.counterexample_inputs {
+            write!(f, "\n  Model inputs: {inputs}")?;
+        } else if let Some(serde_json::Value::Object(map)) = &self.solver_counterexample {
             if let Some(example) = map
                 .get("contract_example")
                 .filter(|e| e["inputs"].is_object())

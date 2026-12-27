@@ -1523,6 +1523,7 @@ fn agent_reports_preserve_exit_status_counts_and_verification_scope() {
     for (code, expected) in [
         ("fn f() -> U64 ensures (result == 7) { return 7; } pub fn api() -> U64 { return f(); }", 0),
         ("fn f() -> U64 { let mut x: U64 = 0; return x; }", 1),
+        ("struct Row { n: U64 } fn fail(r: Row) -> Unit { assert(r.n > 0); return (); }", 1),
         ("fn f(x: U64) -> U64 ensures (result > 5) ensures (result > 6) ensures (result > 7) { return x; }", 1),
     ] {
         fs::write(&path, code).unwrap();
@@ -1547,6 +1548,11 @@ fn agent_reports_preserve_exit_status_counts_and_verification_scope() {
         let count = full["diagnostics"].as_array().unwrap().len();
         assert_eq!(short["diagnostics"].as_array().unwrap().len(),count.min(2));
         assert_eq!(short["omitted_diagnostics"],count.saturating_sub(2));
+        if code.contains("struct Row") {
+            for report in [&full, &short] {
+                assert_eq!(report["diagnostics"][0]["counterexample_inputs"]["r"]["n"], 0);
+            }
+        }
         if code.contains("result > 5") {
             assert_eq!(short["diagnostic_counts"]["AX-PROOF-001"],3);
             assert!(short["diagnostics"][0]["solver_counterexample"].get("x").is_some());
