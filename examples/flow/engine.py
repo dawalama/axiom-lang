@@ -140,7 +140,9 @@ class Engine:
                 PRIMARY KEY(run, revision));
             CREATE TABLE IF NOT EXISTS outbox(run TEXT, action TEXT, amount INTEGER, label TEXT,
                 PRIMARY KEY(run, action));
-            CREATE TABLE IF NOT EXISTS image_calls(day TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS image_calls(day TEXT NOT NULL, provider TEXT NOT NULL DEFAULT 'openrouter');
+            CREATE TABLE IF NOT EXISTS image_allowance(day TEXT NOT NULL, provider TEXT NOT NULL,
+                extra INTEGER NOT NULL, PRIMARY KEY(day,provider));
             CREATE TABLE IF NOT EXISTS archived_images(digest TEXT PRIMARY KEY, data BLOB NOT NULL);
             CREATE TABLE IF NOT EXISTS artwork_history(
                 seq INTEGER PRIMARY KEY, board TEXT NOT NULL, revision INTEGER NOT NULL,
@@ -152,6 +154,12 @@ class Engine:
             CREATE TABLE IF NOT EXISTS boards(id TEXT, revision INTEGER, snapshot TEXT NOT NULL,
                 PRIMARY KEY(id, revision));
         """)
+        if "provider" not in {
+            row[1] for row in self.db.execute("PRAGMA table_info(image_calls)")
+        }:
+            self.db.execute(
+                "ALTER TABLE image_calls ADD COLUMN provider TEXT NOT NULL DEFAULT 'openrouter'"
+            )
         self.worker = subprocess.Popen(
             [BINARY], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
         )

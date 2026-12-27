@@ -281,14 +281,32 @@
     aside {
       overflow-wrap: anywhere;
     }
+    #providers {
+      padding: 12px 16px;
+      background: #e5efe9;
+      border-radius: 12px;
+      margin-bottom: 14px;
+    }
+    #providers .row {
+      gap: 10px;
+    }
+    #providers label {
+      margin: 0;
+    }
+    #providers select {
+      width: auto;
+      max-width: 100%;
+    }
+    #quota {
+      font-size: 13px;
+    }
     #billing {
       display: flex;
       align-items: center;
       gap: 12px;
       background: #e5efe9;
       border-radius: 12px;
-      padding: 12px 16px;
-      margin: 0 0 14px;
+      padding: 10px 0 0;
       cursor: pointer;
     }
     #billing input {
@@ -413,12 +431,22 @@
       <span id="state"></span> <button id="next" class="primary push"></button
       ><button id="svg">Download SVG</button>
     </div>
-    <label id="billing"
-      ><input type="checkbox" id="paid" autocomplete="off" /><span
-        ><strong>Enable paid generation for this tab</strong> · Each Generate or Regenerate click sends
-        the brief and relevant images to OpenRouter for one paid request. Uncheck to stop.</span
-      ></label
-    >
+    <section id="providers">
+      <div class="row">
+        <label for="provider">Image provider</label>
+        <select id="provider"></select>
+        <span role="status" id="quota"></span>
+        <button id="extend" hidden>Allow 3 more today</button>
+        <button class="push" id="refreshProviders">Refresh</button>
+      </div>
+      <label id="billing"
+        ><input type="checkbox" id="paid" autocomplete="off" />
+        <span
+          ><strong>Enable paid generation for this tab</strong> · Each generation sends the brief and
+          relevant images to <strong id="destination"></strong> for one paid request.</span
+        >
+      </label>
+    </section>
     <p id="error" role="alert"></p>
     <div class="layout">
       <aside>
@@ -488,10 +516,7 @@
             <p id="sceneNote"></p>
             <img id="sceneImage" hidden alt="Generated storyboard for the current brief" />
           </section>
-          <p>
-            Each generation sends the brief and relevant references to OpenRouter for one paid image
-            request. Review faces, outfits and scene continuity before exporting.
-          </p>
+          <p>Review faces, outfits and scene continuity before exporting.</p>
         </div>
         <div id="art"></div>
         <p id="guide" role="status"></p>

@@ -206,7 +206,14 @@ def render_image(engine, req):
             and text(brief.get("story"), 480),
             "Enter a name and story",
         )
-        data = artwork.generate(engine, stage, brief, [], req.get("consent"))
+        data = artwork.generate(
+            engine,
+            stage,
+            brief,
+            [],
+            req.get("consent"),
+            req.get("provider", "openrouter"),
+        )
         return dict(image=artwork.digest(data), portraitData=artwork.encode(data))
     state = read(engine, req.get("id"))
     revision = req.get("revision")
@@ -218,7 +225,14 @@ def render_image(engine, req):
     require(plan[stage], "Review the current identity and artwork first")
     if stage == "scene":
         refs.append(images["design"])
-    data = artwork.generate(engine, stage, brief, refs, req.get("consent"))
+    data = artwork.generate(
+        engine,
+        stage,
+        brief,
+        refs,
+        req.get("consent"),
+        req.get("provider", "openrouter"),
+    )
     with engine.db:
         engine.db.execute("BEGIN IMMEDIATE")
         latest = read(engine, state["id"])
@@ -367,6 +381,10 @@ def preview(engine, key, revision, take):
 def handle(engine, req):
     command = req.get("command")
     key = req.get("id")
+    if command == "providers":
+        return artwork.options(engine)
+    if command == "extend":
+        return artwork.extend(engine, req)
     if command == "history":
         return history(engine, key)
     if command == "revision":

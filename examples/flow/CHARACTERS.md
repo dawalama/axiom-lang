@@ -13,9 +13,19 @@ Start [Axiom Flow](README.md#open-the-studio) with `bash examples/flow/run.sh`.
 Open [Character Studio](http://127.0.0.1:8190/characters). **View generated example**
 opens the sample above without calling a model.
 
-For generation, install Pillow in the server's Python environment
-(`python3 -m pip install Pillow`) and set `OPENROUTER_API_KEY` in the environment
-or the repository's local `.env` file.
+Install Pillow in the server's Python environment (`python3 -m pip install Pillow`).
+Choose **Image provider**, add its key to the repository's local `.env` file
+and click **Refresh**. The server also reads environment variables.
+
+| Provider | Key | Daily allowance setting |
+| --- | --- | --- |
+| OpenRouter | `OPENROUTER_API_KEY` | `AXIOM_OPENROUTER_DAILY_LIMIT` |
+| Google Gemini | `GEMINI_API_KEY` | `AXIOM_GEMINI_DAILY_LIMIT` |
+| OpenAI | `OPENAI_API_KEY` | `AXIOM_OPENAI_DAILY_LIMIT` |
+
+Each stage uses the selected provider. Switching clears consent and keeps
+the board intact. Check the destination before sending a portrait or design.
+The studio never retries with another provider automatically.
 
 1. Check **Enable paid generation for this tab** to use the model.
    Enter a name and story. Include any visual details that matter. Choose
@@ -37,10 +47,12 @@ immediately. Look for **Saved** beside the board name. If a save fails, the
 editor keeps your changes. Saving cannot trigger a paid request.
 
 Consent lasts for this tab and can be withdrawn by clearing the checkbox.
-Each generation makes one paid request to OpenRouter
-using Google Gemini 3.1 Flash Image. A full run uses three calls, or two with
-an upload. The server counts up to 12 attempts per database per UTC day,
-including failures. This is a request allowance, not a dollar limit.
+Each generation makes one paid request. A full run uses three requests, or two
+with an upload. The default local allowance is 12 attempts per provider per
+database each UTC day, including failures. A value of zero disables a provider.
+At the limit, **Allow 3 more today** extends only that provider until midnight
+UTC. Extending makes no model call. Provider charges and account quotas apply
+independently.
 A stale studio session reconnects automatically before dispatch.
 Model retries are manual. Only send material you are comfortable sharing with
 the provider. Uploading and saving alone stay local.

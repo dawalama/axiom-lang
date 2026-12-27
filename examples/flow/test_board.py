@@ -312,6 +312,95 @@ class Boards(unittest.TestCase):
         self.assertEqual(self.s["artwork"], {})
         provider.assert_called_once()
 
+    @patch(
+        "artwork.setting",
+        side_effect=lambda name, default="": "fake-key"
+        if name.endswith("_KEY")
+        else "1",
+    )
+    def test_local_allowances_are_separate_and_extension_is_once(self, setting):
+        import json
+        import artwork
+
+        with self.engine.db:
+            self.engine.db.execute("INSERT INTO image_calls(day) VALUES(date('now'))")
+        options = artwork.options(self.engine)
+        self.assertNotIn("fake-key", json.dumps(options))
+        self.assertEqual([item["remaining"] for item in options], [0, 1, 1])
+        change = dict(
+            command="extend", provider="openrouter", day=options[0]["day"], limit=1
+        )
+        self.assertEqual(handle(self.engine, change)[0]["remaining"], 3)
+        for update in ({}, {"provider": "other"}, {"provider": "openai"}):
+            with self.assertRaises(ValueError):
+                handle(self.engine, {**change, **update})
+        self.assertEqual(
+            self.engine.db.execute("SELECT count(*) FROM image_calls").fetchone()[0], 1
+        )
+
+    @patch("artwork.normalize", side_effect=lambda data, portrait: data)
+    @patch("artwork.urllib.request.urlopen")
+    def test_provider_protocols(self, send, normalize):
+        import artwork
+        import json
+
+        data = artwork.encode(b"output")
+        results = {
+            "openrouter": dict(
+                choices=[
+                    dict(
+                        message=dict(
+                            images=[
+                                dict(
+                                    image_url=dict(url="data:image/jpeg;base64," + data)
+                                )
+                            ]
+                        )
+                    )
+                ]
+            ),
+            "openai": dict(data=[dict(b64_json=data)]),
+            "gemini": dict(
+                steps=[
+                    dict(type="model_output", content=[dict(type="image", data=data)])
+                ]
+            ),
+        }
+        for provider, response in results.items():
+            for i, stage in enumerate(("portrait", "design", "scene")):
+                refs = [b"portrait", b"design"][:i]
+                send.return_value.__enter__.return_value.read.return_value = json.dumps(
+                    response
+                ).encode()
+                self.assertEqual(
+                    artwork.request_image("test-secret", stage, BRIEF, refs, provider),
+                    b"output",
+                )
+                req = send.call_args.args[0]
+                body = json.loads(req.data)
+                self.assertNotIn("test-secret", req.full_url + req.data.decode())
+                self.assertEqual(body["model"], artwork.PROVIDERS[provider][2])
+                if provider == "openai":
+                    self.assertTrue(
+                        req.full_url.endswith("edits" if refs else "generations")
+                    )
+                    images = [
+                        item["image_url"].split(",")[1]
+                        for item in body.get("images", [])
+                    ]
+                elif provider == "gemini":
+                    images = [item["data"] for item in body["input"][1:]]
+                else:
+                    images = [
+                        item["image_url"]["url"].split(",")[1]
+                        for item in body["messages"][0]["content"][1:]
+                    ]
+                self.assertEqual(images, [artwork.encode(ref) for ref in refs])
+        send.return_value.__enter__.return_value.read.return_value = b"{}"
+        with self.assertRaisesRegex(ValueError, "no usable image"):
+            artwork.request_image("test-secret", "scene", BRIEF, refs, "gemini")
+        self.assertEqual(send.call_count, 10)
+
     def test_dependency_matrix(self):
         # Independent graph traversal, with all nonempty input change combinations.
         graph = dict(

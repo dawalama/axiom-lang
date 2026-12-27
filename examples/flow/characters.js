@@ -330,7 +330,8 @@ function render() {
 
   const ready = !edited && (imageId ? snapshot?.production?.exportable : p?.exportable);
   $("history").disabled = busy || !snapshot || !!saving;
-  $("paid").disabled = busy;
+  $("paid").disabled = busy || !provider()?.configured || !provider()?.remaining;
+  for (const id of ["provider", "extend", "refreshProviders"]) $(id).disabled = busy;
   $("portrait").disabled = busy;
   $("portrait").textContent = generating === "portrait" ? "Generating…" : "Generate portrait from brief";
   $("upload").disabled = busy;
@@ -370,7 +371,7 @@ function render() {
   $("svg").disabled = busy || !valid() || !canExport;
   $("svg").classList.toggle("primary", !action);
   $("guide").textContent = generating
-    ? "Generating with OpenRouter. Keep this page open."
+    ? "Generating with " + provider().title + ". Keep this page open."
     : !valid()
       ? "Enter a name and story to save this brief."
       : !imageId
@@ -493,6 +494,11 @@ async function openBoard(id) {
   setInputs(board.brief);
 }
 async function load() {
+  try {
+    updateProviders(await api("providers"));
+  } catch (error) {
+    $("quota").textContent = error.message;
+  }
   const projects = await api("list");
   for (const s of projects) $("saved").add(new Option(s.name + " · r" + s.revision, s.id));
   const id = sessionStorage.getItem("character.board");
@@ -588,6 +594,12 @@ $("file").onchange = async () => {
   });
 };
 function generate(stage) {
+  const selected = provider();
+  if (!selected?.configured || !selected.remaining) {
+    $("error").textContent = $("quota").textContent;
+    $("provider").focus();
+    return;
+  }
   if (!$("paid").checked) {
     $("error").textContent = "Check Enable paid generation above, then click Generate again.";
     $("paid").focus();
@@ -601,13 +613,23 @@ function generate(stage) {
       throw Error("Check the current references before generating.");
     generating = stage;
     render();
-    const result = await api(stage, {
-      consent: true,
-      id: snapshot?.id,
-      revision: snapshot?.board.revision,
-      review: snapshot?.review,
-      brief: brief(),
-    });
+    let result;
+    try {
+      result = await api(stage, {
+        provider: selected.id,
+        consent: true,
+        id: snapshot?.id,
+        revision: snapshot?.board.revision,
+        review: snapshot?.review,
+        brief: brief(),
+      });
+    } finally {
+      try {
+        updateProviders(await api("providers"));
+      } catch (error) {
+        $("quota").textContent = error.message;
+      }
+    }
     if (stage === "portrait") {
       imageId = result.image;
       portraitData = result.portraitData;
@@ -638,11 +660,52 @@ $("undo").onclick = () => {
   $("error").textContent = "";
   render();
 };
-$("paid").checked = sessionStorage.getItem("character.paid") === "yes";
+let providers = [];
+const provider = () => providers.find((item) => item.id === $("provider").value);
+function updateProviders(list) {
+  providers = list;
+  const choice = $("provider").value || sessionStorage.getItem("character.provider");
+  $("provider").replaceChildren(
+    ...providers.map(
+      (item) =>
+        new Option(item.title + " · " + item.model + (item.configured ? "" : " (key needed)"), item.id),
+    ),
+  );
+  $("provider").value =
+    providers.find((item) => item.id === choice)?.id ||
+    providers.find((item) => item.configured)?.id ||
+    providers[0].id;
+  showProvider();
+}
+function showProvider() {
+  const item = provider();
+  if (!item) return;
+  sessionStorage.setItem("character.provider", item.id);
+  $("destination").textContent = item.title;
+  $("paid").checked = item.configured && sessionStorage.getItem("character.paid") === item.id;
+  $("quota").textContent = !item.configured
+    ? "Add " + item.variable + " to .env and click Refresh."
+    : !item.limit
+      ? "Disabled by AXIOM_" + item.id.toUpperCase() + "_DAILY_LIMIT."
+      : item.remaining + " of " + item.limit + " local attempts left · resets at 00:00 UTC";
+  $("extend").hidden = !item.configured || !item.limit || !!item.remaining;
+}
+$("provider").onchange = () => {
+  sessionStorage.removeItem("character.paid");
+  $("error").textContent = "";
+  showProvider();
+  render();
+};
 $("paid").onchange = () => {
-  sessionStorage.setItem("character.paid", $("paid").checked ? "yes" : "no");
+  sessionStorage.setItem("character.paid", $("paid").checked ? provider().id : "");
   $("error").textContent = "";
 };
+$("refreshProviders").onclick = () => run(async () => updateProviders(await api("providers")));
+$("extend").onclick = () =>
+  run(async () => {
+    const { id, day, limit } = provider();
+    updateProviders(await api("extend", { provider: id, day, limit }));
+  });
 
 let versions = [],
   past = null,
