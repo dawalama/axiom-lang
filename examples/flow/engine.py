@@ -16,6 +16,11 @@ TEMPLATES = {
     for p in sorted((HERE / "workflows").glob("*.json"))
 }
 TERMINAL = {"Done", "Failed", "Rejected", "Cancelled", "Refused"}
+# Only this pair is eligible for a replay-checked migration.
+SCHEDULER_UPGRADE = (
+    "013b412cc211276cb5a259282929aca9faf7c0365d7de5566ea69a4283c9f785",
+    "2ac25e843b3a6c523c88398fedbd7b8a8465b4cfdfc7a0e2625c010213eb47ca",
+)
 COMMANDS = {"advance", "approve", "reject", "cancel"}
 
 
@@ -246,9 +251,16 @@ class Engine:
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             s = self.snapshot(key)
-            require(
-                s["version"] == self.version, "Policy source changed. Start a new run."
-            )
+            if s["version"] != self.version:
+                from replay import check
+
+                require(
+                    (s["version"], self.version) == SCHEDULER_UPGRADE
+                    and check(self.read(key), allow_initial=True)["status"]
+                    == "matched",
+                    "Policy source changed. Start a new run.",
+                )
+                s["version"] = self.version
             require(revision == s["revision"], "Stale revision. Reload the run.")
             (signal,) = self.ask(
                 "resume", s["status"] == "Waiting", s["status"] in TERMINAL, command
@@ -274,14 +286,7 @@ class Engine:
                 fast=fast,
             )
             s["steps"][node["id"]] = entry
-            if status in ("Done", "Skipped"):
-                s.update(
-                    index=s["index"] + 1, approved=False, attempts=0, status="Ready"
-                )
-                if node["kind"] == "end":
-                    s["status"] = "Done" if status == "Done" else "Failed"
-            else:
-                s["status"] = status
+            s.update(self.schedule(s, status, node["kind"] == "end"))
             self.db.execute(
                 "INSERT INTO events VALUES (?,?,?)",
                 (key, s["revision"], json.dumps(entry)),
@@ -290,6 +295,27 @@ class Engine:
                 "UPDATE runs SET snapshot=? WHERE id=?", (json.dumps(s), key)
             )
         return self.read(key)
+
+    def schedule(self, state, event, last):
+        index, attempts, approved, status = self.ask(
+            "schedule",
+            state["index"],
+            state["attempts"],
+            state["approved"],
+            event,
+            last,
+        )
+        require(
+            approved in ("0", "1")
+            and status in TERMINAL | {"Retry", "Ready", "Waiting"},
+            "Invalid scheduler response",
+        )
+        return dict(
+            index=int(index),
+            attempts=int(attempts),
+            approved=approved == "1",
+            status=status,
+        )
 
     def run_node(self, s, node):
         edges = []
@@ -322,7 +348,7 @@ class Engine:
             )
         if kind not in ("route", "action"):
             return "Done", node["label"], False
-        fast, outcome, balance, attempts, retained = self.ask(
+        fast, outcome, balance, attempts = self.ask(
             "step",
             data["amount"],
             s["remaining"],
@@ -339,9 +365,7 @@ class Engine:
         )
         if kind == "route":
             return "Done", "Fast path" if fast == "1" else "Manual path", fast == "1"
-        s.update(
-            remaining=int(balance), attempts=int(attempts), approved=retained == "1"
-        )
+        s.update(remaining=int(balance), attempts=int(attempts))
         label = policy["actions"][node["id"]]
         if outcome == "Recorded":
             self.db.execute(

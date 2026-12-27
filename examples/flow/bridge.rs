@@ -80,6 +80,30 @@ fn main() {
                 };
                 println!("{:?}", authorize(request, advice, rule));
             }
+            ["schedule", index, attempts, granted, event, last] => {
+                let event = match *event {
+                    "Done" => Step::Done,
+                    "Skipped" => Step::Skipped,
+                    "Retry" => Step::Retry,
+                    "Waiting" => Step::Waiting,
+                    "Refused" => Step::Refused,
+                    "Failed" => Step::Failed,
+                    "Cancelled" => Step::Cancelled,
+                    "Rejected" => Step::Rejected,
+                    _ => panic!("unknown event"),
+                };
+                let next = schedule(
+                    number(index),
+                    number(attempts),
+                    flag(granted),
+                    event,
+                    flag(last),
+                );
+                println!(
+                    "{} {} {} {:?}",
+                    next.index, next.attempts, next.approved as u8, next.status
+                );
+            }
             ["resume", waiting, terminal, event] => {
                 let cmd = match *event {
                     "advance" => Command::Advance,
@@ -137,12 +161,8 @@ fn main() {
                     simulated_success(number(used), number(failures)),
                 );
                 println!(
-                    "{} {:?} {} {} {}",
-                    fast as u8,
-                    r.outcome,
-                    r.remaining,
-                    r.attempts,
-                    retain_approval(flag(approved), r.outcome.clone()) as u8
+                    "{} {:?} {} {}",
+                    fast as u8, r.outcome, r.remaining, r.attempts
                 );
             }
             _ => panic!("bad request"),

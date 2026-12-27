@@ -9,6 +9,7 @@ import sys
 
 import boards
 import replay
+import verification
 from engine import BUILD, HERE, Engine, TEMPLATES, require
 
 
@@ -21,6 +22,8 @@ def unique(pairs):
 def dispatch(engine, request):
     require(type(request) is dict, "Expected an object")
     kind = request.get("op")
+    if kind == "verify":
+        return verification.run(request.get("mode"))
     if kind == "replay":
         return replay.check(engine.read(request.get("id")))
     if kind == "board":
@@ -74,6 +77,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         paths = {
             "/": ("studio.html", "text/html"),
+            "/verify": ("verify.html", "text/html"),
+            "/verify.js": ("verify.js", "text/javascript"),
             "/characters": ("characters.html", "text/html"),
             "/characters/example": ("characters.png", "image/png"),
             "/characters.js": ("characters.js", "text/javascript"),

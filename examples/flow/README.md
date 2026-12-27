@@ -36,6 +36,32 @@ on the same server. Generate a character from a story, upload artwork or use the
 [Its walkthrough](CHARACTERS.md) covers selective rebuilds,
 versioned storyboard references and the [boundary between Axiom and host code](CHARACTERS.md#where-the-code-runs).
 
+## Catch a leaked approval
+
+Open the [verification lab](http://127.0.0.1:8190/verify). You approve staging.
+Its first attempt fails. Should the retry need another approval? What about
+production? Both actions cost 40 credits, exactly the review threshold.
+
+![Verification lab showing the approval rule and the staging and production trace](verification.png)
+
+1. **Check rule** keeps the approval for the retry and clears it when staging
+   succeeds. Production waits for a separate approval with 60 of 100 credits left.
+2. **Introduce bug** lets approval survive completion. Axiom rejects the change
+   with `AX-PROOF-001`. In the default scenario the flag leaks at event 7.
+   Replay finds the first different event at 8, when production attempts work
+   instead of waiting. Its retry succeeds, leaving 20 credits.
+3. **Weaken rule too** edits the contract to allow the leak. The function now
+   passes its own check. `axiomc diff` flags the change with `AX-COMPAT-005`,
+   and the independent [promotion contract](release.ax) fails.
+4. **Restore & replay** checks the original rule and confirms that the trace
+   matches. Try rejecting staging or cancelling a retry to see which steps
+   the workflow can still reach.
+
+Each check runs the local compiler on a fixed source variant in a temporary
+directory. The solver supplies a single failing transition. The lab simulates
+its approval flag on matching steps in an isolated release run. It never
+installs the faulty code or writes receipts to your saved runs.
+
 ## Try three experiments
 
 | Workflow | Change | Expected result |
@@ -120,12 +146,17 @@ and graph, and restart the server.
 ## What the checks cover
 
 [The Axiom core](flow.ax) specifies branch selection, readiness, operator commands,
-approval, charging and retry limits for one decision at a time.
+approval, charging, retry limits and how the scheduler advances after each step.
+[The promotion proof](release.ax) combines a retry, a successful completion
+and the next authorization. It checks the next decision for every allowed
+amount, balance, suggestion and policy under that sequence.
 [The host](engine.py) validates the graph and inputs, provides the current facts
 and calls the compiled library through a [Rust adapter](bridge.rs).
 It commits the event, snapshot and receipt together. A stale revision cannot
 repeat a command. A unique key protects each local action within one run.
-A run pins its template and Axiom source digest. A different core requires a new run.
+A run pins its template and Axiom source digest. Flow accepts a
+previous digest only for an explicitly supported upgrade after an isolated
+replay matches the saved run. Other changes require a new run.
 
 This is a single-user demonstration. Anyone with local studio access can act
 as the operator. The proofs assume accurate host inputs. They do not establish

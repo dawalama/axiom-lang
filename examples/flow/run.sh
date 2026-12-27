@@ -15,6 +15,7 @@ case ${1:-} in
         ../../target/debug/axiomc audit --contracts flow.ax
         ../../target/debug/axiomc test flow.ax --profile=verified-release
         ../../target/debug/axiomc audit --mutations flow.ax --profile=verified-release --swap-args --limit=1000 --fail-on-survivors
+        ../../target/debug/axiomc check release.ax --profile=verified-release
         ../../target/debug/axiomc audit --contracts studio.ax
         ../../target/debug/axiomc test studio.ax --profile=verified-release
         ../../target/debug/axiomc audit --mutations studio.ax --profile=verified-release --limit=1000 --fail-on-survivors

@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="flow" content="__TOKEN__" />
+  <title>Verification lab · Axiom Flow</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f3f5f1;
+      color: #162f30;
+      font:
+        15px/1.5 system-ui,
+        sans-serif;
+    }
+    header {
+      background: #112827;
+      color: white;
+    }
+    header div,
+    main {
+      width: min(1150px, 94%);
+      margin: auto;
+    }
+    header div,
+    .row,
+    nav {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    header div {
+      padding: 18px 0;
+    }
+    a {
+      color: #94efce;
+    }
+    header span {
+      margin-left: auto;
+      color: #c6d5ce;
+    }
+    main {
+      padding: 30px 0 56px;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(25px, 3.6vw, 41px);
+      letter-spacing: -0.045em;
+      line-height: 1.2;
+      margin: 7px 0 12px;
+    }
+    h2 {
+      font-size: 20px;
+      letter-spacing: -0.03em;
+    }
+    p {
+      color: #496162;
+    }
+    small,
+    code,
+    .tag {
+      font:
+        600 12px/1.5 ui-monospace,
+        monospace;
+    }
+    small,
+    .tag {
+      color: #006d59;
+      letter-spacing: 0.04em;
+    }
+    nav {
+      gap: 7px;
+      margin: 22px 0 14px;
+    }
+    button,
+    select {
+      font: 600 14px system-ui;
+      color: inherit;
+      background: white;
+      border: 1px solid #bdcecc;
+      border-radius: 9px;
+      padding: 10px 14px;
+      cursor: pointer;
+      max-width: 100%;
+    }
+    button:hover {
+      border-color: #006d59;
+    }
+    button[aria-pressed="true"] {
+      background: #006d59;
+      color: white;
+      border-color: #006d59;
+    }
+    button:disabled {
+      cursor: wait;
+      opacity: 0.6;
+    }
+    section,
+    article {
+      border: 1px solid #d6ded8;
+      background: white;
+      border-radius: 15px;
+      padding: 20px;
+    }
+    .verdict {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    #source {
+      background: #102e30;
+      color: #d7f9f1;
+      display: grid;
+      align-content: center;
+      gap: 7px;
+    }
+    #source small {
+      color: #8ac0b6;
+    }
+    #source code {
+      font-size: 14px;
+      overflow-wrap: anywhere;
+    }
+    #source code + small {
+      margin-top: 10px;
+    }
+    #source .changed {
+      color: #ffbc89;
+    }
+    .tag {
+      background: #daeee7;
+      padding: 4px 9px;
+      border-radius: 6px;
+      display: inline-block;
+    }
+    .bad {
+      background: #fce6da;
+      color: #993610;
+    }
+    #finding h2 {
+      margin: 10px 0 5px;
+    }
+    #finding code {
+      display: block;
+      margin-top: 10px;
+      overflow-wrap: anywhere;
+    }
+    #trace {
+      margin-top: 14px;
+    }
+    select {
+      margin-left: auto;
+    }
+    #events {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+      gap: 14px;
+      margin: 19px 0;
+    }
+    .event {
+      position: relative;
+      border-radius: 10px;
+      background: #e6f2ee;
+      padding: 14px;
+      display: grid;
+      gap: 5px;
+    }
+    .event:not(:last-child):after {
+      position: absolute;
+      content: "→";
+      right: -14px;
+      top: 40%;
+      color: #68837b;
+    }
+    .event strong {
+      font-size: 16px;
+      line-height: 1.25;
+    }
+    .event span {
+      font-size: 13px;
+    }
+    .wait {
+      background: #fff1d7;
+    }
+    .leak {
+      background: #ffe5d8;
+      box-shadow: inset 0 0 0 1px #df865e;
+    }
+    .leak small {
+      color: #9b3913;
+    }
+    #balance {
+      font-weight: 650;
+    }
+    #note {
+      margin-top: 6px;
+    }
+    details {
+      margin-top: 12px;
+    }
+    summary {
+      font-weight: 600;
+      cursor: pointer;
+    }
+    pre {
+      max-height: 340px;
+      overflow: auto;
+      background: #102e30;
+      color: #d7f9f1;
+      padding: 15px;
+      border-radius: 10px;
+    }
+    #message {
+      color: #923b1a;
+    }
+    @media (max-width: 760px) {
+      .verdict,
+      #events {
+        grid-template-columns: 1fr;
+      }
+      .event {
+        grid-template-columns: 1fr 1fr;
+      }
+      .event:not(:last-child):after {
+        content: "↓";
+        right: 50%;
+        top: auto;
+        bottom: -17px;
+      }
+      select {
+        margin-left: 0;
+      }
+      section,
+      article {
+        padding: 14px;
+      }
+      nav button {
+        flex: 1 1 44%;
+        padding: 10px 4px;
+      }
+    }
+  </style>
+  <header>
+    <div>
+      <a href="/">← Axiom Flow</a><b>Verification lab</b><span>Local compiler · Isolated runs</span>
+    </div>
+  </header>
+  <main>
+    <small>RELEASE PROMOTION</small>
+    <h1>Can staging approval unlock production?</h1>
+    <p>
+      Each action costs 40 credits and needs approval. Its first attempt fails. The retry should keep
+      approval for that action alone.
+    </p>
+    <nav aria-label="Experiment">
+      <button data-mode="original">1 · Check rule</button>
+      <button data-mode="bug">2 · Introduce bug</button>
+      <button data-mode="weakened">3 · Weaken rule too</button>
+      <button data-mode="restored">4 · Restore &amp; replay</button>
+    </nav>
+    <p role="status" id="message"></p>
+    <div id="results" hidden>
+      <div class="verdict">
+        <article id="source">
+          <small>FLOW.AX / SCHEDULE · GUARANTEE</small>
+          <code id="rule"></code>
+          <small>IMPLEMENTATION</small>
+          <code id="body"></code>
+        </article>
+        <article id="finding">
+          <span id="badge" class="tag"></span>
+          <h2 id="summary"></h2>
+          <p id="why"></p>
+          <code id="evidence"></code>
+        </article>
+      </div>
+      <section id="trace">
+        <div class="row">
+          <h2 id="title">Release trace</h2>
+          <select aria-label="Explore release outcomes" id="paths"></select>
+        </div>
+        <p id="scenario"></p>
+        <div id="events"></div>
+        <div id="balance"></div>
+        <p id="note"></p>
+      </section>
+      <article style="margin-top: 14px">
+        <h2>What the checks establish</h2>
+        <p>
+          The release proof follows a retry, completion and the next authorization across allowed inputs.
+          The cards show one concrete run with 100 credits. The first four setup events are omitted.
+        </p>
+        <p>
+          In the two broken cases the simulation changes only the approval flag after a granted action
+          finishes. The faulty code never runs in the live worker. Replay compares the staging-only
+          scenario with the installed rules.
+        </p>
+        <details>
+          <summary>Inspect compiler evidence and replay</summary>
+          <pre id="diagnostics"></pre>
+        </details>
+      </article>
+    </div>
+  </main>
+  <script src="/api.js"></script>
+  <script src="/verify.js"></script>
+</html>

@@ -3,7 +3,7 @@
 import json
 from contextlib import closing
 
-from engine import Engine, require
+from engine import Engine, SCHEDULER_UPGRADE, require
 
 
 def same(left, right):
@@ -11,16 +11,21 @@ def same(left, right):
     return json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True)
 
 
-def check(record):
+def check(record, *, allow_initial=False):
     require(type(record) is dict, "Expected an exported Flow run")
     events = record.get("events")
-    require(type(events) is list and events, "No events to replay")
+    require(type(events) is list and (events or allow_initial), "No events to replay")
     with closing(Engine(":memory:")) as engine:
         result = engine.start(
             record.get("template"), record.get("input"), record.get("nodes")
         )
         require(record.keys() == result.keys(), "Incomplete or unexpected run fields")
-        require(record["version"] == engine.version, "Flow source differs")
+        if record["version"] != engine.version:
+            require(
+                (record["version"], engine.version) == SCHEDULER_UPGRADE,
+                "Flow source differs",
+            )
+            record = dict(record, version=engine.version)
         require(same(record["policy"], result["policy"]), "Template policy differs")
         require(type(record["id"]) is str and record["id"], "Missing run ID")
         for revision, entry in enumerate(events, 1):

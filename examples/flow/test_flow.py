@@ -155,6 +155,15 @@ class FlowTests(unittest.TestCase):
                 stop,
             )
             result = self.e.ask("step", *row)
+            event = {"Recorded": "Done", "Exhausted": "Failed"}.get(
+                result[1], result[1]
+            )
+            cursor = self.e.schedule(
+                dict(index=0, attempts=int(result[3]), approved=bool(grant)),
+                event,
+                False,
+            )
+            result.append(str(int(cursor["approved"])))
             fast = yes and score in range(90, 101) and cost < 500
             if stop or cost > budget:
                 outcome = "Refused"
@@ -174,6 +183,129 @@ class FlowTests(unittest.TestCase):
                 str(int(grant and outcome == "Retry")),
             ]
             self.assertEqual(result, expected, row)
+
+    def test_cursor_transition_matrix(self):
+        events = [
+            "Done",
+            "Skipped",
+            "Waiting",
+            "Retry",
+            "Failed",
+            "Refused",
+            "Cancelled",
+            "Rejected",
+        ]
+        for index, attempts, grant, event, last in itertools.product(
+            [0, 7, 31], [0, 1, 3], [False, True], events, [False, True]
+        ):
+            state = dict(index=index, attempts=attempts, approved=grant)
+            result = self.e.schedule(state, event, last)
+            advance = event in ("Done", "Skipped")
+            status = event
+            if advance:
+                status = ("Done" if event == "Done" else "Failed") if last else "Ready"
+            self.assertEqual(
+                result,
+                dict(
+                    index=index + int(advance),
+                    attempts=0 if advance else attempts,
+                    approved=grant and event == "Retry",
+                    status=status,
+                ),
+            )
+
+    def test_retry_grant_does_not_survive_cancellation(self):
+        self.start("release", amount=40, failures=1)
+        self.assertEqual(self.run_until_pause(), "Waiting")
+        self.step("approve")
+        self.assertTrue(self.s["approved"])
+        self.step("cancel")
+        self.assertEqual(self.s["status"], "Cancelled")
+        self.assertFalse(self.s["approved"])
+
+    def test_scheduler_upgrade_requires_matching_saved_history(self):
+        from engine import SCHEDULER_UPGRADE
+        from replay import check
+
+        self.start("release", amount=40, failures=1)
+        self.assertEqual(self.run_until_pause(), "Waiting")
+        self.step("approve")
+        key = self.s["id"]
+        with self.e.db:
+            self.e.db.execute(
+                "UPDATE runs SET snapshot=json_set(snapshot,'$.version',?) WHERE id=?",
+                (SCHEDULER_UPGRADE[0], key),
+            )
+        prior = self.e.read(key)
+        self.assertEqual(check(prior)["status"], "matched")
+        with self.e.db:
+            self.e.db.execute(
+                "UPDATE runs SET snapshot=json_set(snapshot,'$.remaining',90) WHERE id=?",
+                (key,),
+            )
+        with self.assertRaisesRegex(ValueError, "Policy source"):
+            self.step()
+        with self.e.db:
+            self.e.db.execute(
+                "UPDATE runs SET snapshot=json_set(snapshot,'$.remaining',100) WHERE id=?",
+                (key,),
+            )
+        self.step()
+        self.assertEqual(self.s["version"], self.e.version)
+        self.assertEqual(self.s["remaining"], 60)
+        self.assertEqual(self.run_until_pause(), "Waiting")
+        self.assertFalse(self.s["approved"])
+
+    def test_live_verifier_lab_is_isolated(self):
+        import verification
+        from app import dispatch
+
+        saved = self.e.recent()
+        for mode in verification.MODES:
+            report = dispatch(self.e, dict(op="verify", mode=mode))
+            proof = report["proof"]
+            trace = report["trace"]
+            self.assertEqual(report["paths"]["cancel"]["receipts"], [])
+            self.assertEqual(report["paths"]["reject-stage"]["status"], "Rejected")
+            self.assertEqual(report["paths"]["approve"]["balance"], 20)
+            if mode in ("original", "restored"):
+                self.assertEqual(proof["downstream"]["failed"], 0)
+                self.assertEqual(trace["receipts"], ["stage"])
+                self.assertEqual(report["paths"]["reject-ship"]["receipts"], ["stage"])
+                self.assertEqual(report["replay"]["status"], "matched")
+            else:
+                self.assertEqual(proof["witness"]["event"], "Step::Done")
+                self.assertTrue(trace["events"][2]["after"])
+                self.assertEqual(trace["receipts"], ["stage", "ship"])
+                self.assertEqual(report["replay"]["revision"], 8)
+                self.assertEqual(proof["failed"], int(mode == "bug"))
+                if mode == "weakened":
+                    self.assertTrue(proof["comparison"]["spec_approval_required"])
+                    self.assertGreater(proof["downstream"]["failed"], 0)
+        self.assertEqual(self.e.recent(), saved)
+
+    def test_verifier_lab_rejects_incomplete_evidence(self):
+        from unittest.mock import patch
+        import verification
+
+        with self.assertRaises(ValueError):
+            verification.run("other")
+        for result in (
+            {},
+            dict(
+                status="ok",
+                diagnostics=[],
+                verification=dict(proved=1, failed=0, unknown=1),
+            ),
+            dict(
+                status="error",
+                verification=dict(proved=2, failed=1, unknown=0),
+                diagnostics=[],
+            ),
+        ):
+            with patch("verification.compiler", return_value=result):
+                with self.assertRaises(ValueError):
+                    verification.run("bug")
 
     def test_dry_run_is_isolated(self):
         from app import dispatch

@@ -1,0 +1,24 @@
+import "flow.ax";
+
+struct Promotion { retry: Cursor, completed: Cursor, verdict: Verdict }
+
+// A retry may use the grant again. A later action at the review threshold
+// must still wait for its own grant, even under a confident recommendation.
+pub fn promotion(index: U64, amount: U64, balance: U64, hint: Advice, rule: Policy) -> Promotion
+    requires (index < 31)
+    ensures (result.retry.index == index and result.retry.attempts == 1 and
+        result.retry.status == Step::Retry and result.retry.approved)
+    ensures (result.completed.index == index + 1 and result.completed.attempts == 0 and
+        result.completed.status == Step::Ready and not result.completed.approved)
+    ensures ((result.verdict == Verdict::Deny) == (amount > balance))
+    ensures ((result.verdict == Verdict::Review) == (amount <= balance and
+        (amount >= rule.review_at or not trusted(hint, rule))))
+    ensures ((result.verdict == Verdict::Attempt) == (amount <= balance and
+        amount < rule.review_at and trusted(hint, rule)))
+{
+    let retry = schedule(index, 1, true, Step::Retry, false);
+    let completed = schedule(retry.index, 2, retry.approved, Step::Done, false);
+    let ship = Request { amount: amount, remaining: balance,
+        approved: completed.approved, cancelled: false };
+    return Promotion { retry: retry, completed: completed, verdict: authorize(ship, hint, rule) };
+}

@@ -155,3 +155,39 @@ pub fn readiness(inputs: Inputs, required: Bool, expected: U64, recorded: U64) -
     if (not inputs.active) { return Readiness::Skip; }
     return Readiness::Run;
 }
+
+// A step can move forward once, wait at the same node or stop the run.
+// An approval belongs to the action being retried.
+enum Step { Ready, Done, Skipped, Waiting, Retry, Failed, Refused, Cancelled, Rejected }
+struct Cursor { index: U64, attempts: U64, approved: Bool, status: Step }
+
+pub fn schedule(index: U64, attempts: U64, granted: Bool, event: Step, last: Bool) -> Cursor
+    requires (index < 32 and event != Step::Ready)
+    ensures (result.index == if (event == Step::Done or event == Step::Skipped) { index + 1 } else { index })
+    ensures (result.attempts == if (result.index == index) { attempts } else { 0 })
+    ensures (result.approved == (granted and event == Step::Retry))
+    ensures (result.index != index or result.status == event)
+    ensures (result.index == index or last or result.status == Step::Ready)
+    ensures (not last or event != Step::Done or result.status == Step::Done)
+    ensures (not last or event != Step::Skipped or result.status == Step::Failed)
+{
+    let advance = event == Step::Done or event == Step::Skipped;
+    let next = event;
+    if (advance and not last) { next = Step::Ready; }
+    if (last and event == Step::Skipped) { next = Step::Failed; }
+    return Cursor {
+        index: if (advance) { index + 1 } else { index },
+        attempts: if (advance) { 0 } else { attempts },
+        approved: granted and event == Step::Retry,
+        status: next
+    };
+}
+
+@test
+fn retry_then_promote() -> Unit {
+    let retry = schedule(4, 1, true, Step::Retry, false);
+    let done = schedule(retry.index, 2, retry.approved, Step::Done, false);
+    assert(retry.index == 4 and retry.approved);
+    assert(done.index == 5 and not done.approved and done.attempts == 0);
+    return ();
+}

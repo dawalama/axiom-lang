@@ -139,7 +139,8 @@ editor runs configurable graphs with a host scheduler.
 | Flow eligibility, simulated failures, approval lifetime, readiness and charging | [Axiom](flow.ax) and [studio.ax](studio.ax) | The host supplies observed events, attempt counts and receipt counts. |
 | Input and output records | Axiom JSON boundaries and [Rust](bridge.rs) | Axiom checks typed fields and invariants. The host rejects extra brief fields. The generated JSON writer serializes the entire `BoardView` record, including the ordered shot references. |
 | Generation eligibility and artwork review | [Axiom](studio.ax) | The production plan checks the revision and fingerprints. [Python](artwork.py) sends requests and decodes the images. |
-| Flow graph validation and scheduling | [Python](engine.py) | Topological order, graph shape and the next node index are host decisions. These are candidates for verified library functions. |
+| Flow graph validation | [Python](engine.py) | Checks graph shape and dependency order. |
+| Flow scheduling | [Axiom](flow.ax) | Computes the next node index, retry count, status and approval from each step. |
 | Durable state, HTTP and command dispatch | Python and SQLite | Axiom has file and logging capabilities. It lacks native transaction and HTTP server interfaces. The host is responsible for atomicity and operator access. |
 | Drawing, forms, downloads and prompt text | [Browser](characters.js) | The browser supplies SVG and DOM APIs. Axiom chooses reference identities and revisions. The browser formats prompts and files. |
 
