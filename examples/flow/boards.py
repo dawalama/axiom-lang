@@ -227,6 +227,18 @@ def render_image(engine, req):
             plan[stage],
             "Board changed while generating. Reload to continue.",
         )
+        # Archive the complete pair before replacing either half. This shares
+        # the write transaction with invalidation and the new render.
+        if stage in images:
+            for item in images.values():
+                engine.db.execute(
+                    "INSERT OR IGNORE INTO archived_images VALUES (?,?)",
+                    (artwork.digest(item), item),
+                )
+            engine.db.execute(
+                "INSERT INTO artwork_history(board,revision,design,scene) VALUES (?,?,?,?)",
+                (state["id"], revision, review["design"], review.get("scene")),
+            )
         if stage == "design" and plan["discard_scene"]:
             engine.db.execute(
                 "DELETE FROM artwork WHERE board=? AND revision=? AND kind='scene'",
@@ -269,9 +281,96 @@ def hydrate(engine, state):
     return result
 
 
+def history(engine, key):
+    require(isinstance(key, str), "Invalid board ID")
+    rows = engine.db.execute(
+        "SELECT revision,snapshot FROM boards WHERE id=? ORDER BY revision DESC", (key,)
+    )
+    entries = []
+    for revision, raw in rows:
+        state = json.loads(raw)
+        b = state["board"]
+        render = state.get("renderRevision", revision)
+        kinds = [
+            kind
+            for (kind,) in engine.db.execute(
+                "SELECT kind FROM artwork WHERE board=? AND revision=?", (key, render)
+            )
+        ]
+        label = (
+            "Published"
+            if b["published"] == revision
+            else "Accepted"
+            if state["plan"]["publish"]
+            else "Storyboard"
+            if "scene" in kinds
+            else "Design"
+            if "design" in kinds
+            else "Approved"
+            if state["plan"]["approved"]
+            else "Brief"
+        )
+        entries.append(dict(revision=revision, label=label))
+        for seq, scene in engine.db.execute(
+            "SELECT seq,scene FROM artwork_history WHERE board=? AND revision=? ORDER BY seq DESC",
+            (key, revision),
+        ):
+            entries.append(
+                dict(
+                    revision=revision,
+                    take=seq,
+                    label="Earlier storyboard" if scene else "Earlier design",
+                )
+            )
+    require(entries, "Unknown board")
+    return entries
+
+
+def preview(engine, key, revision, take):
+    # Read-only projection. No action flags, shot references or approvals.
+    require(isinstance(key, str) and natural(revision, 2**53 - 1), "Invalid revision")
+    row = engine.db.execute(
+        "SELECT snapshot FROM boards WHERE id=? AND revision=?", (key, revision)
+    ).fetchone()
+    require(row, "Unknown revision")
+    state = json.loads(row[0])
+    brief = state["brief"]
+    result = dict(brief=brief)
+    if brief.get("image"):
+        result["portraitData"] = artwork.encode(image_bytes(engine, brief["image"]))
+    if take is None:
+        images = assets(engine, state)
+        if "renderRevision" in state:
+            require(fingerprints(images) == state["review"], "Missing reviewed artwork")
+    else:
+        require(natural(take, 2**53 - 1), "Invalid take")
+        row = engine.db.execute(
+            "SELECT design,scene FROM artwork_history WHERE board=? AND revision=? AND seq=?",
+            (key, revision, take),
+        ).fetchone()
+        require(row, "Unknown take")
+        images = {}
+        for kind, digest in zip(("design", "scene"), row):
+            if digest is None:
+                continue
+            saved = engine.db.execute(
+                "SELECT data FROM archived_images WHERE digest=?", (digest,)
+            ).fetchone()
+            require(
+                saved and artwork.digest(saved[0]) == digest, "Damaged archived artwork"
+            )
+            images[kind] = saved[0]
+    result["artwork"] = {k: artwork.encode(v) for k, v in images.items()}
+    return result
+
+
 def handle(engine, req):
     command = req.get("command")
     key = req.get("id")
+    if command == "history":
+        return history(engine, key)
+    if command == "revision":
+        return preview(engine, key, req.get("revision"), req.get("take"))
     if command in ("portrait", "design", "scene"):
         return render_image(engine, req)
     if command == "list":

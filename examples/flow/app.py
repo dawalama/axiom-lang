@@ -77,6 +77,7 @@ class Handler(BaseHTTPRequestHandler):
             "/characters": ("characters.html", "text/html"),
             "/characters/example": ("characters.png", "image/png"),
             "/characters.js": ("characters.js", "text/javascript"),
+            "/api.js": ("api.js", "text/javascript"),
             "/studio.js": ("studio.js", "text/javascript"),
         }
         if self.headers.get("Host") != self.server.host or self.path not in paths:
@@ -92,12 +93,16 @@ class Handler(BaseHTTPRequestHandler):
         )
 
     def do_POST(self):
-        if (
-            self.path != "/api"
-            or self.headers.get("Host") != self.server.host
-            or self.headers.get("X-Flow") != self.server.token
-        ):
-            self.send_error(403)
+        if self.path != "/api" or self.headers.get("Host") != self.server.host:
+            self.send(b'{"error":"Invalid studio address"}', "application/json", 403)
+            return
+        if self.headers.get("X-Flow") != self.server.token:
+            # Only this rejection guarantees that dispatch has not started.
+            self.send(
+                b'{"code":"stale_session","error":"Studio restarted. Refresh the page to reconnect."}',
+                "application/json",
+                403,
+            )
             return
         try:
             size = int(self.headers.get("Content-Length", "0"))

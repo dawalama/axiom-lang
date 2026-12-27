@@ -141,6 +141,11 @@ class Engine:
             CREATE TABLE IF NOT EXISTS outbox(run TEXT, action TEXT, amount INTEGER, label TEXT,
                 PRIMARY KEY(run, action));
             CREATE TABLE IF NOT EXISTS image_calls(day TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS archived_images(digest TEXT PRIMARY KEY, data BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS artwork_history(
+                seq INTEGER PRIMARY KEY, board TEXT NOT NULL, revision INTEGER NOT NULL,
+                design TEXT NOT NULL, scene TEXT);
+            CREATE INDEX IF NOT EXISTS history_board ON artwork_history(board, revision);
             CREATE TABLE IF NOT EXISTS artwork(board TEXT, revision INTEGER, kind TEXT, digest TEXT NOT NULL,
                 data BLOB NOT NULL, PRIMARY KEY(board,revision,kind));
             CREATE TABLE IF NOT EXISTS portraits(id TEXT PRIMARY KEY, data BLOB NOT NULL);

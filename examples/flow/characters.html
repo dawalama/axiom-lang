@@ -281,6 +281,82 @@
     aside {
       overflow-wrap: anywhere;
     }
+    #billing {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: #e5efe9;
+      border-radius: 12px;
+      padding: 12px 16px;
+      margin: 0 0 14px;
+      cursor: pointer;
+    }
+    #billing input {
+      margin: 0;
+      width: 18px;
+      height: 18px;
+      flex: none;
+      accent-color: #006d59;
+    }
+    #billing span {
+      margin: 0;
+      width: auto;
+    }
+    #billing:focus-within {
+      outline: 2px solid #007862;
+    }
+    #archive {
+      width: min(1000px, 94vw);
+      border: none;
+      border-radius: 16px;
+      padding: 20px;
+      color: inherit;
+      max-height: 92vh;
+    }
+    #archive::backdrop {
+      background: #0a2425a6;
+    }
+    #archive .row {
+      position: sticky;
+      top: -20px;
+      background: white;
+      padding: 14px 0;
+      z-index: 1;
+    }
+    #archive select {
+      min-width: 0;
+    }
+    #archive p {
+      margin: 10px 0;
+    }
+    #pastImages {
+      display: grid;
+      grid-template-columns: minmax(100px, 1fr) 3fr;
+      gap: 12px;
+      align-items: start;
+    }
+    #pastImages img {
+      width: 100%;
+      border-radius: 8px;
+    }
+    #pastPortrait {
+      grid-row: span 2;
+    }
+    #pastSample svg {
+      width: 100%;
+    }
+    #pastInfo {
+      overflow-wrap: anywhere;
+    }
+    @media (max-width: 560px) {
+      #pastImages {
+        display: block;
+      }
+      #pastPortrait {
+        max-height: 200px;
+        object-fit: contain;
+      }
+    }
     [hidden] {
       display: none !important;
     }
@@ -328,7 +404,7 @@
       <a href="/">← Axiom Flow</a><b>Character Studio</b
       ><a href="/characters/example" target="_blank" rel="noopener">View generated example</a
       ><select id="saved" class="push" aria-label="Saved boards"></select
-      ><button id="new">New board</button>
+      ><button id="history" disabled>History</button><button id="new">New board</button>
     </div>
   </header>
   <main>
@@ -337,6 +413,12 @@
       <span id="state"></span> <button id="next" class="primary push"></button
       ><button id="svg">Download SVG</button>
     </div>
+    <label id="billing"
+      ><input type="checkbox" id="paid" autocomplete="off" /><span
+        ><strong>Enable paid generation for this tab</strong> · Each Generate or Regenerate click sends
+        the brief and relevant images to OpenRouter for one paid request. Uncheck to stop.</span
+      ></label
+    >
     <p id="error" role="alert"></p>
     <div class="layout">
       <aside>
@@ -424,5 +506,28 @@
       <ol></ol>
     </article>
   </main>
+  <dialog id="archive" aria-labelledby="archiveTitle">
+    <div class="row">
+      <h2 id="archiveTitle">Board history</h2>
+      <select id="versions" aria-label="Saved revision"></select>
+      <button id="older">Older</button><button id="newer">Newer</button>
+      <button class="push" id="closeHistory">Close</button>
+    </div>
+    <p role="status" id="pastStatus"></p>
+    <div id="pastInfo" hidden>
+      <h2 id="pastName"></h2>
+      <p id="pastStory"></p>
+      <p id="pastStyles"></p>
+      <div id="pastImages">
+        <img id="pastPortrait" alt="Saved portrait" hidden />
+        <img id="pastDesign" alt="Saved design" hidden />
+        <img id="pastScene" alt="Saved storyboard" hidden />
+      </div>
+      <div id="pastSample"></div>
+      <p id="copyNote"></p>
+      <button id="copyBrief">Start new board from this brief</button>
+    </div>
+  </dialog>
+  <script src="/api.js"></script>
   <script src="/characters.js"></script>
 </html>

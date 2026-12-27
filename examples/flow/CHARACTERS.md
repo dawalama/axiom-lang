@@ -17,24 +17,27 @@ For generation, install Pillow in the server's Python environment
 (`python3 -m pip install Pillow`) and set `OPENROUTER_API_KEY` in the environment
 or the repository's local `.env` file.
 
-1. Enter a name and story. Include any visual details that matter. Choose
+1. Check **Enable paid generation for this tab** to use the model.
+   Enter a name and story. Include any visual details that matter. Choose
    **Generate portrait from brief** or **Upload character image** (PNG, JPEG
    or WebP up to 12 MB). Editing the story keeps the current portrait.
 2. **Save brief**, review the portrait and **Approve identity**.
 3. **Generate design** sends the saved brief and portrait to the model.
    Check the face, wardrobe, accessories and expressions.
 4. **Generate storyboard** uses the portrait and design as references.
-   Regenerate a scene sheet if a shot drifts. Regenerating the design discards
-   its dependent storyboard once the replacement succeeds.
+   Regenerate a scene sheet if a shot drifts. Regenerating the design moves
+   its dependent storyboard into **History** once the replacement succeeds.
 5. **Accept artwork** locks the reviewed pair. **Publish board** enables local
    downloads. The SVG embeds all three images. The JSON includes the artwork
    fingerprints and three prompts for further work.
 
-Each generation requires confirmation and makes one paid request to OpenRouter
+Consent lasts for this tab and can be withdrawn by clearing the checkbox.
+Each generation makes one paid request to OpenRouter
 using Google Gemini 3.1 Flash Image. A full run uses three calls, or two with
 an upload. The server counts up to 12 attempts per database per UTC day,
 including failures. This is a request allowance, not a dollar limit.
-Retries are manual. Only send material you are comfortable sharing with
+A stale studio session reconnects automatically before dispatch.
+Model retries are manual. Only send material you are comfortable sharing with
 the provider. Uploading and saving alone stay local.
 
 Open **Axiom checks** to inspect the identity approval, image fingerprints and
@@ -50,6 +53,18 @@ pair to remain intact. Any brief edit retires both generated sheets.
 The [image adapter](artwork.py) prepares prompts and checks image decoding.
 A successful verification cannot establish whether an illustration matches
 the story or whether a human inspected it carefully.
+
+## Revisit earlier work
+
+Select a saved board and open **History**. Choose a revision or use **Older**
+and **Newer** to browse saved briefs, portraits, designs and storyboards.
+Replacing a design or storyboard within a revision also keeps the earlier pair.
+A portrait enters history when you save its brief. Archived images use local
+disk space and remain in the SQLite database.
+
+**Start new board from this brief** copies the text, portrait and style settings.
+The original board keeps its artwork and approvals. The copy starts with a fresh
+identity review. Browsing and copying make no provider calls.
 
 ## Try a selective rebuild offline
 

@@ -210,6 +210,76 @@ class Boards(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.send("publish", review=self.s["review"])
 
+    @patch(
+        "artwork.generate",
+        side_effect=[
+            b"design",
+            b"first",
+            b"second",
+            ValueError("offline"),
+            b"new design",
+        ],
+    )
+    def test_history_keeps_replaced_pairs_without_restoring_approval(self, provider):
+        import artwork
+
+        self.portrait()
+        self.send("approve")
+        key = self.s["id"]
+        revision = self.s["board"]["revision"]
+        for command in ("design", "scene", "scene"):
+            self.send(command, review=self.s["review"])
+        with self.assertRaisesRegex(ValueError, "offline"):
+            self.send("design", review=self.s["review"])
+        self.send("read")
+        self.assertEqual(self.s["artwork"]["scene"], artwork.encode(b"second"))
+        self.send("design", review=self.s["review"])
+        self.send("edit", brief=dict(self.s["brief"], story="A different ending"))
+        latest = self.s
+
+        def api(command, **args):
+            return handle(self.engine, dict(id=key, command=command, **args))
+
+        entries = api("history")
+        takes = [item["take"] for item in entries if "take" in item]
+        self.assertEqual(len(takes), 2)
+        for take, scene in zip(takes, (b"second", b"first")):
+            record = api("revision", revision=revision, take=take)
+            self.assertEqual(
+                record["artwork"],
+                dict(design=artwork.encode(b"design"), scene=artwork.encode(scene)),
+            )
+            self.assertEqual(set(record), {"brief", "portraitData", "artwork"})
+        self.assertEqual(
+            api("revision", revision=revision)["artwork"],
+            dict(design=artwork.encode(b"new design")),
+        )
+        with self.assertRaises(ValueError):
+            api("revision", revision=revision + 1, take=takes[0])
+        self.assertEqual(latest, api("read"))
+        with self.engine.db:
+            self.engine.db.execute("UPDATE archived_images SET data=?", (b"damaged",))
+        with self.assertRaisesRegex(ValueError, "Damaged"):
+            api("revision", revision=revision, take=takes[0])
+
+    def test_stale_token_returns_json_before_dispatch(self):
+        from app import Handler
+        from types import SimpleNamespace
+        import json
+        from unittest.mock import Mock
+
+        handler = object.__new__(Handler)
+        handler.server = SimpleNamespace(host="localhost", token="current")
+        handler.path = "/api"
+        handler.headers = {"Host": "localhost", "X-Flow": "old"}
+        handler.send = Mock()
+        with patch("app.dispatch") as dispatch:
+            handler.do_POST()
+            dispatch.assert_not_called()
+        body, mime, status = handler.send.call_args.args
+        self.assertEqual((mime, status), ("application/json", 403))
+        self.assertEqual(json.loads(body)["code"], "stale_session")
+
     def test_late_render_is_discarded(self):
         self.portrait()
         self.send("approve")

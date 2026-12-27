@@ -25,19 +25,7 @@ function populate(input) {
   $("confidence").value = input.advice.confidence;
   $("why").value = input.advice.reason;
 }
-async function api(op, args = {}) {
-  const res = await fetch("/api", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Flow": document.querySelector("meta[name=flow]").content,
-    },
-    body: JSON.stringify({ op, ...args }),
-  });
-  const result = await res.json();
-  if (!res.ok) throw Error(result.error || "Request failed");
-  return result;
-}
+const api = (op, args = {}) => studioRequest({ op, ...args });
 async function historyList() {
   const list = await api("list");
   templates = list.templates;

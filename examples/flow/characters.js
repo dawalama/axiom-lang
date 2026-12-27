@@ -261,10 +261,13 @@ function paint() {
   }
   const b = brief(),
     preview = !snapshot || dirty();
+  drawSample($("art"), b, snapshot, preview);
+}
+function drawSample(container, b, saved, preview) {
   const fragments = Object.keys(labels).map((k, i) => {
-    const stamp = snapshot?.board[k],
-      current = !preview && stamp && snapshot.plan[k],
-      recipe = current ? snapshot.recipes[stamp] : b;
+    const stamp = saved?.board[k],
+      current = !preview && stamp && saved.plan[k],
+      recipe = current ? saved.recipes[stamp] : b;
     const status = current ? "V" + stamp : "PREVIEW";
     const w = i % 2 ? 544 : 360,
       h = i < 2 ? 280 : 260;
@@ -279,13 +282,12 @@ function paint() {
   ${txt(w - 110, 24, status, 11, i ? ink : paper)}</svg>`,
     );
   });
-  $("art").innerHTML =
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 952 640" role="img" aria-label="Character reference sheet" stroke="${ink}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"><desc></desc>
+  container.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 952 640" role="img" aria-label="Character reference sheet" stroke="${ink}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"><desc></desc>
  <rect width="952" height="640" fill="#edece2" stroke="none"/>
  ${txt(19, 39, "", 21)}${txt(645, 36, "AXIOM  /  CHARACTER REFERENCE", 14)}
  ${fragments.join("")}</svg>`;
-  $("art").querySelector("text").textContent = b.name.slice(0, 38);
-  $("art").querySelector("desc").textContent = b.story;
+  container.querySelector("text").textContent = b.name.slice(0, 38);
+  container.querySelector("desc").textContent = b.story;
 }
 function shots() {
   const tasks = [
@@ -321,6 +323,8 @@ function render() {
     edited = dirty();
   const stale = Object.keys(labels).filter((k) => !p?.[k]);
   const ready = !edited && (imageId ? snapshot?.production?.exportable : p?.exportable);
+  $("history").disabled = busy || !snapshot;
+  $("paid").disabled = busy;
   $("portrait").disabled = busy;
   $("portrait").textContent = generating === "portrait" ? "Generating…" : "Generate portrait from brief";
   $("upload").disabled = busy;
@@ -366,7 +370,9 @@ function render() {
             : ["", "Published", "Edit a style choice to explore how a change flows through the board."];
   if (imageId) {
     if (!snapshot) guide = "Save the portrait and story together for identity review.";
-    else if (edited) guide = "Applying changes retires the current generated artwork.";
+    else if (edited)
+      guide =
+        "Applying changes keeps the current artwork in History. The new revision needs its own artwork.";
     else if (p.build) {
       const plan = snapshot.production;
       if (plan.design && !plan.scene)
@@ -424,19 +430,7 @@ function render() {
   }
   paint();
 }
-async function api(command, args = {}) {
-  const response = await fetch("/api", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Flow": document.querySelector("meta[name=flow]").content,
-    },
-    body: JSON.stringify({ op: "board", command, ...args }),
-  });
-  const result = await response.json();
-  if (!response.ok) throw Error(result.error || "Request failed");
-  return result;
-}
+const api = (command, args = {}) => studioRequest({ op: "board", command, ...args });
 async function load(command, id) {
   if (busy) return;
   busy = true;
@@ -455,12 +449,18 @@ async function load(command, id) {
       });
       setInputs(snapshot.brief);
     }
+  } catch (e) {
+    $("error").textContent = e.message;
+    if (command === "read" && !snapshot) sessionStorage.removeItem("character.board");
+  }
+  try {
     const projects = await api("list");
     $("saved").replaceChildren(new Option("Saved boards", ""));
     for (const s of projects) $("saved").add(new Option(s.name + " · r" + s.revision, s.id));
     $("saved").value = snapshot?.id || "";
+    if (snapshot) sessionStorage.setItem("character.board", snapshot.id);
   } catch (e) {
-    $("error").textContent = e.message;
+    $("error").textContent ||= e.message;
   } finally {
     busy = false;
     render();
@@ -539,28 +539,18 @@ $("file").onchange = async () => {
 async function generate(stage) {
   if (busy) return;
   const portrait = stage === "portrait";
-  const what = portrait
-    ? "the name and story"
-    : stage === "design"
-      ? "the saved brief and portrait"
-      : "the saved brief, portrait and design";
-  const warning =
-    stage === "design" && snapshot?.production?.discard_scene
-      ? " Replacing the design also removes the current storyboard."
-      : "";
-  if (
-    !confirm(
-      "Send " + what + " to OpenRouter (Google Gemini 3.1 Flash Image) for one paid request?" + warning,
-    )
-  )
+  if (!$("paid").checked) {
+    $("error").textContent = "Check Enable paid generation above, then click Generate again.";
+    $("paid").focus();
     return;
+  }
   busy = true;
   generating = stage;
   $("error").textContent = "";
   render();
   try {
     const result = await api(stage, {
-      consent: true,
+      consent: $("paid").checked,
       id: snapshot?.id,
       revision: snapshot?.board.revision,
       review: snapshot?.review,
@@ -589,6 +579,7 @@ $("saved").onchange = () => {
 };
 $("new").onclick = () => {
   snapshot = null;
+  sessionStorage.removeItem("character.board");
   $("saved").value = "";
   setInputs(demo);
   $("error").textContent = "";
@@ -599,6 +590,106 @@ $("undo").onclick = () => {
   $("error").textContent = "";
   render();
 };
+$("paid").checked = sessionStorage.getItem("character.paid") === "yes";
+$("paid").onchange = () => {
+  sessionStorage.setItem("character.paid", $("paid").checked ? "yes" : "no");
+  $("error").textContent = "";
+};
+
+let versions = [],
+  past = null,
+  requestNumber = 0;
+async function showRevision() {
+  const current = ++requestNumber;
+  const index = $("versions").selectedIndex;
+  const item = versions[index];
+  $("older").disabled = index + 1 >= versions.length;
+  $("newer").disabled = index <= 0;
+  $("pastInfo").hidden = true;
+  $("pastStatus").textContent = "Loading revision…";
+  try {
+    const record = await api("revision", { id: snapshot.id, revision: item.revision, take: item.take });
+    if (current !== requestNumber) return;
+    past = record;
+    $("pastName").textContent = record.brief.name;
+    $("pastStory").textContent = record.brief.story;
+    const styles = record.portraitData ? ["suit", "mood"] : ["hair", "suit", "mood"];
+    $("pastStyles").textContent = styles
+      .map((key) => $(key).options[record.brief[key]].textContent)
+      .join(" · ");
+    showPhoto("pastPortrait", record.portraitData);
+    showPhoto("pastDesign", record.artwork.design);
+    showPhoto("pastScene", record.artwork.scene);
+    $("pastSample").replaceChildren();
+    if (!record.portraitData) drawSample($("pastSample"), record.brief, null, true);
+    $("copyBrief").disabled = !!dirty();
+    $("copyNote").textContent = dirty()
+      ? "Save or reset your pending edits before copying a brief."
+      : "Copies the brief and portrait. Artwork and approvals stay with the original board.";
+    $("pastInfo").hidden = false;
+    $("pastStatus").textContent = "";
+    $("archive").scrollTop = 0;
+  } catch (error) {
+    if (current === requestNumber) $("pastStatus").textContent = error.message;
+  }
+}
+$("versions").onchange = showRevision;
+for (const [id, step] of [
+  ["older", 1],
+  ["newer", -1],
+])
+  $(id).onclick = () => {
+    $("versions").selectedIndex += step;
+    showRevision();
+  };
+$("history").onclick = async () => {
+  if (!snapshot || busy) return;
+  $("pastInfo").hidden = true;
+  $("pastStatus").textContent = "Loading history…";
+  $("versions").replaceChildren();
+  $("older").disabled = $("newer").disabled = true;
+  $("archive").showModal();
+  const current = ++requestNumber;
+  try {
+    const entries = await api("history", { id: snapshot.id });
+    if (current !== requestNumber) return;
+    versions = entries;
+    $("versions").replaceChildren(
+      ...entries.map(
+        (item) =>
+          new Option("r" + item.revision + " · " + item.label + (item.take ? " #" + item.take : "")),
+      ),
+    );
+    await showRevision();
+  } catch (error) {
+    if (current === requestNumber) $("pastStatus").textContent = error.message;
+  }
+};
+$("closeHistory").onclick = () => $("archive").close();
+$("archive").onclose = () => {
+  requestNumber++;
+  past = null;
+};
+$("copyBrief").onclick = async () => {
+  if (!past || dirty() || busy) return;
+  const brief = past.brief;
+  $("archive").close();
+  busy = true;
+  render();
+  try {
+    const copy = await api("create", { brief });
+    snapshot = copy;
+    setInputs(copy.brief);
+    busy = false;
+    await load();
+  } catch (error) {
+    $("error").textContent = error.message;
+  } finally {
+    busy = false;
+    render();
+  }
+};
 for (const key of choices) $(key).oninput = render;
 setInputs(demo);
-load();
+const lastBoard = sessionStorage.getItem("character.board");
+load(lastBoard ? "read" : undefined, lastBoard);
