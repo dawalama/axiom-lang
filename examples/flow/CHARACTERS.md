@@ -40,10 +40,21 @@ is stale even before the parent gets a new revision. A single build assigns
 the same revision to all replacements. Reverting the text still counts as an
 edit, so an earlier approval cannot silently become current again.
 
+The `board_view` contract binds each response to one board snapshot. It specifies
+the plan, the number of shots and the reference at each position. The Rust
+bridge calls `board_view(b).to_json_value()`. A change to a record field flows
+through to JSON without a second list of fields in the bridge.
+
 The [storage adapter](boards.py) saves each revision as an immutable SQLite row.
 A command includes the revision the operator saw. Axiom rejects a late command
-or an attempt to edit and approve in the same request. The browser draws the
-recipe saved at each asset revision. The stored artifacts are recipes, not
+or an attempt to edit and approve in the same request. A snapshot pins the
+Axiom source. For an explicitly supported source change,
+the host checks every stored revision in order before opening the board.
+Each snapshot must match exactly one legal transition from its predecessor.
+A missing revision or a different decision blocks the upgrade. The check
+leaves saved rows untouched and cannot authenticate the operator.
+The browser draws the recipe saved at each asset revision. The stored
+artifacts are recipes, not
 archived image bytes. Rendering can change if the drawing code changes.
 
 The three-shot handoff follows the pattern of the
@@ -63,7 +74,7 @@ editor runs configurable graphs with a host scheduler.
 | --- | --- | --- |
 | Identity, dependency freshness, approval, publication and shot references | [Axiom](studio.ax) | Functions consume a trusted prior snapshot. Proofs cover the declared decisions, not the accuracy of an illustration. |
 | Flow eligibility, simulated failures, approval lifetime, readiness and charging | [Axiom](flow.ax) and [studio.ax](studio.ax) | The host supplies observed events, attempt counts and receipt counts. |
-| Input and output records | Axiom JSON boundaries and [Rust](bridge.rs) | Axiom checks typed fields and invariants. Host code rejects extra fields and maps results to JSON. Output serialization still duplicates field names. |
+| Input and output records | Axiom JSON boundaries and [Rust](bridge.rs) | Axiom checks typed fields and invariants. The host rejects extra brief fields. The generated JSON writer serializes the entire `BoardView` record, including the ordered shot references. |
 | Graph validation and scheduling | [Python](engine.py) | Topological order, graph shape and the next node index are host decisions. These are candidates for verified library functions. |
 | Durable state, HTTP and command dispatch | Python and SQLite | Axiom has file and logging capabilities. It lacks native transaction and HTTP server interfaces. The host is responsible for atomicity and operator access. |
 | Drawing, forms, downloads and prompt text | [Browser](characters.js) | The browser supplies SVG and DOM APIs. Axiom chooses reference identities and revisions. The browser formats prompts and files. |

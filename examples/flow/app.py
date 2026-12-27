@@ -8,6 +8,7 @@ import sqlite3
 import sys
 
 import boards
+import replay
 from engine import BUILD, HERE, Engine, TEMPLATES, require
 
 
@@ -20,6 +21,8 @@ def unique(pairs):
 def dispatch(engine, request):
     require(type(request) is dict, "Expected an object")
     kind = request.get("op")
+    if kind == "replay":
+        return replay.check(engine.read(request.get("id")))
     if kind == "board":
         return boards.handle(engine, request)
     if kind == "list":
@@ -112,10 +115,21 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8190)
     parser.add_argument("--db", default=str(BUILD / "runs.db"))
-    parser.add_argument(
-        "--json", action="store_true", help="read one request from stdin"
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--replay", action="store_true", help="check an exported run from stdin"
     )
+    mode.add_argument("--json", action="store_true", help="read one request from stdin")
     args = parser.parse_args()
+    if args.replay:
+        try:
+            result = replay.check(json.load(sys.stdin, object_pairs_hook=unique))
+        except (ValueError, RecursionError) as exc:
+            result = dict(status="invalid", error=str(exc))
+        print(json.dumps(result))
+        if result["status"] != "matched":
+            raise SystemExit(1)
+        return
     if args.json:
         request = json.load(sys.stdin, object_pairs_hook=unique)
         require(

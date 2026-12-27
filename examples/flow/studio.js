@@ -174,7 +174,8 @@ function render() {
   $("edit").disabled = busy || !!state;
   $("preview").hidden = !!state;
   $("preview").disabled = busy;
-  $("export").disabled = !state;
+  $("export").disabled = !state || busy;
+  $("replay").disabled = busy || !state?.events.length;
   for (const key of ["step", "run"]) {
     $(key).hidden = waiting;
     $(key).disabled = busy || !active;
@@ -322,6 +323,22 @@ function openDialog(kind) {
   $("editor").showModal();
 }
 for (const kind of ["edit", "agent", "export"]) $(kind).onclick = () => openDialog(kind);
+$("replay").onclick = () =>
+  task(async () => {
+    const result = await api("replay", { id: state.id });
+    openDialog("export");
+    put("dialogTitle", result.status === "matched" ? "Replay matched" : "Replay diverged");
+    put(
+      "hint",
+      result.status === "matched"
+        ? result.events +
+            " events and " +
+            result.receipts +
+            " receipts matched in memory. No saved run changed."
+        : "Check " + result.field + " at event " + result.revision + ".",
+    );
+    $("json").value = JSON.stringify(result, null, 2);
+  });
 $("close").onclick = () => $("editor").close();
 $("copy").onclick = async () => {
   try {

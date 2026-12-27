@@ -336,34 +336,26 @@ impl<'a> Generator<'a> {
         self.indent += 1;
         self.line("pub fn parse_json_value(value: &axiom_rt::json::JsonValue) -> Result<Self, axiom_rt::BoundaryErr> {");
         self.indent += 1;
-        for (name, ty) in &fields {
-            let resolved = self.checked.resolve_named(ty);
-            if let Type::Option(inner) = resolved {
-                let inner_expr = self.boundary_value_expr("__v", name, &inner);
-                self.line(&format!(
-                    "let {}: {} = match axiom_rt::json::get_optional_field(value, {:?}) {{",
-                    rust_ident(name),
-                    self.rust_type(ty),
-                    name
-                ));
-                self.indent += 1;
-                self.line(&format!("Some(__v) => Some({inner_expr}),"));
-                self.line("None => None,");
-                self.indent -= 1;
-                self.line("};");
+        // Do not let a user field named `value` shadow the input object.
+        self.line("if !value.is_object() { return Err(axiom_rt::BoundaryErr::new(\"expected JSON object\")); }");
+        for (index, (name, ty)) in fields.iter().enumerate() {
+            // A missing optional field has the same representation as null.
+            // Pass the declared type through the usual refinement checks.
+            let raw = if matches!(self.checked.resolve_named(ty), Type::Option(_)) {
+                format!("axiom_rt::json::get_optional_field(value, {name:?}).unwrap_or(&axiom_rt::json::JsonValue::Null)")
             } else {
-                let raw_expr = format!("axiom_rt::json::get_field(value, {:?})?", name);
-                let val_expr = self.boundary_value_expr(&raw_expr, name, ty);
-                self.line(&format!(
-                    "let {}: {} = {val_expr};",
-                    rust_ident(name),
-                    self.rust_type(ty),
-                ));
-            }
+                format!("axiom_rt::json::get_field(value, {name:?})?")
+            };
+            let value = self.boundary_value_expr(&raw, name, ty);
+            self.line(&format!(
+                "let __field_{index}: {} = {value};",
+                self.rust_type(ty)
+            ));
         }
         let fields_init: Vec<String> = fields
             .iter()
-            .map(|(name, _)| format!("{}: {}", rust_ident(name), rust_ident(name)))
+            .enumerate()
+            .map(|(index, (name, _))| format!("{}: __field_{index}", rust_ident(name)))
             .collect();
         self.line(&format!(
             "let __out = {} {{ {} }};",
@@ -448,31 +440,19 @@ impl<'a> Generator<'a> {
                 "axiom_rt::json::JsonValue::Array({access}.iter().map(|b| axiom_rt::json::JsonValue::from(*b)).collect())"
             ),
             Type::List(elem) => {
-                let inner = self.to_json_value_expr("__item", &elem);
+                let inner = self.to_json_value_expr("(*__item)", &elem);
                 format!(
                     "axiom_rt::json::JsonValue::Array({access}.iter().map(|__item| {inner}).collect())"
                 )
             }
             Type::Option(inner) => {
-                let some_code = self.to_json_value_expr("__v", &inner);
+                let some_code = self.to_json_value_expr("(*__v)", &inner);
                 format!(
                     "match &{access} {{ Some(__v) => {some_code}, None => axiom_rt::json::JsonValue::Null }}"
                 )
             }
-            Type::Named(struct_name) => {
-                if self
-                    .checked
-                    .structs
-                    .get(&struct_name)
-                    .and_then(|s| s.boundary.as_ref())
-                    .is_some()
-                {
-                    format!("{access}.to_json_value()")
-                } else {
-                    "axiom_rt::json::JsonValue::Null".to_string()
-                }
-            }
-            _ => "axiom_rt::json::JsonValue::Null".to_string(),
+            Type::Named(_) => format!("{access}.to_json_value()"),
+            _ => unreachable!("unsupported JSON field reached code generation"),
         }
     }
 

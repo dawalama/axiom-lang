@@ -72,8 +72,10 @@ directly. Generated guards have no editable source span.
       unit_price: U64,
       qty: U64,
   } invariant (self.qty >= 1 and self.unit_price <= 1000000000 and self.qty <= 10000)
-  // Exposes: Order_parse_json(raw: Bytes) -> Result[Order, Str]
+  // Order_parse_json(raw: Bytes) -> Result[Order, Str]
+  // Order_to_json(value: Order) -> Str
   ```
+  A JSON boundary generates both directions. Rust hosts can use Order::parse_json_value(&value) and order.to_json_value(). Use scalar fields, Bytes, nested @boundary(json) records, List[T] and Option[T]. Missing or null optional fields decode to None. All records require an object. Extra keys are ignored. AX-TYPE-017 identifies an unsupported field, including maps, results, enums, records without @boundary(json) and adjacent options that would collapse to null. A proof of the typed result does not cover serialization. Exercise round trips in @test functions. See examples/flow/studio.ax for a typed response with a list of nested records.
 - Enums:
   ```axiom
   enum State { Pending, Running, Done, Failed }

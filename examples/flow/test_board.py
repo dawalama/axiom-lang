@@ -130,3 +130,35 @@ class Boards(unittest.TestCase):
         self.assertFalse(self.s["plan"]["exportable"])
         self.assertTrue(self.s["plan"]["costume"])
         self.assertFalse(self.s["plan"]["poses"])
+
+    def test_source_change_requires_an_allowed_upgrade_and_complete_replay(self):
+        import json
+        from unittest.mock import patch
+
+        self.publish()
+        key = self.s["id"]
+        db = self.engine.db
+        current = self.engine.studio_version
+        self.engine.studio_version = "different"
+        with self.assertRaisesRegex(ValueError, "rules changed"):
+            self.send("read")
+        with patch("boards.BOARD_VIEW_UPGRADE", (current, "different")):
+            before = db.total_changes
+            self.send("read")
+            self.assertEqual(before, db.total_changes)
+            with db:
+                original = db.execute(
+                    "SELECT snapshot FROM boards WHERE id=? AND revision=2", (key,)
+                ).fetchone()[0]
+                bad = json.loads(original)
+                bad["plan"]["approved"] = False
+                db.execute(
+                    "UPDATE boards SET snapshot=? WHERE id=? AND revision=2",
+                    (json.dumps(bad), key),
+                )
+            with self.assertRaisesRegex(ValueError, "revision 2"):
+                self.send("read")
+            with db:
+                db.execute("DELETE FROM boards WHERE id=? AND revision=2", (key,))
+            with self.assertRaisesRegex(ValueError, "Incomplete"):
+                self.send("read")

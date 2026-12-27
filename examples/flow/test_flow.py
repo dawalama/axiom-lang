@@ -236,3 +236,49 @@ class FlowTests(unittest.TestCase):
                 self.assertEqual(self.s["remaining"], left)
                 self.assertEqual([o["action"] for o in self.s["outbox"]], completed)
                 self.assertEqual(len(self.s["events"]), self.s["revision"])
+
+    def test_replay_in_memory_with_approval_and_retries(self):
+        from app import dispatch
+        from replay import check
+
+        self.start("release", amount=45)
+        with self.assertRaises(ValueError):
+            check(self.s)
+        self.assertEqual(self.run_until_pause(), "Waiting")
+        self.assertEqual(check(self.s)["status"], "matched")
+        self.step("approve")
+        self.assertEqual(self.run_until_pause(), "Waiting")
+        self.step("approve")
+        self.assertEqual(self.run_until_pause(), "Done")
+        saved = self.e.recent()
+        result = dispatch(self.e, dict(op="replay", id=self.s["id"]))
+        self.assertEqual(
+            result, dict(status="matched", events=self.s["revision"], receipts=2)
+        )
+        self.assertEqual(self.e.recent(), saved)
+        self.assertEqual(self.e.read(self.s["id"]), self.s)
+
+    def test_replay_rejects_missing_or_divergent_evidence(self):
+        from replay import check
+
+        self.start(amount=5)
+        self.assertEqual(self.run_until_pause(), "Done")
+        for bad in (
+            dict(events=[]),
+            dict(version="unknown"),
+            dict(policy={}),
+            dict(events=[{}]),
+        ):
+            with self.assertRaises(ValueError):
+                check({**self.s, **bad})
+        for bad, field in [
+            (dict(outbox=[]), "outbox"),
+            (dict(remaining=0), "remaining"),
+            (dict(events=self.s["events"][:-1]), "revision"),
+        ]:
+            self.assertEqual(check({**self.s, **bad})["field"], field)
+        events = copy.deepcopy(self.s["events"])
+        events[1]["fast"] = 0
+        events[2]["detail"] = "changed"
+        report = check({**self.s, "events": events})
+        self.assertEqual((report["status"], report["revision"]), ("mismatch", 2))

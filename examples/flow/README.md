@@ -47,6 +47,27 @@ Try stopping the server after a retry, restarting it and loading the run.
 The default database is `target/flow/runs.db`. Use `--db /absolute/path/file.db`
 outside the build directory to keep it across `cargo clean`.
 
+## Replay a decision
+
+After at least one step, choose **Replay** on a saved run. Flow starts an isolated
+in-memory database, supplies the recorded inputs and replays each command
+through the installed engine. It compares the events in order, then the final
+snapshot and all receipts. A paused run can match up to its last saved step.
+The temporary database and its receipts are discarded.
+
+To check an exported record, save the contents of **Export JSON** as `run.json`
+and run this from the repository root.
+
+```sh
+bash examples/flow/run.sh --replay < run.json
+```
+
+Only `matched` exits successfully. A mismatch reports the first differing
+event or final field. An empty trace, incompatible Flow source or template
+policy, or impossible command is invalid. The temporary run gets its own ID.
+Replay checks consistency with supplied inputs and commands. It cannot authenticate
+an approval or detect an internally consistent rewrite of the entire record.
+
 ## Give an agent a safe preview
 
 Select **AI packet** to copy the decision request and policy. Supply your own

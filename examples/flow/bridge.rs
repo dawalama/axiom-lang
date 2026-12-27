@@ -3,14 +3,6 @@
 use axiom_rt::json::{parse, JsonValue as Value};
 use studio::*;
 
-macro_rules! fields {
-    ($value:ident, $($field:ident),+) => {{
-        let mut result = Value::Object(Default::default());
-        $(result[stringify!($field)] = Value::from($value.$field);)+
-        result
-    }};
-}
-
 fn board_command(raw: &str) -> Option<Value> {
     let data = parse(raw.as_bytes()).ok()?;
     let brief = Brief::parse_json_value(&data["brief"]).ok()?;
@@ -35,41 +27,7 @@ fn board_command(raw: &str) -> Option<Value> {
         }
         next
     };
-    let p = inspect_board(b.clone());
-    let mut reply = Value::Object(Default::default());
-    reply["board"] = fields!(
-        b,
-        revision,
-        identity,
-        wardrobe,
-        direction,
-        approved,
-        portrait,
-        expressions,
-        costume,
-        poses,
-        published
-    );
-    reply["plan"] = fields!(
-        p,
-        approved,
-        portrait,
-        expressions,
-        costume,
-        poses,
-        build,
-        publish,
-        exportable
-    );
-    reply["references"] = Value::from(
-        (1..=3)
-            .map(|i| {
-                let shot = shot_binding(b.clone(), b.revision, i);
-                fields!(shot, asset, revision)
-            })
-            .collect::<Vec<_>>(),
-    );
-    Some(reply)
+    Some(board_view(b).to_json_value())
 }
 use std::io::{self, BufRead};
 

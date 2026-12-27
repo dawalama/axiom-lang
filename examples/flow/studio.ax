@@ -35,6 +35,7 @@ fn suit_ok(b: Board) -> Bool = current_asset(b.costume, b.wardrobe, 0);
 fn poses_ok(b: Board) -> Bool = face_ok(b) and suit_ok(b) and current_asset(b.poses, b.portrait, b.costume);
 fn complete(b: Board) -> Bool = face_ok(b) and sheet_ok(b) and suit_ok(b) and poses_ok(b);
 
+@boundary(json)
 struct Plan {
     approved: Bool, portrait: Bool, expressions: Bool, costume: Bool, poses: Bool,
     build: Bool, publish: Bool, exportable: Bool
@@ -139,6 +140,7 @@ pub fn shot_reference(b: Board, expected: U64, shot: U64) -> U64
 
 // Ship the asset name together with its revision. A renderer need not
 // reproduce the mapping between shots and reference types.
+@boundary(json)
 struct Shot { asset: Str, revision: U64 }
 
 pub fn shot_binding(b: Board, expected: U64, shot: U64) -> Shot
@@ -165,4 +167,24 @@ fn superseded_shot() -> Unit {
     assert(current.asset == "expressions" and current.revision == 3);
     assert(obsolete.revision == 0 and obsolete.asset == "");
     return ();
+}
+
+// One typed response for the board, the available actions and the three
+// storyboard references. The adapter only serializes the returned record.
+@boundary(json)
+struct BoardView { board: Board, plan: Plan, references: List[Shot] }
+
+pub fn board_view(b: Board) -> BoardView
+    ensures (result.board == b)
+    ensures (result.plan == inspect_board(b))
+    ensures (list_len(result.references) == 3)
+    ensures (list_get(result.references, 0) == Some(shot_binding(b, b.revision, 1)))
+    ensures (list_get(result.references, 1) == Some(shot_binding(b, b.revision, 2)))
+    ensures (list_get(result.references, 2) == Some(shot_binding(b, b.revision, 3)))
+{
+    let refs: List[Shot] = list_new();
+    refs = list_push(refs, shot_binding(b, b.revision, 1));
+    refs = list_push(refs, shot_binding(b, b.revision, 2));
+    refs = list_push(refs, shot_binding(b, b.revision, 3));
+    return BoardView { board: b, plan: inspect_board(b), references: refs };
 }
