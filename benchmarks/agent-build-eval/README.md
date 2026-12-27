@@ -39,6 +39,29 @@ unproved even if both implementations pass the behavioral tests.
 
 Run `python3 -B -m unittest test_refund` in this directory.
 
+## Retry a refund after an edit
+
+[Refund histories](refund_history.py) start with approval, failed attempts and
+settlement. The first edit allows a new destination and clears approval.
+The second lets an operator place or release a hold without losing approval.
+A retry checks the available balance again. A late request must preserve every
+field, even when the destination changes back to its original value.
+
+Use `cases(stage)` for single transitions and `histories(stage)` for sequences
+at stages 0, 1 and 2. Feed the implementation’s own state into each successive
+call. Pass the initial state, cost, events and observed states to
+`first_difference` to find the earliest divergence. Keep the previous stages
+in the evaluation to distinguish regressions from mistakes on new operations.
+
+For Axiom, use `step(s: State, cost: U64, op: U64, value: U64, expected: U64) -> State`
+with the five U64 fields in `POLICY` order. Widen the allowed operation range
+as each ticket adds a command. Run `axiomc diff` against the preceding version.
+Then use `with_checks(source, stage)` on the reviewed source at stage 1 or 2
+and verify the resulting module with `--profile=verified-release`. The callers
+check the new operations independently of the function’s own specification.
+
+Run `python3 -B -m unittest test_refund_history` in this directory.
+
 ## Change a workflow engine
 
 A worker loses its lease. A replacement starts the job, then the first worker
