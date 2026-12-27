@@ -39,7 +39,7 @@ axiomc - the Axiom compiler
 Usage:
   axiomc check <file.ax> [--profile=dev|verified-release] [--compat-base <old.ax>] [--format=json|agent] [--no-proofs] [--strict-termination] [--prove-overflow] [--timeout-ms N]
   axiomc check-compat <old.ax> <new.ax> [--format=json] [--timeout-ms N]
-  axiomc review <file.ax> --base <approved.ax> [--unique=FUNCTION] [--format=json]
+  axiomc review <file.ax> --base <approved.ax> [--unique=FUNCTION] [--explain-survivors] [--format=json]
   axiomc diff <old.ax> <new.ax> [--format=json] [--timeout-ms N]
   axiomc query <summary|contract|callers|capabilities> <file.ax> [fn_name]
   axiomc edit <file.ax> <function[,function...]> [--snapshot <hash> --edits <changes.json|-> [--in-place]]
@@ -50,7 +50,7 @@ Usage:
   axiomc run <file>
   axiomc test <file> [--profile=dev|verified-release] [--format=json] [--no-proofs]
   axiomc audit --contracts <file.ax> [--unique=FUNCTION] [--format=json]
-  axiomc audit --mutations <file.ax> [--swap-args] [--profile=dev|verified-release] [--limit N] [--min-coverage=PCT] [--fail-on-survivors] [--format=json]
+  axiomc audit --mutations <file.ax> [--swap-args] [--explain-survivors] [--profile=dev|verified-release] [--limit N] [--min-coverage=PCT] [--fail-on-survivors] [--format=json]
   axiomc viz <file.ax> [--compat-base <old.ax>] [--out <path>] [--format=html|json] [--otel-schema] [--metrics <otel.json>] [--profile=dev|verified-release] [--no-proofs] [--timeout-ms N] [--title TITLE]
   axiomc --version
 
@@ -2540,15 +2540,74 @@ struct Mutations {
     unresolved: Vec<serde_json::Value>,
 }
 
+struct MutationOptions {
+    strict: bool,
+    swap_args: bool,
+    limit: usize,
+    explain: bool,
+}
+
+fn explain_survivor(
+    original: &Program,
+    baseline: &CheckOutcome,
+    mutated: &Program,
+    outcome: &CheckOutcome,
+    name: &str,
+) -> serde_json::Value {
+    use axiom_smt::LeafComparison;
+    use serde_json::json;
+    let (Some(old), Some(old_types), Some(new), Some(new_types)) = (
+        &baseline.checked,
+        &baseline.expr_types,
+        &outcome.checked,
+        &outcome.expr_types,
+    ) else {
+        return json!({"status":"inconclusive","reason":"missing type information"});
+    };
+    for check in [baseline, outcome] {
+        if !check.proofs_enabled
+            || !check.prove_overflow
+            || !check.strict_termination
+            || check.failed != 0
+            || check.unknown != 0
+            || check.proved == 0
+            || check.solver.is_none()
+        {
+            return json!({"status":"inconclusive","reason":"missing strict verification"});
+        }
+    }
+    match axiom_smt::compare_verified_leaves(
+        (original, old, old_types),
+        (mutated, new, new_types),
+        name,
+        5000,
+    ) {
+        Ok(LeafComparison::Equal) => json!({"status":"proved_equal"}),
+        Ok(LeafComparison::Difference {
+            inputs,
+            original,
+            mutated,
+        }) => {
+            json!({"status":"solver_difference","inputs":inputs,"original":original,"mutated":mutated})
+        }
+        Ok(LeafComparison::Unsupported) => json!({"status":"unsupported"}),
+        Err(reason) => json!({"status":"inconclusive","reason":reason}),
+    }
+}
+
 fn mutations_for(
     program: &Program,
     file: &str,
     baseline: &CheckOutcome,
     proofs: &axiom_smt::AuditProofs,
-    strict: bool,
-    swap_args: bool,
-    limit: usize,
+    options: MutationOptions,
 ) -> Result<Mutations, &'static str> {
+    let MutationOptions {
+        strict,
+        swap_args,
+        limit,
+        explain,
+    } = options;
     let signatures = if swap_args {
         let Some(checked) = baseline.checked.as_ref() else {
             return Err("missing type information for argument swaps");
@@ -2641,7 +2700,7 @@ fn mutations_for(
                         }
                     }
                     if !applied {
-                        local.push((idx, MutantOutcome::Inconclusive));
+                        local.push((idx, MutantOutcome::Inconclusive, None));
                         continue;
                     }
                     let outcome = check_program_with_proofs(
@@ -2677,7 +2736,11 @@ fn mutations_for(
                     } else {
                         MutantOutcome::Survived
                     };
-                    local.push((idx, status));
+                    let evidence =
+                        (explain && matches!(status, MutantOutcome::Survived)).then(|| {
+                            explain_survivor(program, baseline, &mutated, &outcome, &site.fn_name)
+                        });
+                    local.push((idx, status, evidence));
                 }
                 local
             }));
@@ -2690,13 +2753,13 @@ fn mutations_for(
     if indexed_results.len() != sites.len() {
         return Err("incomplete worker results");
     }
-    indexed_results.sort_by_key(|(idx, _)| *idx);
+    indexed_results.sort_by_key(|(idx, ..)| *idx);
 
     let mut killed_by_contract = 0usize;
     let mut killed_by_safety = 0usize;
     let mut unresolved = Vec::new();
     let mut surviving = Vec::new();
-    for (idx, status) in indexed_results {
+    for (idx, status, evidence) in indexed_results {
         match status {
             MutantOutcome::ContractKill => killed_by_contract += 1,
             MutantOutcome::SafetyKill => killed_by_safety += 1,
@@ -2707,11 +2770,19 @@ fn mutations_for(
                     &mut surviving
                 };
                 let site = &sites[idx];
-                entries.push(serde_json::json!({
+                let mut entry = serde_json::json!({
                     "function": site.fn_name,
                     "ast_node_id": site.node_id,
                     "mutation": site.description,
-                }));
+                });
+                // Parameter names can also occur at different positions in the caller.
+                if let MutationKind::SwapArguments(index) = site.kind {
+                    entry["argument_positions"] = serde_json::json!([index + 1, index + 2]);
+                }
+                if let Some(value) = evidence {
+                    entry["equivalence"] = value;
+                }
+                entries.push(entry);
             }
         }
     }
@@ -2742,6 +2813,7 @@ fn cmd_audit(args: &[String]) -> i32 {
     let mut unique = None;
     let mut limited = false;
     let mut swap_args = false;
+    let mut explain = false;
     let mut mutations = false;
     let mut format_json = false;
     let mut fail_on_survivors = false;
@@ -2760,6 +2832,8 @@ fn cmd_audit(args: &[String]) -> i32 {
                 eprintln!("expected one function name");
                 return 2;
             }
+        } else if a == "--explain-survivors" {
+            explain = true;
         } else if a == "--swap-args" {
             swap_args = true;
         } else if a == "--mutations" {
@@ -2804,6 +2878,10 @@ fn cmd_audit(args: &[String]) -> i32 {
         i += 1;
     }
 
+    if explain && (!mutations || profile != "verified-release") {
+        eprintln!("--explain-survivors requires --mutations and verified-release");
+        return 2;
+    }
     if contracts == mutations
         || (contracts
             && (profile != "verified-release"
@@ -2889,7 +2967,16 @@ fn cmd_audit(args: &[String]) -> i32 {
         surviving,
         unresolved,
     } = match mutations_for(
-        &program, &file, &baseline, &proofs, strict, swap_args, limit,
+        &program,
+        &file,
+        &baseline,
+        &proofs,
+        MutationOptions {
+            strict,
+            swap_args,
+            limit,
+            explain,
+        },
     ) {
         Ok(m) => m,
         Err(e) => {
@@ -2960,13 +3047,8 @@ fn cmd_audit(args: &[String]) -> i32 {
             );
         }
         for (label, entries) in [("INCONCLUSIVE", &unresolved), ("SURVIVED", &surviving)] {
-            for s in entries {
-                println!(
-                    "  {label} [{}] node {}: {}",
-                    s["function"].as_str().unwrap_or(""),
-                    s["ast_node_id"],
-                    s["mutation"].as_str().unwrap_or("")
-                );
+            for entry in entries {
+                print_mutation(label, entry);
             }
         }
     }
@@ -2974,6 +3056,35 @@ fn cmd_audit(args: &[String]) -> i32 {
         1
     } else {
         0
+    }
+}
+
+fn print_mutation(label: &str, entry: &serde_json::Value) {
+    let positions = entry
+        .get("argument_positions")
+        .map(|p| format!(" (arguments {} and {})", p[0], p[1]))
+        .unwrap_or_default();
+    println!(
+        "  {label} [{}] node {}: {}{positions}",
+        entry["function"].as_str().unwrap_or(""),
+        entry["ast_node_id"],
+        entry["mutation"].as_str().unwrap_or("")
+    );
+    if let Some(e) = entry.get("equivalence") {
+        match e["status"].as_str() {
+            Some("proved_equal") => {
+                println!("    Same return value proved for all allowed inputs.")
+            }
+            Some("solver_difference") => println!(
+                "    For {}, the solver gives {} originally and {} after the edit.",
+                e["inputs"], e["original"], e["mutated"]
+            ),
+            Some("unsupported") => println!("    Output comparison unsupported for this function."),
+            _ => println!(
+                "    Output comparison inconclusive: {}",
+                e["reason"].as_str().unwrap_or("no evidence")
+            ),
+        }
     }
 }
 

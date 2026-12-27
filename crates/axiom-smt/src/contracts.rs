@@ -1,6 +1,6 @@
 use super::*;
 
-fn scalar(ty: &Type) -> bool {
+pub(super) fn scalar(ty: &Type) -> bool {
     matches!(
         ty,
         Type::Bool | Type::U8 | Type::U32 | Type::U64 | Type::I64

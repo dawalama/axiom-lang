@@ -8,11 +8,13 @@
 mod builtins;
 mod compat;
 mod contracts;
+mod equivalence;
 mod model;
 mod session;
 mod term;
 
 pub use compat::check_compat;
+pub use equivalence::{compare_verified_leaves, LeafComparison};
 use model::model_to_json;
 use session::Z3Session;
 use std::collections::{BTreeMap, HashMap, HashSet};

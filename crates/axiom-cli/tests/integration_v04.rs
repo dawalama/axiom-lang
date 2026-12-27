@@ -1962,6 +1962,10 @@ fn swapping_equal_type_arguments_exposes_a_weak_caller_contract() {
     assert_eq!(report["mutants_survived"], 1);
     assert_eq!(report["surviving_mutants"][0]["function"], "call");
     assert_eq!(
+        report["surviving_mutants"][0]["argument_positions"],
+        serde_json::json!([1, 2])
+    );
+    assert_eq!(
         report["surviving_mutants"][0]["mutation"],
         "swap `left` and `right` in `choose(a, b)`"
     );
@@ -1982,6 +1986,10 @@ fn argument_swaps_skip_specs_tests_unequal_types_and_identical_arguments() {
     assert_eq!(report["argument_swaps"], 1, "{report}");
     assert_eq!(report["mutants_total"], 1);
     assert_eq!(report["mutants_survived"], 1);
+    assert_eq!(
+        report["surviving_mutants"][0]["argument_positions"],
+        serde_json::json!([2, 3])
+    );
     assert_eq!(
         report["surviving_mutants"][0]["mutation"],
         "swap `y` and `z` in `pick(a, a, b, flag)`"
