@@ -17,6 +17,9 @@ to the values supplied by the caller, even after reassignment in the body.
 
 ## 1. Syntax
 
+In a parameter list, `cap log: Logger` declares a capability. The marker
+`cap` is contextual. `cap: U64` declares an ordinary value named `cap`.
+
 In type position, `own[r] T` and `borrow[r] T` refer to region `r`. The words
 `own` and `borrow` are also valid local names outside those qualifiers.
 

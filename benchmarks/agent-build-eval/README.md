@@ -16,6 +16,29 @@ Passing requires a build and all public and hidden cases. Axiom also requires
 `verified-release`. A complete trial passes every requested stage. Track regressions on
 earlier cases separately from lost builds.
 
+## Maintain a refund rule
+
+[Refund changes](refund_task.py) exercise three successive edits to a function
+that returns the cumulative amount refunded. The original parameters are
+`captured, used, amount, revision, expected`. Reject stale revisions, zero
+amounts and requests that exceed the balance by returning `used` unchanged.
+On success return `used + amount`. Inputs are nonnegative integers through
+2⁵³ − 1. The caller advances the revision on success.
+
+Append a held balance, a minimum with a final-payment exception, then a hard
+per-request cap. Each new parameter defaults to zero for earlier cases.
+`cases(stage)` yields the introducing stage, inputs and expected result.
+Track previously passing cases separately from new ones and build failures.
+
+For two reviewed standalone Axiom functions named `refund`,
+`preservation_check(previous, updated, stage)` generates a caller that asks
+whether the new function with its last argument set to zero agrees with the
+previous one. Verify the generated module with `--profile=verified-release`.
+The proof uses both contracts. An ambiguous contract can leave equality
+unproved even if both implementations pass the behavioral tests.
+
+Run `python3 -B -m unittest test_refund` in this directory.
+
 ## Change a workflow engine
 
 A worker loses its lease. A replacement starts the job, then the first worker

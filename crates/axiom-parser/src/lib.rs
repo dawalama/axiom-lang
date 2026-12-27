@@ -40,7 +40,6 @@ pub const KEYWORDS: &[&str] = &[
     "where",
     "self",
     "region",
-    "cap",
     "requires",
     "ensures",
     "if",
@@ -894,7 +893,12 @@ impl Parser {
                 name,
             });
         }
-        if self.eat_kw("cap").is_some() {
+        // A capability introduces a binding. A colon directly after
+        // `cap` instead declares an ordinary parameter with that name.
+        if matches!(self.peek_tok(), Tok::Ident(name) if name == "cap")
+            && matches!(self.peek_at(1), Tok::Ident(_))
+        {
+            self.bump();
             let (name, _) = self.expect_ident()?;
             self.expect_punct(":")?;
             let (cap, end) = self.expect_ident()?;
@@ -2341,6 +2345,24 @@ mod tests {
         for ty in ["own[] Str", "borrow[r Str", "own[r]"] {
             let result = parse(&format!("fn f(region r, x: {ty}) -> Unit {{ return (); }}"));
             assert!(!result.diagnostics.is_empty(), "{ty}");
+        }
+    }
+
+    #[test]
+    fn capability_marker_is_contextual() {
+        let program = ok("fn limit(cap: U64, cap log: Logger) -> U64 { return cap; }");
+        let Item::Fn(f) = &program.items[0] else {
+            panic!("expected a function")
+        };
+        assert!(matches!(&f.params[0], Param::Value { name, .. } if name == "cap"));
+        assert!(
+            matches!(&f.params[1], Param::Cap { name, cap, .. } if name == "log" && cap == "Logger")
+        );
+        ok("fn f() -> U64 { let cap = 3; return cap; }");
+        for args in ["cap", "cap log", "cap log Logger", "cap log:"] {
+            assert!(!parse(&format!("fn f({args}) -> Unit {{ return (); }}"))
+                .diagnostics
+                .is_empty());
         }
     }
 
