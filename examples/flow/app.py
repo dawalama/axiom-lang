@@ -8,6 +8,7 @@ import sqlite3
 import sys
 
 import boards
+import orders
 import replay
 import verification
 from engine import BUILD, HERE, Engine, TEMPLATES, require
@@ -22,6 +23,8 @@ def unique(pairs):
 def dispatch(engine, request):
     require(type(request) is dict, "Expected an object")
     kind = request.get("op")
+    if kind == "order":
+        return orders.run(request)
     if kind == "verify":
         return verification.run(request.get("mode"))
     if kind == "compare":
@@ -84,6 +87,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         paths = {
             "/": ("studio.html", "text/html"),
+            "/orders": ("orders.html", "text/html"),
+            "/orders.js": ("orders.js", "text/javascript"),
             "/verify": ("verify.html", "text/html"),
             "/verify.js": ("verify.js", "text/javascript"),
             "/characters": ("characters.html", "text/html"),

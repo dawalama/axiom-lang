@@ -19,8 +19,7 @@ bash examples/flow/run.sh
 Open [127.0.0.1:8190](http://127.0.0.1:8190). The script builds the compiler,
 verifies the rules and starts a local server. Use `--port 8191` to change the
 port. Only the local SQLite outbox receives actions. Flow templates never send
-money, contact customers, deploy code or call a model. Character Studio offers
-separate, opt-in paid image generation.
+money, contact customers, deploy code or call a model.
 
 - **Preview** runs the draft in memory until it stops or needs an operator.
 - **Step** commits one event. **Run** continues to the next pause or terminal state.
@@ -31,10 +30,19 @@ separate, opt-in paid image generation.
   budget. **Saved runs** reopens a snapshot. **Export JSON** includes inputs,
   policy, events and receipts.
 
-For a visual project, open [Character Studio](http://127.0.0.1:8190/characters)
-on the same server. Generate a character from a story, upload artwork or use the offline sample drawing.
-[Its walkthrough](CHARACTERS.md) covers selective rebuilds,
-versioned storyboard references and the [boundary between Axiom and host code](CHARACTERS.md#where-the-code-runs).
+## Test a refund rule
+
+Open the [order lab](http://127.0.0.1:8190/orders). A customer has received
+$70 of a $100 payment. Try refunding the remaining $30 and replaying the same
+request. Then choose **Greater than or equal**. The proposed rule blocks
+overpayment but also denies the final $30. The compiler shows a counterexample
+to the requirement that every valid request succeeds.
+
+The [order model](../orders/order.ax) calls a separate [refund function](../orders/ledger.ax).
+The order runs the verified build. The browser sends events and a choice of
+two fixed guards to the local compiler. No edited code runs. **Start empty**
+lets you try shipping before payment or cancelling a reservation. Closing
+the page discards this simulation.
 
 ## Catch a leaked approval
 
@@ -74,6 +82,18 @@ Failures per action simulates transient errors at the local connector.
 Try stopping the server after a retry, restarting it and loading the run.
 The default database is `target/flow/runs.db`. Use `--db /absolute/path/file.db`
 outside the build directory to keep it across `cargo clean`.
+
+## Which edits preserve approval?
+
+[The approval transfer model](edit.ax) checks a proposed retry against the
+run and revision the reviewer saw. Stale revisions, a different run or a
+mismatched receipt history block the edit. Moving the action leaves its grant
+intact if its ID, destination, amount and policy remain identical. Changing
+any of these terms requires review, even for a small amount.
+
+The model assumes stable IDs, an accurate receipt comparison and a host
+that commits against the checked revision. It is a standalone proof.
+**Compare edit** keeps visited nodes fixed and never migrates a live grant.
 
 ## Replay a decision
 
@@ -208,3 +228,9 @@ Axiom tests and mutation checks, then exercises [policy and history tests](test_
 against the built library. The history tests include cancellation, stale
 approvals, rollback and restart. The mutation generator has no sites for
 `observe`, so the graph tests also exercise joins and skipped branches.
+
+## Other examples
+
+[Character Studio](http://127.0.0.1:8190/characters) shares the local server.
+Its [guide](CHARACTERS.md) covers saved artwork, revision checks and opt-in
+paid image generation.

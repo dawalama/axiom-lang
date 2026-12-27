@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="flow" content="__TOKEN__" />
+  <link rel="icon" href="data:," />
+  <title>Order lab · Axiom</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f5f5ee;
+      color: #162e31;
+      font:
+        16px/1.5 system-ui,
+        sans-serif;
+    }
+    header {
+      background: #123132;
+      color: white;
+    }
+    nav,
+    main {
+      width: min(1120px, 93%);
+      margin: auto;
+    }
+    nav,
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    nav {
+      padding: 16px 0;
+      font-size: 14px;
+    }
+    a {
+      color: inherit;
+    }
+    nav a:last-child,
+    .push {
+      margin-left: auto;
+    }
+    main {
+      padding: 38px 0;
+    }
+    h1 {
+      font-size: clamp(32px, 4vw, 54px);
+      letter-spacing: -0.055em;
+      line-height: 1.06;
+      margin: 10px 0;
+    }
+    h2 {
+      font-size: 21px;
+      letter-spacing: -0.03em;
+      margin: 0;
+    }
+    p {
+      margin: 10px 0 18px;
+      max-width: 74ch;
+    }
+    small,
+    th {
+      font:
+        600 12px/1.5 ui-monospace,
+        monospace;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      color: #46706a;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1.3fr 1fr;
+      gap: 20px;
+      margin-top: 28px;
+    }
+    article {
+      min-width: 0;
+      background: white;
+      border: 1px solid #d5dfd7;
+      border-radius: 18px;
+      padding: 23px;
+    }
+    button,
+    input {
+      font: inherit;
+      border: 1px solid #a7b9b3;
+      border-radius: 9px;
+      background: white;
+      padding: 9px;
+      color: inherit;
+    }
+    button {
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    button:hover {
+      border-color: #08725f;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: wait;
+    }
+    .primary,
+    button[aria-pressed="true"] {
+      background: #006655;
+      color: white;
+      border-color: #006655;
+    }
+    input {
+      width: 100%;
+    }
+    label {
+      flex: 1;
+      min-width: 98px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: 14px;
+      margin: 14px 0;
+    }
+    td,
+    th {
+      padding: 9px 2px;
+      border-bottom: 1px solid #e2e9e7;
+    }
+    td:last-child,
+    th:last-child {
+      text-align: right;
+    }
+    tr.bad td {
+      color: #a43719;
+      background: #fff3ec;
+    }
+    .meter {
+      height: 11px;
+      border-radius: 6px;
+      overflow: hidden;
+      background: #dce9e1;
+      margin: 10px 0;
+    }
+    #used {
+      height: 100%;
+      background: #008671;
+    }
+    #balance {
+      font-size: 22px;
+      font-weight: 650;
+      letter-spacing: -0.04em;
+    }
+    .box {
+      padding: 16px;
+      border-radius: 12px;
+      background: #e2f5eb;
+      margin-top: 18px;
+      overflow-wrap: anywhere;
+    }
+    .box.bad,
+    #error {
+      background: #fff0e2;
+      color: #863714;
+    }
+    code {
+      display: block;
+      padding: 17px;
+      background: #112f31;
+      color: #e3fff5;
+      border-radius: 12px;
+      margin: 15px 0;
+      font-size: 15px;
+      white-space: pre-wrap;
+    }
+    mark {
+      color: #143437;
+      background: #f6c964;
+      padding: 2px 5px;
+      border-radius: 4px;
+    }
+    summary {
+      cursor: pointer;
+    }
+    #error {
+      padding: 10px;
+    }
+    #error:empty {
+      display: none;
+    }
+    @media (max-width: 830px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+      article {
+        padding: 15px;
+      }
+      main {
+        padding: 18px 0;
+      }
+      .row {
+        gap: 8px;
+      }
+      nav a:last-child {
+        margin: 0;
+      }
+    }
+  </style>
+  <header>
+    <nav><a href="/">← Axiom Flow</a><b>Order lab</b><a href="/verify">Approval lab →</a></nav>
+  </header>
+  <main>
+    <small>Software evolution · Partial refunds</small>
+    <h1>Can the customer get the last $30?</h1>
+    <p>
+      A $100 order ships. The customer gets $70 back. Try refunding the balance, then change one operator
+      to see how a seemingly safe edit can deny a valid refund.
+    </p>
+    <div id="error" role="alert"></div>
+    <div class="grid">
+      <article>
+        <div class="row">
+          <small>01 / Verified order</small><button class="push" id="reset">Reset example</button>
+        </div>
+        <div id="balance" aria-live="polite"></div>
+        <div class="meter"><div id="used"></div></div>
+        <table>
+          <thead>
+            <tr>
+              <th>Request</th>
+              <th>Result</th>
+              <th>Rev.</th>
+              <th>Refunded</th>
+            </tr>
+          </thead>
+          <tbody id="history"></tbody>
+        </table>
+        <p id="outcome" role="status"></p>
+        <div class="row">
+          <label>Amount ($)<input id="amount" type="number" min="0" max="1000000" value="30" /></label>
+          <label
+            >Expected revision<input id="expected" type="number" min="0" max="1000000" value="4"
+          /></label>
+          <button class="primary" id="refund">Refund</button>
+        </div>
+        <div class="row" style="margin-top: 12px">
+          <button id="duplicate">Replay last request</button><button id="clear">Start empty</button>
+        </div>
+        <div class="row" id="actions" style="margin-top: 12px">
+          <button>Reserve</button><button>Capture</button><button>Ship</button><button>Cancel</button>
+        </div>
+      </article>
+      <article>
+        <small>02 / Edit the refund rule</small>
+        <h2>When should a refund be refused?</h2>
+        <p>
+          Reject a request if it exceeds the remaining balance. Should an exact match be rejected too?
+        </p>
+        <div class="row">
+          <button id="original">Greater than</button><button id="strict">Greater than or equal</button>
+        </div>
+        <!-- prettier-ignore -->
+        <code>if (amount <mark id="operator">&gt;</mark> captured - used) {
+    return used;
+}
+return used + amount;</code>
+        <div id="proof" class="box" aria-live="polite"></div>
+        <p>The compiler checks a temporary copy. The order always runs the verified implementation.</p>
+        <details>
+          <summary>What does the contract require?</summary>
+          <p>
+            Every valid request must succeed. A stale revision, an invalid balance or an excessive
+            request must leave the total unchanged.
+          </p>
+          <!-- prettier-ignore -->
+          <code>ensures ((result &gt; used) ==
+    (revision == expected and
+     used &lt;= captured and amount &gt; 0 and
+     amount &lt;= captured - used))</code>
+        </details>
+      </article>
+    </div>
+    <p>Local simulation · No money moves. Reloading resets the order.</p>
+  </main>
+  <script src="/api.js"></script>
+  <script src="/orders.js"></script>
+</html>

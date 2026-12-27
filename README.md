@@ -77,7 +77,7 @@ user interfaces in the host application.
 
 | Example | What to look for |
 | --- | --- |
-| [Character Studio](examples/flow/CHARACTERS.md) | Generate a character and storyboard, then inspect how Axiom blocks publication after a reference changes. |
+| [Order lab](examples/flow/README.md#test-a-refund-rule) | Change one comparison and see why preventing overpayment alone can still deny a valid refund. |
 | [Flow studio](examples/flow/README.md) | Run three workflows locally. [Trace a leaked approval](examples/flow/README.md#catch-a-leaked-approval) from a failed proof to a production action. |
 | [Stock catalog](examples/05_stock.ax) | Prove that a lookup returns the exact record you store. |
 | [Delivery quotes](examples/selection.ax) | Use the [ranking library](lib/rank.ax) and prove that price takes precedence over reliability among eligible carriers. |

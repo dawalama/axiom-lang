@@ -1,0 +1,70 @@
+import "ledger.ax";
+
+enum Phase { Open, Reserved, Paid, Shipped, Cancelled }
+enum Event { Reserve, Capture, Ship, Cancel, Refund }
+struct Order { total: U64, phase: Phase, refunded: U64, revision: U64 }
+
+pub fn valid(o: Order) -> Bool =
+    o.total > 0 and o.refunded <= o.total and
+    (o.refunded == 0 or o.phase == Phase::Shipped);
+
+pub fn open_order(total: U64) -> Order
+    requires (total > 0)
+    ensures (valid(result) and result.total == total and result.phase == Phase::Open and
+        result.refunded == 0 and result.revision == 0)
+{
+    return Order { total: total, phase: Phase::Open, refunded: 0, revision: 0 };
+}
+
+fn fresh(o: Order, expected: U64) -> Bool =
+    o.revision == expected and o.revision < 18446744073709551615;
+
+// A successful transition consumes its expected revision. Rejections are no-ops.
+pub fn update(o: Order, event: Event, amount: U64, expected: U64) -> Order
+    requires (valid(o))
+    ensures (valid(result) and result.total == o.total)
+    ensures ((result.phase == Phase::Reserved and o.phase != Phase::Reserved) ==
+        (fresh(o, expected) and event == Event::Reserve and o.phase == Phase::Open))
+    ensures ((result.phase == Phase::Paid and o.phase != Phase::Paid) ==
+        (fresh(o, expected) and event == Event::Capture and o.phase == Phase::Reserved))
+    ensures ((result.phase == Phase::Shipped and o.phase != Phase::Shipped) ==
+        (fresh(o, expected) and event == Event::Ship and o.phase == Phase::Paid))
+    ensures ((result.phase == Phase::Cancelled and o.phase != Phase::Cancelled) ==
+        (fresh(o, expected) and event == Event::Cancel and (o.phase == Phase::Open or o.phase == Phase::Reserved)))
+    ensures (result.phase != Phase::Open or o.phase == Phase::Open)
+    ensures (result.refunded == if (fresh(o, expected) and o.phase == Phase::Shipped and
+        event == Event::Refund and amount <= o.total - o.refunded) { o.refunded + amount } else { o.refunded })
+    ensures (result.revision == if (result.phase != o.phase or result.refunded != o.refunded) {
+        o.revision + 1 } else { o.revision })
+{
+    if (o.revision != expected or o.revision == 18446744073709551615) { return o; }
+    let phase = o.phase;
+    let used = o.refunded;
+    if (event == Event::Reserve and phase == Phase::Open) { phase = Phase::Reserved; }
+    if (event == Event::Capture and phase == Phase::Reserved) { phase = Phase::Paid; }
+    if (event == Event::Ship and phase == Phase::Paid) { phase = Phase::Shipped; }
+    if (event == Event::Cancel and (phase == Phase::Open or phase == Phase::Reserved)) {
+        phase = Phase::Cancelled;
+    }
+    if (event == Event::Refund and phase == Phase::Shipped) {
+        used = refund(o.total, used, amount, o.revision, expected);
+    }
+    if (phase == o.phase and used == o.refunded) { return o; }
+    return Order { total: o.total, phase: phase, refunded: used, revision: o.revision + 1 };
+}
+
+@test
+fn deliver() -> Unit {
+    let first = open_order(100);
+    let hold = update(first, Event::Reserve, 0, 0);
+    let paid = update(hold, Event::Capture, 0, 1);
+    let sent = update(paid, Event::Ship, 0, 2);
+    let part = update(sent, Event::Refund, 70, 3);
+    let duplicate = update(part, Event::Refund, 10, 3);
+    assert(duplicate.revision == 4 and duplicate.refunded == 70);
+    let excess = update(duplicate, Event::Refund, 50, 4);
+    assert(excess.refunded == 70 and excess.revision == 4);
+    let finish = update(excess, Event::Refund, 30, 4);
+    assert(finish.refunded == 100 and finish.revision == 5);
+    return ();
+}
