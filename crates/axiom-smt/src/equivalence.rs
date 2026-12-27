@@ -22,7 +22,39 @@ struct Leaf {
     output: String,
 }
 
-fn lower((program, checked, core): Checked<'_>, name: &str) -> Result<Option<Leaf>, String> {
+// The ordinary verifier can introduce abstract results and postconditions.
+// For comparison, substitute the actual arguments into the checked body only.
+impl Builder<'_> {
+    pub(super) fn inline_comparison_call(&mut self, name: &str, args: &[Expr], ty: Type) -> Term {
+        let Some(f) = self.program.functions().find(|f| f.name == name) else {
+            return self.opaque(&ty, "missing_helper");
+        };
+        let Some(sig) = self.checked.fns.get(name) else {
+            return self.opaque(&ty, "missing_signature");
+        };
+        // Any opaque term changes the fresh counter and invalidates comparison.
+        if self.unfold_depth != 0 || args.len() != sig.params.len() {
+            return self.opaque(&ty, "unsupported_helper");
+        }
+        self.unfold_depth += 1;
+        let actual: Vec<_> = args.iter().map(|arg| self.translate(arg)).collect();
+        let caller = std::mem::take(&mut self.env);
+        self.override_callee_params(sig, &actual);
+        let body = self.unfold_stmts(&f.body.stmts);
+        self.unfold_depth -= 1;
+        self.env = caller;
+        match body {
+            Some(smt) => Term { smt, ty },
+            None => self.opaque(&ty, "incomplete_helper"),
+        }
+    }
+}
+
+fn supported_function(
+    input @ (program, checked, core): Checked<'_>,
+    name: &str,
+    counterpart: Option<&Program>,
+) -> Result<bool, String> {
     let f = program
         .functions()
         .find(|f| f.name == name)
@@ -36,13 +68,15 @@ fn lower((program, checked, core): Checked<'_>, name: &str) -> Result<Option<Lea
             .all(|p| matches!(p, ParamInfo::Value {ty,..} if contracts::scalar(ty)))
         || !is_unfoldable_stmts(&f.body.stmts, &mut 24)
     {
-        return Ok(None);
+        return Ok(false);
     }
+    let mut callees = HashSet::new();
+    let mut helpers = HashSet::new();
     let mut supported = true;
     let mut missing = false;
     f.visit_exprs(&mut |expr| {
         // Traversal also visits the untyped callee name after a call.
-        if !supported || missing {
+        if !supported || missing || callees.contains(&expr.id) {
             return;
         }
         let Some(item) = core.get(&expr.id) else {
@@ -51,6 +85,15 @@ fn lower((program, checked, core): Checked<'_>, name: &str) -> Result<Option<Lea
         };
         supported &= contracts::scalar(&item.ty)
             && match item.operation(expr) {
+                Some(Op::Function(helper, args)) => {
+                    let axiom_ast::ExprKind::Call { callee, .. } = &expr.kind else {
+                        missing = true;
+                        return;
+                    };
+                    callees.insert(callee.id);
+                    helpers.insert((helper.to_owned(), args.len()));
+                    counterpart.is_some() && helper != name
+                }
                 Some(Op::Binary(BinOp::Div | BinOp::Mod, ..)) => false,
                 Some(
                     Op::Int(..)
@@ -72,12 +115,44 @@ fn lower((program, checked, core): Checked<'_>, name: &str) -> Result<Option<Lea
         return Err("incomplete expression types".into());
     }
     if !supported {
-        return Ok(None);
+        return Ok(false);
     }
 
+    if let Some(other) = counterpart {
+        for (helper, arity) in helpers {
+            let dep = program
+                .functions()
+                .find(|f| f.name == helper)
+                .ok_or("missing helper")?;
+            if !dep.requires.is_empty()
+                || dep.params.len() != arity
+                || other.functions().find(|f| f.name == helper) != Some(dep)
+                || !supported_function(input, &helper, None)?
+            {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
+fn lower(
+    input @ (program, checked, core): Checked<'_>,
+    name: &str,
+    other: &Program,
+) -> Result<Option<Leaf>, String> {
+    if !supported_function(input, name, Some(other))? {
+        return Ok(None);
+    }
+    let f = program
+        .functions()
+        .find(|f| f.name == name)
+        .ok_or("missing function")?;
+    let sig = checked.fns.get(name).ok_or("missing signature")?;
     let options = VerifyOptions::default();
     let recursive = HashSet::new();
     let mut b = Builder::new(program, checked, core, &options, &recursive, f, sig);
+    b.comparing_bodies = true;
     b.assume_inputs();
     let parameters = sig
         .value_params()
@@ -138,7 +213,10 @@ pub fn compare_verified_leaves(
     {
         return Ok(LeafComparison::Unsupported);
     }
-    let (Some(a), Some(b)) = (lower(original, name)?, lower(mutated, name)?) else {
+    let (Some(a), Some(b)) = (
+        lower(original, name, mutated.0)?,
+        lower(mutated, name, original.0)?,
+    ) else {
         return Ok(LeafComparison::Unsupported);
     };
     if a.declarations != b.declarations || a.parameters != b.parameters || a.domain != b.domain {
@@ -197,6 +275,31 @@ mod tests {
     }
 
     #[test]
+    fn changed_helper_cannot_supply_equality_evidence() {
+        let src = "fn pick(a: Bool, b: Bool) -> Bool {return a;}
+            pub fn caller(x: Bool, y: Bool) -> Bool ensures (true) {return pick(x, y);}";
+        let original = axiom_parser::parse(src).program;
+        // The helper change would cancel the argument swap.
+        let mutant = axiom_parser::parse(
+            &src.replace("return a;", "return b;")
+                .replace("pick(x, y)", "pick(y, x)"),
+        )
+        .program;
+        let a = axiom_types::check(&original);
+        let b = axiom_types::check(&mutant);
+        assert!(!a.has_errors() && !b.has_errors());
+        assert!(matches!(
+            compare_verified_leaves(
+                (&original, &a.program, &a.expr_types),
+                (&mutant, &b.program, &b.expr_types),
+                "caller",
+                1000
+            ),
+            Ok(LeafComparison::Unsupported)
+        ));
+    }
+
+    #[test]
     fn comparison_requires_complete_semantic_data() {
         let program =
             axiom_parser::parse("pub fn flag(x: Bool) -> Bool ensures (result == x) { return x; }")
@@ -204,6 +307,6 @@ mod tests {
         let checked = axiom_types::check(&program);
         assert!(!checked.has_errors());
         let incomplete = axiom_types::Core::new();
-        assert!(lower((&program, &checked.program, &incomplete), "flag").is_err());
+        assert!(lower((&program, &checked.program, &incomplete), "flag", &program).is_err());
     }
 }

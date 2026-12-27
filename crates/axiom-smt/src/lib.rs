@@ -433,6 +433,7 @@ struct Builder<'a> {
     fresh: u64,
     assuming: HashSet<String>,
     contracts_only: bool,
+    comparing_bodies: bool,
     unfold_depth: usize,
     pending: Vec<Diagnostic>,
     in_spec: bool,
@@ -476,6 +477,7 @@ impl<'a> Builder<'a> {
             fresh: 0,
             assuming: HashSet::new(),
             contracts_only: false,
+            comparing_bodies: false,
             unfold_depth: 0,
             pending: Vec::new(),
             in_spec: false,
@@ -1682,6 +1684,9 @@ impl<'a> Builder<'a> {
                     }
                     _ => self.opaque(&ty, "field"),
                 }
+            }
+            Op::Function(name, args) if self.comparing_bodies => {
+                self.inline_comparison_call(name, args, ty)
             }
             Op::Function(name, args) => self.translate_call(name, args, ty),
             Op::Builtin(b, args) => self.translate_builtin(b, args, ty),

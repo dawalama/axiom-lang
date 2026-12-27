@@ -102,6 +102,13 @@ fn equivalence_respects_domain_without_assuming_output_uniqueness() {
 fn unsupported_leaves_and_calls_stay_unclassified() {
     for src in [
         "fn value(x: U64) -> U64 {return x;}
+         pub fn gt(x: U64) -> Bool ensures (true) {return value(value(x)) > 0;}",
+        "fn inner(x: U64) -> U64 {return x;}
+         fn value(x: U64) -> U64 {return inner(x);}
+         pub fn gt(x: U64) -> Bool ensures (true) {return value(x) > 0;}",
+        "fn value(x: U64) -> U64 requires (x > 0) {return x;}
+         pub fn gt(x: U64) -> Bool requires (x > 0) ensures (true) {return value(x) > 0;}",
+        "fn value(x: U64) -> U64 {return x / 2;}
          pub fn gt(x: U64) -> Bool ensures (true) {return value(x) > 0;}",
         "pub fn gt(xs: List[U64]) -> Bool ensures (true) {return list_len(xs) > 0;}",
         "pub fn gt(x: U64) -> Bool ensures (true) {return x / 2 > 0;}",
@@ -145,4 +152,47 @@ fn evidence_requires_strict_proofs_and_cannot_hide_invalid_programs() {
         .unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stdout).contains("AX-SMT-001"));
+}
+
+#[test]
+fn symmetric_helper_swaps_preserve_median() {
+    let report = run(
+        include_str!("../../../examples/04_median.ax"),
+        &[
+            "audit",
+            "--mutations",
+            "--swap-args",
+            "--explain-survivors",
+            "--fail-on-survivors",
+        ],
+        1,
+    );
+    let entries = report["surviving_mutants"].as_array().unwrap();
+    assert_eq!(entries.len(), 3);
+    assert_eq!(
+        entries
+            .iter()
+            .filter(|e| e["argument_positions"] == json!([2, 3]))
+            .count(),
+        2
+    );
+    for e in entries {
+        assert_eq!(e["equivalence"]["status"], "proved_equal", "{report}");
+    }
+}
+
+#[test]
+fn helper_uses_actual_arguments_even_when_names_overlap() {
+    let src = "fn pick(x: U64, y: U64) -> U64 ensures (true) { let first = x; return first; }
+        pub fn caller(x: U64, y: U64) -> U64 ensures (true) {return pick(y, x);}";
+    let report = run(
+        src,
+        &["audit", "--mutations", "--swap-args", "--explain-survivors"],
+        0,
+    );
+    let e = &report["surviving_mutants"][0]["equivalence"];
+    assert_eq!(e["status"], "solver_difference", "{report}");
+    assert_ne!(e["original"], e["mutated"]);
+    assert_eq!(e["original"], e["inputs"]["y"]);
+    assert_eq!(e["mutated"], e["inputs"]["x"]);
 }
