@@ -1,4 +1,4 @@
-# Axiom (v0.11.0) — Agent & LLM Language Reference
+# Axiom (v0.12.0) — Agent & LLM Language Reference
 # Canonical URL: https://dawalama.github.io/axiom-lang/llms.txt
 # Repository: https://github.com/dawalama/axiom-lang
 
@@ -189,9 +189,12 @@ directly. Generated guards have no editable source span.
   `axiomc build file.ax --profile=verified-release --target=wasm-pkg --out-dir ./pkg`
 - Run `@test` functions:
   `axiomc test file.ax --profile=verified-release`
+- Combined review: `axiomc review head.ax --base approved.ax [--unique=FUNCTION] [--format=json]`. Use a trusted baseline. Requires verified-release, compatibility, modular contract verification and a mutation audit with argument swaps. Uniqueness runs only if requested and has the same limits as audit --contracts. Tests run separately. Require exit 0, status "ok" and passed=true for verification, compatibility, contracts and mutations. A null stage did not finish. Require compatibility.comparison_complete=true and compatibility.spec_approval_required=false. Any survivors, inconclusive or skipped sites (limit 1000), or zero total sites fail review. Inspect mutations.specified_without_mutants for individual functions without sites.
+- Visual comparison: `axiomc viz head.ax --compat-base approved.ax --profile=verified-release --out review.html`. A failed comparison can emit a diagnostic diagram with nonzero exit. Check the exit code. Cannot combine baseline with --no-proofs or --otel-schema.
 - Semantic PR diff (contract preservation + capability escalation + approval gate):
   `axiomc diff base.ax head.ax --format=json`
-  Require `comparison_complete: true` and a matching exit status. An incomplete comparison blocks the gate.
+  Use the last reviewed specification as the baseline. Require `comparison_complete: true` and a matching exit status. An incomplete comparison blocks the gate.
+  For AX-COMPAT-004/005, inspect solver_counterexample.contract_example when available (direct scalars or flat scalar structs without invariants). inputs uses baseline parameter names. violated_new_requires and violated_old_ensures use one-based clause positions in their respective functions. allowed_result is permitted by the edited contract. A solver example does not establish runtime reachability. Keep independent regression tests.
 - Contract audit: `axiomc audit --contracts file.ax [--unique=FUNCTION] --format=json`. Require exit 0 and status "ok". Runs verified-release without unfolding helper bodies. Calls use signatures and declared guarantees, including defining equalities for expression functions. Requires at least one non-test postcondition and ensures on each non-test public value-returning function. Run mutation options separately.
   --unique checks at most one permitted result for fixed inputs and fixed pure helper interpretations, after the program passes. Parameters and result may be direct Bool/U8/U32/U64/I64 or nonempty structs of these direct scalars without struct invariants. Nested structs, aliases and collection fields are unsupported. All fields participate, including fields omitted from ensures. AX-SPEC-004 solver_counterexample contains inputs and two distinct results, with structs represented as JSON objects. AX-SPEC-005 indicates missing, unsupported or partial contracts. Uniqueness does not establish intent or uniqueness of called helpers. Check helpers separately. Keep independent behavioral tests.
 - Mutation coverage counts kills over all attempted mutants. Inconclusive results fail strict and threshold gates. Inspect inconclusive_mutants and surviving_mutants separately for function, ast_node_id and mutation.

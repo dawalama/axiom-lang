@@ -181,6 +181,15 @@ pub(super) fn model_to_json(output: &str) -> serde_json::Value {
     serde_json::Value::Object(map)
 }
 
+fn scalar_value(value: &Sexpr) -> Option<serde_json::Value> {
+    if let Sexpr::Atom(n) = value {
+        if let Ok(n) = n.parse::<u64>() {
+            return Some(n.into());
+        }
+    }
+    parse_model_value(value).filter(|v| v.is_boolean() || v.is_number())
+}
+
 // Keep full SMT symbols here. Source-name normalization merges fresh candidates.
 pub(super) fn scalar_values(output: &str) -> std::collections::HashMap<String, serde_json::Value> {
     let mut values = std::collections::HashMap::new();
@@ -192,18 +201,45 @@ pub(super) fn scalar_values(output: &str) -> std::collections::HashMap<String, s
                 parts.as_slice()
             {
                 if op == "define-fun" && params.is_empty() {
-                    if let Some(v) =
-                        parse_model_value(value).filter(|v| v.is_boolean() || v.is_number())
-                    {
+                    if let Some(v) = scalar_value(value) {
                         values.insert(name.clone(), v);
-                    } else if let Sexpr::Atom(n) = value {
-                        if let Ok(n) = n.parse::<u64>() {
-                            values.insert(name.clone(), n.into());
-                        }
                     }
                 }
             }
         }
     }
     values
+}
+
+pub(super) fn observations(raw: &str, count: usize) -> Result<Vec<serde_json::Value>, String> {
+    let expressions = parse_sexprs(raw);
+    let [Sexpr::List(pairs)] = expressions.as_slice() else {
+        return Err("malformed compatibility witness".into());
+    };
+    if pairs.len() != count {
+        return Err("incomplete compatibility witness".into());
+    }
+    pairs
+        .iter()
+        .map(|pair| {
+            if let Sexpr::List(parts) = pair {
+                if let [_, value] = parts.as_slice() {
+                    return scalar_value(value)
+                        .ok_or_else(|| "invalid compatibility witness value".into());
+                }
+            }
+            Err("invalid compatibility witness value".into())
+        })
+        .collect()
+}
+
+#[test]
+fn compatibility_values_must_be_complete_scalars() {
+    assert!(observations("((x 1))", 2).is_err());
+    assert!(observations("((x unknown))", 1).is_err());
+    assert!(observations("(error)", 1).is_err());
+    assert_eq!(
+        observations("((x 18446744073709551615) (y (- 9223372036854775808)))", 2).unwrap(),
+        vec![serde_json::json!(u64::MAX), serde_json::json!(i64::MIN)]
+    );
 }

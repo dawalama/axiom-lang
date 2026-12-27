@@ -1,4 +1,4 @@
-# Axiom 0.11.0
+# Axiom 0.12.0
 
 Axiom is a programming language for writing verifiable software with AI agents.
 You describe what a function must do. The compiler uses [Z3](https://github.com/Z3Prover/z3)
@@ -53,6 +53,21 @@ or [try the task with an agent](https://dawalama.github.io/axiom-lang/guide.html
 Open `median.html` and select `median` to inspect its contract and source.
 The [visualization guide](https://dawalama.github.io/axiom-lang/guide.html#visualize)
 explains how to read the graph and overlay a metrics snapshot.
+
+## Did an edit change the rules?
+
+An agent can change a function and its guarantees together. Review the edit
+against a version whose rules you trust. Try the ledger refactor in this repository.
+
+```sh
+./target/debug/axiomc review benchmarks/evolution-eval/step9_transformative_refactor.ax \
+  --base benchmarks/evolution-eval/step8_policy_change.ax
+```
+
+The review checks the implementation, compares contracts, verifies callers
+using declared guarantees and tests those guarantees against generated mutations.
+The [review guide](https://dawalama.github.io/axiom-lang/guide.html#governance)
+explains how to inspect a change and check for ambiguous results.
 
 ## What can I build?
 

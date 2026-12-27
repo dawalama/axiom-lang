@@ -71,6 +71,15 @@ impl Z3Session {
         script: &str,
         parts: &[super::Conjunct],
     ) -> Result<(String, Option<usize>), String> {
+        self.solve_observed(script, parts, |_| Ok(()))
+    }
+
+    fn solve_observed(
+        &mut self,
+        script: &str,
+        parts: &[super::Conjunct],
+        observe: impl FnOnce(&mut Self) -> Result<(), String>,
+    ) -> Result<(String, Option<usize>), String> {
         let mut output = self.exchange(script)?;
         let result = (|| match output.trim() {
             "sat" => {
@@ -79,6 +88,7 @@ impl Z3Session {
                     Err(format!("invalid Z3 model: {model}"))
                 } else {
                     output.push_str(&model);
+                    observe(self)?;
                     // Read the same counterexample before popping the goal. A second
                     // check-sat could choose different inputs or an unreachable clause.
                     let index = if parts.is_empty() {
@@ -110,12 +120,33 @@ impl Z3Session {
         assumptions: &str,
         goal: &str,
     ) -> Result<String, String> {
-        self.solve(
+        self.query_observed(decls, assumptions, goal, &[], &mut Vec::new())
+    }
+
+    // Only inspect a failing model. Observations never add constraints or
+    // trigger another check-sat, so they cannot alter the compatibility proof.
+    pub(super) fn query_observed(
+        &mut self,
+        decls: &[String],
+        assumptions: &str,
+        goal: &str,
+        terms: &[String],
+        values: &mut Vec<serde_json::Value>,
+    ) -> Result<String, String> {
+        values.clear();
+        self.solve_observed(
             &format!(
                 "(push 1)\n{}\n(assert (not (=> {assumptions} {goal})))\n(check-sat)\n",
                 decls.join("\n")
             ),
             &[],
+            |session| {
+                if !terms.is_empty() {
+                    let raw = session.exchange(&format!("(get-value ({}))", terms.join(" ")))?;
+                    *values = super::model::observations(&raw, terms.len())?;
+                }
+                Ok(())
+            },
         )
         .map(|(output, _)| output)
     }

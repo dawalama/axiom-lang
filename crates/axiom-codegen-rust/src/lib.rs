@@ -1636,6 +1636,26 @@ fn extend(xs: List[U64]) -> List[U64] {
     }
 
     #[test]
+    fn mixed_map_updates_and_nested_reads_do_not_copy_the_table() {
+        let code = generate_source(
+            r#"
+pub fn present(m: Map[U64, U64], key: U64) -> Bool {
+    return map_contains(m, key);
+}
+pub fn pair(m: Map[U64, U64], key: U64) -> Bool {
+    return present(m, key) and present(m, 0);
+}
+pub fn update(m: Map[U64, U64], key: U64) -> Bool {
+    m = map_insert(m, key, 1);
+    return pair(m, key);
+}
+"#,
+        );
+        assert!(code.contains("m.insert("), "{code}");
+        assert!(!code.contains(".clone()"), "{code}");
+    }
+
+    #[test]
     fn public_readers_borrow_internally_and_updates_keep_owned_inputs() {
         let code = generate_source(
             r#"
