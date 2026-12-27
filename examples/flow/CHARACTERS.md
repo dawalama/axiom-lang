@@ -21,15 +21,20 @@ or the repository's local `.env` file.
    Enter a name and story. Include any visual details that matter. Choose
    **Generate portrait from brief** or **Upload character image** (PNG, JPEG
    or WebP up to 12 MB). Editing the story keeps the current portrait.
-2. **Save brief**, review the portrait and **Approve identity**.
-3. **Generate design** sends the saved brief and portrait to the model.
+2. **Generate design** confirms the current portrait and sends it to the model
+   with the saved brief.
    Check the face, wardrobe, accessories and expressions.
-4. **Generate storyboard** uses the portrait and design as references.
+3. **Generate storyboard** uses the portrait and design as references.
    Regenerate a scene sheet if a shot drifts. Regenerating the design moves
    its dependent storyboard into **History** once the replacement succeeds.
-5. **Accept artwork** locks the reviewed pair. **Publish board** enables local
-   downloads. The SVG embeds all three images. The JSON includes the artwork
-   fingerprints and three prompts for further work.
+4. **Export SVG** accepts the design and storyboard together, locks the revision
+   locally and downloads all three images in one file. **Download prompt pack**
+   saves their fingerprints and three prompts as JSON. Export never shares the
+   board with anyone.
+
+Valid edits save locally after a short pause. The studio saves a new portrait
+immediately. Look for **Saved** beside the board name. If a save fails, the
+editor keeps your changes. Saving cannot trigger a paid request.
 
 Consent lasts for this tab and can be withdrawn by clearing the checkbox.
 Each generation makes one paid request to OpenRouter
@@ -59,7 +64,7 @@ the story or whether a human inspected it carefully.
 Select a saved board and open **History**. Choose a revision or use **Older**
 and **Newer** to browse saved briefs, portraits, designs and storyboards.
 Replacing a design or storyboard within a revision also keeps the earlier pair.
-A portrait enters history when you save its brief. Archived images use local
+Saved portraits appear alongside their briefs. Archived images use local
 disk space and remain in the SQLite database.
 
 **Start new board from this brief** copies the text, portrait and style settings.
@@ -68,8 +73,8 @@ identity review. Browsing and copying make no provider calls.
 
 ## Try a selective rebuild offline
 
-With the sample drawing, publish a board and change **Suit palette**.
-Select **Apply changes** and **Build 2 assets**, then publish again.
+With the sample drawing, choose **Export sample SVG** and change **Suit palette**.
+Export the sample again and compare the revision numbers under the drawing.
 The portrait and expressions keep their versions. The wardrobe and poses
 share the new build revision.
 

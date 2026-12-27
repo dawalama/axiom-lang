@@ -32,9 +32,17 @@ const brief = () => ({
   suit: $("suit").selectedIndex,
   mood: $("mood").selectedIndex,
 });
-const dirty = () =>
-  snapshot &&
-  (imageId !== (snapshot.brief.image || "") || choices.some((k) => brief()[k] !== snapshot.brief[k]));
+function dirty() {
+  const base = snapshot?.brief || demo;
+  const current = brief();
+  return imageId !== (base.image || "") || choices.some((k) => current[k] !== base[k]);
+}
+let saveTimer,
+  saving = null;
+function valid() {
+  const b = brief();
+  return Boolean(b.name && b.story);
+}
 function setInputs(b) {
   imageId = b.image || "";
   portraitData = imageId ? snapshot.portraitData : "";
@@ -188,16 +196,16 @@ function paint() {
   if (imageId) {
     const art = photoArt();
     const plan = !dirty() && snapshot?.production;
-    const allowed = plan?.design;
+    const allowed = plan?.design || !plan || !snapshot.plan.approved;
     $("checks").hidden = !plan;
     if (plan) {
       const revision = snapshot.board.revision;
       $("checkTitle").textContent = "Axiom checks · revision " + revision;
       const rows = [
-        ["Identity", snapshot.plan.approved ? "Approved" : "Needs review", imageId],
+        ["Identity", snapshot.plan.approved ? "Confirmed" : "Ready to confirm", imageId],
         [
           "Design",
-          art.design ? "Available" : plan.design ? "Ready to generate" : "Waiting for identity",
+          art.design ? "Available" : allowed ? "Ready to generate" : "Unavailable",
           snapshot.review.design,
         ],
         [
@@ -206,14 +214,12 @@ function paint() {
           snapshot.review.scene,
         ],
         [
-          "Publication",
+          "Local export",
           plan.exportable
-            ? "Published"
-            : plan.publish
-              ? "Ready to publish"
-              : plan.build
-                ? "Needs artwork review"
-                : "Waiting for artwork",
+            ? "Exported"
+            : plan.publish || plan.build
+              ? "Ready to export"
+              : "Waiting for artwork",
         ],
       ];
       $("decisions").replaceChildren(
@@ -236,7 +242,7 @@ function paint() {
     }
     for (const stage of ["design", "scene"]) {
       showPhoto(stage + "Image", art[stage]);
-      $(stage).disabled = busy || !plan?.[stage];
+      $(stage).disabled = busy || !valid() || !(stage === "design" ? allowed : plan?.scene);
       $(stage).textContent =
         generating === stage
           ? "Generating…"
@@ -250,8 +256,8 @@ function paint() {
     $("designNote").textContent = art.design
       ? "Check the face, clothing and expressions against the portrait."
       : allowed
-        ? "Use the approved portrait to create full-body views and expressions."
-        : "Save the brief and approve the portrait to unlock generation.";
+        ? "Generating the design confirms this portrait and creates full-body views and expressions."
+        : "Edit the brief to start a new revision.";
     $("sceneNote").textContent = art.scene
       ? "Check that the same character appears across all three shots."
       : art.design
@@ -321,9 +327,9 @@ function render() {
   const p = snapshot?.plan,
     b = snapshot?.board,
     edited = dirty();
-  const stale = Object.keys(labels).filter((k) => !p?.[k]);
+
   const ready = !edited && (imageId ? snapshot?.production?.exportable : p?.exportable);
-  $("history").disabled = busy || !snapshot;
+  $("history").disabled = busy || !snapshot || !!saving;
   $("paid").disabled = busy;
   $("portrait").disabled = busy;
   $("portrait").textContent = generating === "portrait" ? "Generating…" : "Generate portrait from brief";
@@ -340,66 +346,46 @@ function render() {
   const options = ["Curiosity", "Determination", "Delight"];
   options.forEach((value, i) => ($("mood").options[i].textContent = value));
   $("title").textContent = brief().name || "Character board";
-  $("state").textContent = !snapshot
-    ? "Preview"
+  $("state").textContent = saving
+    ? "Saving…"
     : edited
       ? "Unsaved changes"
-      : (ready ? "Published" : "Revision") + " · " + b.revision;
-  let [action, title, guide] = !snapshot
-    ? ["create", "Save brief", "Create a draft to start identity review. These drawings are previews."]
-    : edited
-      ? [
-          "edit",
-          "Apply changes",
-          "Previewing your edits. Apply to see which saved assets need a rebuild.",
-        ]
-      : !p.approved
-        ? ["approve", "Approve identity", "Confirm the name, story and portrait before building assets."]
-        : p.build
-          ? [
-              "build",
-              "Build " + stale.length + (stale.length === 1 ? " asset" : " assets"),
-              "Build only the missing or stale recipes. Current assets keep their original version.",
-            ]
-          : p.publish
-            ? [
-                "publish",
-                "Publish board",
-                "Review the sheet. Publishing unlocks local exports and three shot prompts.",
-              ]
-            : ["", "Published", "Edit a style choice to explore how a change flows through the board."];
-  if (imageId) {
-    if (!snapshot) guide = "Save the portrait and story together for identity review.";
-    else if (edited)
-      guide =
-        "Applying changes keeps the current artwork in History. The new revision needs its own artwork.";
-    else if (p.build) {
-      const plan = snapshot.production;
-      if (plan.design && !plan.scene)
-        [action, title, guide] = [
-          "design",
-          "Generate design",
-          "Identity approval matches this revision. Review the output before generating scenes.",
-        ];
-      else if (plan.scene && !plan.build)
-        [action, title, guide] = [
-          "scene",
-          "Generate storyboard",
-          "Review the design before sending both references to the storyboard model.",
-        ];
-      else if (plan.build)
-        [title, guide] = ["Accept artwork", "Accept both images to lock this version for publication."];
-      else [action, title, guide] = ["", "Blocked", "Reload the board to check its dependencies."];
-    } else if (ready) guide = "Published. The SVG embeds your portrait and any accepted artwork.";
-  }
-  if (generating) guide = "Generating with OpenRouter. Keep this page open.";
+      : !snapshot
+        ? "Preview"
+        : (ready ? "Exported" : "Saved") + " · r" + b.revision;
+  const plan = !edited && snapshot?.production;
+  const action = !imageId
+    ? ""
+    : !plan || !p.approved || (plan.design && !plan.scene)
+      ? "design"
+      : plan.scene && !plan.build
+        ? "scene"
+        : "";
+  $("next").hidden = !action;
   $("next").dataset.action = action;
-  $("next").textContent = title;
-  $("guide").textContent = guide;
-  $("next").disabled = busy || !action;
-  $("svg").disabled = busy || !ready;
+  $("next").textContent = action === "scene" ? "Generate storyboard" : "Generate design";
+  $("next").disabled = busy || !valid();
+  const canExport = !imageId || plan?.build || plan?.publish || ready;
+  $("svg").textContent = imageId ? "Export SVG" : "Export sample SVG";
+  $("svg").disabled = busy || !valid() || !canExport;
+  $("svg").classList.toggle("primary", !action);
+  $("guide").textContent = generating
+    ? "Generating with OpenRouter. Keep this page open."
+    : !valid()
+      ? "Enter a name and story to save this brief."
+      : !imageId
+        ? "This drawing is an offline sample. Generate a portrait or upload an image to illustrate your story."
+        : ready
+          ? "Exported locally. Edit the brief to create another version."
+          : canExport
+            ? "Check the artwork before exporting. Export locks this version and unlocks the prompt pack."
+            : action === "scene"
+              ? "Check the design before generating the storyboard."
+              : "Generate the design to use this portrait as your identity reference.";
   $("shots").hidden = !ready;
-  $("undo").disabled = busy;
+  $("packet").disabled = busy;
+  $("undo").hidden = !edited;
+  $("undo").disabled = busy || !!saving;
   $("saved").disabled = busy;
   $("new").disabled = busy;
   for (const id of choices) $(id).disabled = busy;
@@ -431,40 +417,105 @@ function render() {
   paint();
 }
 const api = (command, args = {}) => studioRequest({ op: "board", command, ...args });
-async function load(command, id) {
-  if (busy) return;
-  busy = true;
+function remember(board) {
+  snapshot = board;
+  sessionStorage.setItem("character.board", board.id);
+  const list = $("saved");
+  const existing = Array.from(list.options).find((o) => o.value === board.id);
+  existing?.remove();
+  list.add(new Option(board.brief.name + " · r" + board.board.revision, board.id), 1);
+  list.value = board.id;
+}
+
+async function transition(command) {
+  const upload = imageId && imageId !== snapshot?.brief.image && ["create", "edit"].includes(command);
+  const result = await api(command, {
+    id: snapshot?.id,
+    revision: snapshot?.board.revision,
+    brief: brief(),
+    review: snapshot?.review,
+    ...(upload ? { portraitData } : {}),
+  });
+  // An autosave reply must never replace text typed while it was in flight.
+  remember(result);
+}
+
+async function save(force = false) {
+  clearTimeout(saveTimer);
+  while (saving) await saving;
+  if (!dirty() && (snapshot || !force)) return;
+  if (!valid()) throw Error("Enter a name and story, or discard unsaved edits.");
+  saving = transition(snapshot ? "edit" : "create");
   render();
-  $("error").textContent = "";
   try {
-    if (command) {
-      const upload =
-        imageId && imageId !== snapshot?.brief.image && ["create", "edit"].includes(command);
-      snapshot = await api(command, {
-        id,
-        revision: snapshot?.board.revision,
-        brief: brief(),
-        review: snapshot?.review,
-        ...(upload ? { portraitData } : {}),
-      });
-      setInputs(snapshot.brief);
-    }
-  } catch (e) {
-    $("error").textContent = e.message;
-    if (command === "read" && !snapshot) sessionStorage.removeItem("character.board");
-  }
-  try {
-    const projects = await api("list");
-    $("saved").replaceChildren(new Option("Saved boards", ""));
-    for (const s of projects) $("saved").add(new Option(s.name + " · r" + s.revision, s.id));
-    $("saved").value = snapshot?.id || "";
-    if (snapshot) sessionStorage.setItem("character.board", snapshot.id);
-  } catch (e) {
-    $("error").textContent ||= e.message;
+    await saving;
   } finally {
-    busy = false;
+    saving = null;
     render();
   }
+}
+
+function changed() {
+  clearTimeout(saveTimer);
+  $("error").textContent = "";
+  render();
+  if (valid() && (dirty() || saving)) {
+    saveTimer = setTimeout(
+      () =>
+        save().catch((e) => {
+          $("error").textContent = "Could not save. " + e.message;
+        }),
+      700,
+    );
+  }
+}
+
+async function run(task) {
+  if (busy) return;
+  busy = true;
+  $("error").textContent = "";
+  render();
+  try {
+    await task();
+  } catch (error) {
+    $("error").textContent = error.message;
+  } finally {
+    busy = false;
+    generating = "";
+    $("saved").value = snapshot?.id || "";
+    render();
+  }
+}
+
+async function openBoard(id) {
+  const board = await api("read", { id });
+  remember(board);
+  setInputs(board.brief);
+}
+async function load() {
+  const projects = await api("list");
+  for (const s of projects) $("saved").add(new Option(s.name + " · r" + s.revision, s.id));
+  const id = sessionStorage.getItem("character.board");
+  if (id) await openBoard(id);
+}
+
+async function exportSheet(packet = false) {
+  await save(true);
+  if (!snapshot.plan.approved) await transition("approve");
+  if (snapshot.plan.build) await transition("build");
+  if (snapshot.plan.publish) await transition("publish");
+  else {
+    // Recheck the current revision on repeated downloads, including in other tabs.
+    const latest = await api("read", { id: snapshot.id });
+    if (latest.board.revision !== snapshot.board.revision)
+      throw Error("This board changed. Reopen it before exporting.");
+    remember(latest);
+  }
+  if (!snapshot.plan.exportable || (imageId && !snapshot.production?.exportable))
+    throw Error("This version is not ready for export.");
+  render();
+  if (packet) downloadPacket();
+  else download(new XMLSerializer().serializeToString(sheet()), "image/svg+xml", ".svg");
 }
 function download(text, type, ext) {
   if (!snapshot?.plan.exportable || dirty()) return;
@@ -474,9 +525,9 @@ function download(text, type, ext) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
-$("svg").onclick = () =>
-  download(new XMLSerializer().serializeToString(sheet()), "image/svg+xml", ".svg");
-$("packet").onclick = () =>
+$("svg").onclick = () => run(exportSheet);
+$("packet").onclick = () => run(() => exportSheet(true));
+function downloadPacket() {
   download(
     JSON.stringify(
       {
@@ -493,99 +544,96 @@ $("packet").onclick = () =>
     "application/json",
     ".json",
   );
+}
 $("upload").onclick = () => $("file").click();
-$("remove").onclick = () => {
-  imageId = portraitData = "";
-  render();
-};
+$("remove").onclick = () =>
+  run(async () => {
+    await save();
+    imageId = portraitData = "";
+    await save();
+  });
 $("file").onchange = async () => {
   const file = $("file").files[0];
   $("file").value = "";
   if (!file || busy) return;
-  busy = true;
-  render();
-  $("error").textContent = "";
-  let bitmap;
-  try {
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 12000000)
-      throw new Error("Choose a PNG, JPEG or WebP up to 12 MB.");
-    bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    const context = canvas.getContext("2d");
-    context.fillStyle = paper;
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    let data;
-    for (const quality of [0.9, 0.75, 0.55, 0.4]) {
-      data = canvas.toDataURL("image/jpeg", quality).split(",")[1];
-      if (data && data.length <= 1048576) break;
+  return run(async () => {
+    await save();
+    let bitmap;
+    try {
+      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 12000000)
+        throw new Error("Choose a PNG, JPEG or WebP up to 12 MB.");
+      bitmap = await createImageBitmap(file);
+      const scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext("2d");
+      context.fillStyle = paper;
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      let data;
+      for (const quality of [0.9, 0.75, 0.55, 0.4]) {
+        data = canvas.toDataURL("image/jpeg", quality).split(",")[1];
+        if (data && data.length <= 1048576) break;
+      }
+      if (!data || data.length > 1048576) throw new Error("Try a smaller image.");
+      const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+      const digest = await crypto.subtle.digest("SHA-256", bytes);
+      imageId = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+      portraitData = data;
+      await save();
+    } finally {
+      bitmap?.close();
     }
-    if (!data || data.length > 1048576) throw new Error("Try a smaller image.");
-    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
-    const digest = await crypto.subtle.digest("SHA-256", bytes);
-    imageId = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
-    portraitData = data;
-  } catch (error) {
-    $("error").textContent = error.message;
-  } finally {
-    bitmap?.close();
-    busy = false;
-    render();
-  }
+  });
 };
-async function generate(stage) {
-  if (busy) return;
-  const portrait = stage === "portrait";
+function generate(stage) {
   if (!$("paid").checked) {
     $("error").textContent = "Check Enable paid generation above, then click Generate again.";
     $("paid").focus();
     return;
   }
-  busy = true;
-  generating = stage;
-  $("error").textContent = "";
-  render();
-  try {
+  return run(async () => {
+    if (!valid()) throw Error("Enter a name and story first.");
+    await save();
+    if (stage === "design" && !snapshot.plan.approved) await transition("approve");
+    if (stage !== "portrait" && !snapshot.production?.[stage])
+      throw Error("Check the current references before generating.");
+    generating = stage;
+    render();
     const result = await api(stage, {
-      consent: $("paid").checked,
+      consent: true,
       id: snapshot?.id,
       revision: snapshot?.board.revision,
       review: snapshot?.review,
       brief: brief(),
     });
-    if (portrait) {
+    if (stage === "portrait") {
       imageId = result.image;
       portraitData = result.portraitData;
-    } else snapshot = result;
-  } catch (error) {
-    $("error").textContent = error.message;
-  } finally {
-    generating = "";
-    busy = false;
-    render();
-  }
+      await save();
+    } else remember(result);
+  });
 }
 for (const stage of ["portrait", "design", "scene"]) $(stage).onclick = () => generate(stage);
-$("next").onclick = () => {
-  const action = $("next").dataset.action;
-  if (["design", "scene"].includes(action)) return generate(action);
-  return load(action, snapshot?.id);
-};
+$("next").onclick = () => generate($("next").dataset.action);
 $("saved").onchange = () => {
-  if ($("saved").value) load("read", $("saved").value);
+  const id = $("saved").value;
+  if (id)
+    run(async () => {
+      await save();
+      await openBoard(id);
+    });
 };
-$("new").onclick = () => {
-  snapshot = null;
-  sessionStorage.removeItem("character.board");
-  $("saved").value = "";
-  setInputs(demo);
-  $("error").textContent = "";
-  render();
-};
+$("new").onclick = () =>
+  run(async () => {
+    await save();
+    snapshot = null;
+    sessionStorage.removeItem("character.board");
+    setInputs(demo);
+  });
 $("undo").onclick = () => {
+  clearTimeout(saveTimer);
   setInputs(snapshot?.brief || demo);
   $("error").textContent = "";
   render();
@@ -624,7 +672,7 @@ async function showRevision() {
     if (!record.portraitData) drawSample($("pastSample"), record.brief, null, true);
     $("copyBrief").disabled = !!dirty();
     $("copyNote").textContent = dirty()
-      ? "Save or reset your pending edits before copying a brief."
+      ? "Wait for autosave or discard unsaved edits before copying a brief."
       : "Copies the brief and portrait. Artwork and approvals stay with the original board.";
     $("pastInfo").hidden = false;
     $("pastStatus").textContent = "";
@@ -657,7 +705,13 @@ $("history").onclick = async () => {
     $("versions").replaceChildren(
       ...entries.map(
         (item) =>
-          new Option("r" + item.revision + " · " + item.label + (item.take ? " #" + item.take : "")),
+          new Option(
+            "r" +
+              item.revision +
+              " · " +
+              (item.label === "Published" ? "Exported" : item.label) +
+              (item.take ? " #" + item.take : ""),
+          ),
       ),
     );
     await showRevision();
@@ -674,22 +728,18 @@ $("copyBrief").onclick = async () => {
   if (!past || dirty() || busy) return;
   const brief = past.brief;
   $("archive").close();
-  busy = true;
-  render();
-  try {
+  await run(async () => {
     const copy = await api("create", { brief });
-    snapshot = copy;
+    remember(copy);
     setInputs(copy.brief);
-    busy = false;
-    await load();
-  } catch (error) {
-    $("error").textContent = error.message;
-  } finally {
-    busy = false;
-    render();
-  }
+  });
 };
-for (const key of choices) $(key).oninput = render;
+for (const key of choices) $(key).oninput = changed;
+window.addEventListener("beforeunload", (event) => {
+  if (saving || dirty()) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+});
 setInputs(demo);
-const lastBoard = sessionStorage.getItem("character.board");
-load(lastBoard ? "read" : undefined, lastBoard);
+run(load);
