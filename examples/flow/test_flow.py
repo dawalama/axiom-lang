@@ -1,0 +1,224 @@
+import copy
+import itertools
+import tempfile
+import unittest
+from pathlib import Path
+
+from engine import Engine, TEMPLATES, TERMINAL
+
+
+class FlowTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name) / "test.db"
+        self.e = Engine(self.path)
+        self.addCleanup(lambda: self.e.close())
+
+    def start(self, name="invoice", nodes=None, **overrides):
+        t = TEMPLATES[name]
+        self.s = self.e.start(name, {**t["input"], **overrides}, nodes or t["nodes"])
+
+    def step(self, event="advance"):
+        self.s = self.e.advance(self.s["id"], self.s["revision"], event)
+
+    def run_until_pause(self):
+        for _ in range(64):
+            if self.s["status"] in TERMINAL | {"Waiting"}:
+                return self.s["status"]
+            self.step()
+        self.fail("unbounded run")
+
+    def test_invoices_and_stale_approval(self):
+        self.start()
+        with self.assertRaises(ValueError):
+            self.step("approve")
+        self.assertEqual(self.run_until_pause(), "Waiting")
+        self.assertEqual(self.s["steps"]["quick"]["status"], "Skipped")
+        before = self.s
+        self.step("approve")
+        with self.assertRaises(ValueError):
+            self.e.advance(before["id"], before["revision"], "approve")
+        self.assertEqual(self.run_until_pause(), "Done")
+        self.assertEqual(self.s["remaining"], 560)
+        self.assertEqual(len(self.s["outbox"]), 1)
+        for event in ("cancel", "advance", "approve"):
+            with self.assertRaises(ValueError):
+                self.step(event)
+
+    def test_support_and_cancel(self):
+        self.start("support")
+        self.assertEqual(self.run_until_pause(), "Waiting")
+        self.step("reject")
+        self.assertEqual(self.s["status"], "Rejected")
+        self.assertFalse(self.s["outbox"])
+        self.start(failures=2, amount=50)
+        while self.s["status"] != "Retry":
+            self.step()
+        self.step("cancel")
+        self.assertEqual(self.s["status"], "Cancelled")
+        self.assertFalse(self.s["outbox"])
+
+    def test_restart_and_scoped_grant(self):
+        self.start("release", amount=45)
+        self.assertEqual(self.run_until_pause(), "Waiting")
+        self.step("approve")
+        self.assertEqual(self.s["status"], "Retry")
+        self.e.close()
+        self.e = Engine(self.path)
+        self.assertEqual(self.e.read(self.s["id"]), self.s)
+        self.assertEqual(self.run_until_pause(), "Waiting")
+        self.assertEqual(self.s["remaining"], 55)
+        self.step("approve")
+        self.assertEqual(self.run_until_pause(), "Done")
+        self.assertEqual(self.s["remaining"], 10)
+        self.assertEqual([a["action"] for a in self.s["outbox"]], ["stage", "ship"])
+
+    def test_partial_completion_and_exhaustion(self):
+        self.start("release", amount=60)
+        self.assertEqual(self.run_until_pause(), "Waiting")
+        self.step("approve")
+        self.assertEqual(self.run_until_pause(), "Refused")
+        self.assertEqual(len(self.s["outbox"]), 1)
+        self.start(amount=45, failures=3)
+        self.assertEqual(self.run_until_pause(), "Failed")
+        self.assertEqual(self.s["attempts"], 3)
+        self.assertEqual(self.s["remaining"], 1200)
+
+    def test_graph_edits_cannot_suppress_required_action_or_review(self):
+        nodes = copy.deepcopy(TEMPLATES["invoice"]["nodes"])
+        nodes[-2]["after"] = ["quick"]
+        nodes[-1]["after"] = ["pay", "hold"]
+        self.start(nodes=nodes)
+        self.assertEqual(self.run_until_pause(), "Failed")
+        self.assertFalse(self.s["outbox"])
+        nodes = [nodes[0], nodes[-2], nodes[-1]]
+        nodes[1]["after"] = ["start"]
+        nodes[2]["after"] = ["pay"]
+        self.start(nodes=nodes, amount=1)
+        self.assertEqual(self.run_until_pause(), "Waiting")
+        nodes[1]["after"] = ["end"]
+        with self.assertRaises(ValueError):
+            self.start(nodes=nodes)
+
+    def test_fail_closed_on_bad_advice(self):
+        hint = TEMPLATES["invoice"]["input"]["advice"]
+        for edit in (
+            dict(approved=True),
+            dict(route="pay"),
+            dict(confidence=True),
+            dict(confidence=101),
+            dict(confidence=-1),
+            dict(reason=""),
+        ):
+            with self.assertRaises(ValueError):
+                self.start(advice={**hint, **edit})
+
+    def test_transaction_rollback(self):
+        self.start(amount=499)
+        while self.s["nodes"][self.s["index"]]["kind"] != "action":
+            self.step()
+        self.e.db.execute(
+            "CREATE TRIGGER crash BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'crash'); END"
+        )
+        with self.assertRaisesRegex(Exception, "crash"):
+            self.step()
+        self.assertEqual(self.e.read(self.s["id"]), self.s)
+        self.e.db.execute("DROP TRIGGER crash")
+        self.assertEqual(self.run_until_pause(), "Done")
+        self.assertEqual(len(self.s["outbox"]), 1)
+
+    def test_policy_matrix(self):
+        # Independent outcome table. Include invalid raw confidence at the native boundary.
+        for cost, budget, score, yes, grant, stop, ok, used in itertools.product(
+            [0, 499, 500, 501, 2**64 - 1],
+            [0, 499, 500, 2**64 - 1],
+            [0, 89, 90, 100, 101],
+            range(2),
+            range(2),
+            range(2),
+            range(2),
+            range(3),
+        ):
+            row = (cost, budget, grant, yes, score, 90, 500, 3, used, ok, stop)
+            result = self.e.ask("step", *row)
+            fast = yes and score in range(90, 101) and cost < 500
+            if stop or cost > budget:
+                outcome = "Refused"
+            elif not grant and not fast:
+                outcome = "Waiting"
+            elif ok:
+                outcome = "Recorded"
+            else:
+                outcome = "Retry" if used < 2 else "Exhausted"
+            charged = cost if outcome == "Recorded" else 0
+            attempt = int(outcome in ("Retry", "Exhausted", "Recorded"))
+            expected = [
+                str(int(fast)),
+                outcome,
+                str(budget - charged),
+                str(used + attempt),
+            ]
+            self.assertEqual(result, expected, row)
+
+    def test_dry_run_is_isolated(self):
+        from app import dispatch
+
+        for name, expected in (
+            ("invoice", "Waiting"),
+            ("support", "Waiting"),
+            ("release", "Done"),
+        ):
+            preview = dispatch(self.e, {"op": "preview", "template": name})
+            self.assertTrue(preview["preview"])
+            self.assertEqual(preview["status"], expected)
+            self.assertNotIn("id", preview)
+        self.assertFalse(self.e.recent())
+
+    def test_cannot_promote_before_staging(self):
+        nodes = copy.deepcopy(TEMPLATES["release"]["nodes"])
+        nodes[4]["id"], nodes[5]["id"] = "ship", "stage"
+        nodes[5]["after"], nodes[6]["after"] = ["ship"], ["stage"]
+        with self.assertRaisesRegex(ValueError, "order"):
+            self.start("release", nodes=nodes)
+
+    def test_generated_run_histories(self):
+        for name, t in TEMPLATES.items():
+            p = t["policy"]
+            for price, confidence, route, failures in itertools.product(
+                (0, p["review_at"] - 1, p["review_at"], p["budget"], p["budget"] + 1),
+                (p["minimum"] - 1, p["minimum"]),
+                ("review", "proceed"),
+                (0, p["attempts"] - 1, p["attempts"]),
+            ):
+                auto = (
+                    price < p["review_at"]
+                    and confidence >= p["minimum"]
+                    and route == "proceed"
+                )
+                self.start(
+                    name,
+                    amount=price,
+                    failures=failures,
+                    advice=dict(confidence=confidence, route=route, reason="fixture"),
+                )
+                left = p["budget"]
+                completed = []
+                expected = "Done"
+                for action in p["sequence"]:
+                    if price > left:
+                        expected = "Refused"
+                        break
+                    if not auto:
+                        self.assertEqual(self.run_until_pause(), "Waiting")
+                        self.assertEqual(self.s["events"][-1]["node"], action)
+                        self.step("approve")
+                    if failures == p["attempts"]:
+                        expected = "Failed"
+                        break
+                    left -= price
+                    completed.append(action)
+                self.assertEqual(self.run_until_pause(), expected)
+                self.assertEqual(self.s["remaining"], left)
+                self.assertEqual([o["action"] for o in self.s["outbox"]], completed)
+                self.assertEqual(len(self.s["events"]), self.s["revision"])

@@ -1,0 +1,15 @@
+{
+  "title": "Support triage",
+  "summary": "Route a draft response. Low confidence or a review suggestion pauses delivery.",
+  "policy": {"minimum": 85, "review_at": 51, "budget": 80, "attempts": 2, "sequence": ["reply"], "actions": {"reply": "Reply draft"}},
+  "input": {"amount": 10, "failures": 0, "advice": {"route": "review", "confidence": 62, "reason": "The ticket mentions two different customer accounts."}},
+  "nodes": [
+    {"id": "start", "kind": "start", "label": "Ticket opened"},
+    {"id": "classify", "kind": "suggest", "label": "Classify ticket", "after": ["start"]},
+    {"id": "choose", "kind": "route", "label": "Check confidence", "after": ["classify"]},
+    {"id": "draft", "kind": "note", "label": "Standard reply", "after": ["choose.fast"]},
+    {"id": "escalate", "kind": "note", "label": "Specialist queue", "after": ["choose.manual"]},
+    {"id": "reply", "kind": "action", "label": "Prepare reply", "after": ["draft", "escalate"]},
+    {"id": "end", "kind": "end", "label": "Archive ticket", "after": ["reply"]}
+  ]
+}

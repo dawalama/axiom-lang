@@ -1,0 +1,15 @@
+{
+  "title": "Release promotion",
+  "summary": "Join two checks, then record staging and production requests against one budget. Each action costs the entered amount.",
+  "policy": {"minimum": 95, "review_at": 40, "budget": 100, "attempts": 3, "sequence": ["stage", "ship"], "actions": {"stage": "Staging request", "ship": "Production request"}},
+  "input": {"amount": 30, "failures": 1, "advice": {"route": "proceed", "confidence": 96, "reason": "No schema changes in the supplied release notes."}},
+  "nodes": [
+    {"id": "start", "kind": "start", "label": "Tag created"},
+    {"id": "risk", "kind": "suggest", "label": "Assess change", "after": ["start"]},
+    {"id": "tests", "kind": "note", "label": "Test report", "after": ["start"]},
+    {"id": "join", "kind": "join", "label": "Collect reports", "after": ["risk", "tests"]},
+    {"id": "stage", "kind": "action", "label": "Stage build", "after": ["join"]},
+    {"id": "ship", "kind": "action", "label": "Promote build", "after": ["stage"]},
+    {"id": "end", "kind": "end", "label": "Publish receipt", "after": ["ship"]}
+  ]
+}

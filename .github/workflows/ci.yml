@@ -76,6 +76,8 @@ jobs:
           bash examples/dispatch/run.sh --trace > "$RUNNER_TEMP/job.trace"
           bash examples/dispatch/run.sh --graph > "$RUNNER_TEMP/dispatch-states.js"
           diff -u docs/dispatch-states.js "$RUNNER_TEMP/dispatch-states.js"
+      - name: Verify Flow and exercise durable workflow histories
+        run: bash examples/flow/run.sh test
       - name: Check the published interactive example
         run: |
           target/debug/axiomc viz examples/04_median.ax --profile=verified-release --out "$RUNNER_TEMP/median.html"
