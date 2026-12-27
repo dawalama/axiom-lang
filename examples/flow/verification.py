@@ -231,10 +231,21 @@ def run(mode):
             ),
             "Unexpected replay result",
         )
-        paths = {
-            name: path(preview, name)[1]
-            for name in ("reject-stage", "cancel", "approve")
-        }
+        paths = {}
+        choices = ["reject-stage", "cancel", "approve"]
         if not leak:
-            paths["reject-ship"] = path(preview, "reject-ship")[1]
+            choices.append("reject-ship")
+        for name in choices:
+            alternative, outcome = path(preview, name)
+            evidence = replay.check(alternative)
+            require(
+                evidence["status"] == "mismatch"
+                and evidence.get("field") == "event"
+                and evidence["recorded"]["node"] == "ship"
+                and evidence["replayed"]["status"] == "Waiting"
+                if leak and name == "approve"
+                else evidence["status"] == "matched",
+                "Unexpected replay for " + name,
+            )
+            paths[name] = dict(outcome, replay=evidence)
     return dict(mode=mode, proof=proof, trace=trace, paths=paths, replay=comparison)

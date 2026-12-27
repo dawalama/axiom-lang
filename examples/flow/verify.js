@@ -12,14 +12,24 @@ let report;
 function trace() {
   const choice = $("paths").value;
   const path = choice === "pause" ? report.trace : report.paths[choice];
+  const replay = choice === "pause" ? report.replay : path.replay;
+  show("diagnostics", JSON.stringify({ proof: report.proof, replay }, null, 2));
+  show(
+    "replay",
+    replay.status === "matched"
+      ? `Replay matched all ${replay.events} events in this run.`
+      : `First different event · ${replay.revision}. Production attempts work where the installed rule waits for approval.`,
+  );
   const unsafe = path.events.some((e) => e.status === "Done" && e.after);
   const scenario = report.mode === "bug" || report.mode === "weakened";
-  show("title", scenario ? "Simulated approval leak" : "Verified release rules");
+  show("title", unsafe ? "Production used staging approval" : "Simulated release");
   show(
     "scenario",
-    scenario
-      ? "The altered rule keeps a grant after completion."
-      : "An approval can survive a retry at the same step.",
+    unsafe
+      ? "At event 7, staging finishes but keeps its approval. Watch what production does next."
+      : scenario
+        ? "This run stops before staging completes, so it never reaches the bug."
+        : "Each action costs 40 credits. A retry keeps approval only for that same action.",
   );
   $("events").replaceChildren();
   for (const e of path.events) {
@@ -75,7 +85,7 @@ function trace() {
 }
 function display(result) {
   report = result;
-  const { proof, mode, replay } = result;
+  const { proof, mode } = result;
   const bug = mode === "bug",
     weak = mode === "weakened";
   show("rule", "ensures (result.approved == (" + proof.rule + "))");
@@ -98,7 +108,7 @@ function display(result) {
       : weak
         ? "The code passes its weaker rule"
         : mode === "restored"
-          ? "Production waits again"
+          ? "The retry-only rule is restored"
           : "Approval ends at completion",
   );
   show(
@@ -114,17 +124,14 @@ function display(result) {
     bug
       ? `granted = ${proof.witness.granted} · event = ${proof.witness.event.split("::")[1]} · returned approval = ${proof.witness["Cursor.approved"]}`
       : weak
-        ? proof.proved +
-          " local proofs passed · " +
-          proof.downstream.failed +
-          " release obligations failed"
-        : "Replay matched " + replay.events + " events · " + replay.receipts + " staging receipt",
+        ? proof.proved + " local proofs passed · " + proof.downstream.failed + " release obligations failed"
+        : "Approval can only persist at the node that received it.",
   );
-  if (bug || weak) $("evidence").append(" · Replay diverged at event " + replay.revision);
+  const previous = $("paths").value;
   $("paths").replaceChildren(
     ...["pause", ...Object.keys(result.paths)].map((k) => new Option(choices[k], k)),
   );
-  show("diagnostics", JSON.stringify({ proof, replay }, null, 2));
+  if (Object.hasOwn(result.paths, previous)) $("paths").value = previous;
   trace();
 }
 async function check(mode) {

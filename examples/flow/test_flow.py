@@ -356,6 +356,19 @@ class FlowTests(unittest.TestCase):
             self.assertEqual(report["paths"]["cancel"]["receipts"], [])
             self.assertEqual(report["paths"]["reject-stage"]["status"], "Rejected")
             self.assertEqual(report["paths"]["approve"]["balance"], 20)
+            for name, outcome in report["paths"].items():
+                diverges = name == "approve" and mode in ("bug", "weakened")
+                self.assertEqual(
+                    outcome["replay"]["status"], "mismatch" if diverges else "matched"
+                )
+                if diverges:
+                    self.assertEqual(outcome["replay"]["revision"], 8)
+                else:
+                    self.assertEqual(
+                        outcome["replay"]["events"],
+                        outcome["events"][-1]["revision"]
+                        + int(outcome["status"] == "Done"),
+                    )
             if mode in ("original", "restored"):
                 self.assertEqual(proof["downstream"]["failed"], 0)
                 self.assertEqual(trace["receipts"], ["stage"])

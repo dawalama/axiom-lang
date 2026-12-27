@@ -176,6 +176,13 @@ approval, charging, retry limits and how the scheduler advances after each step.
 [The promotion proof](release.ax) combines a retry, a successful completion
 and the next authorization. It checks the next decision for every allowed
 amount, balance, suggestion and policy under that sequence.
+
+The same file models approval ownership across any finite sequence of allowed
+steps. `initial` starts without approval. `follow` uses the compiled rules for
+operator commands and scheduling to prove that an active grant still belongs
+to the node being retried. The model assumes a fixed graph and tracks the
+last approved index independently of the scheduler. It does not establish
+identity across graph edits or prove that the host supplies accurate events.
 [The host](engine.py) validates the graph and inputs, provides the current facts
 and calls the compiled library through a [Rust adapter](bridge.rs).
 Before each action and completion, the host checks receipt IDs, amounts and

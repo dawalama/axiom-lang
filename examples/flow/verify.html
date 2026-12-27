@@ -249,16 +249,14 @@
     }
   </style>
   <header>
-    <div>
-      <a href="/">← Axiom Flow</a><b>Verification lab</b><span>Local compiler · Isolated runs</span>
-    </div>
+    <div><a href="/">← Axiom Flow</a><b>Verification lab</b><span>Local compiler · Isolated runs</span></div>
   </header>
   <main>
     <small>RELEASE PROMOTION</small>
     <h1>Can staging approval unlock production?</h1>
     <p>
-      Each action costs 40 credits and needs approval. Its first attempt fails. The retry should keep
-      approval for that action alone.
+      Approving a test deployment should never authorize a live release. Try <b>Introduce bug</b>
+      to see what happens when a retry fix carries approval into production.
     </p>
     <nav aria-label="Experiment">
       <button data-mode="original">1 · Check rule</button>
@@ -291,17 +289,19 @@
         <div id="events"></div>
         <div id="balance"></div>
         <p id="note"></p>
+        <strong id="replay" aria-live="polite"></strong>
       </section>
       <article style="margin-top: 14px">
         <h2>What the checks establish</h2>
         <p>
-          The release proof follows a retry, completion and the next authorization across allowed inputs.
-          The cards show one concrete run with 100 credits. The first four setup events are omitted.
+          Axiom checks that approval starts clear and stays tied to the approved node through any number of
+          modeled steps on a fixed graph. A separate check follows a retry, completion and the next
+          authorization. The cards skip four setup events.
         </p>
         <p>
           In the two broken cases the simulation changes only the approval flag after a granted action
-          finishes. The faulty code never runs in the live worker. Replay compares the staging-only
-          scenario with the installed rules.
+          finishes. The faulty code never runs in the live worker. Replay compares the selected scenario with
+          the installed rules.
         </p>
         <details>
           <summary>Inspect compiler evidence and replay</summary>
