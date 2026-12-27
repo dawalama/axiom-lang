@@ -17,6 +17,7 @@
       <nav>
         <a href="index.html" class="active">Overview</a>
         <a href="guide.html">Developer guide</a>
+        <a href="agents.html">Agents</a>
         <a href="benchmarks.html">Benchmarks</a>
         <a href="audits.html">Audits</a>
         <a href="roadmap.html">Readiness &amp; limits</a>
@@ -40,7 +41,7 @@
           <p class="dispatch-links"><a href="llms.txt">Language reference</a> &nbsp;·&nbsp; <a href="agents.html">Agent benchmarks</a></p>
         </div>
         <div class="order-demo" aria-label="Order simulation" role="region">
-          <div class="dispatch-line"><strong>Order #1042</strong><span>Dispatch simulation</span></div>
+          <div class="dispatch-line"><strong>Order #1042</strong><span>Pre-verified replay</span></div>
           <h2>The box is packed. Can it ship?</h2>
           <p>The customer cancels the payment just before pickup. Try it and see which steps change.</p>
           <div aria-live="polite" aria-atomic="true">
@@ -83,16 +84,19 @@
       <p><a href="https://github.com/dawalama/axiom-lang/blob/main/examples/dispatch/schedule.ax">Read the scheduler &nearr;</a> &middot; <a href="benchmarks.html#scheduler">Explore the checks</a> &middot; <a href="dispatch.html">Inspect a worker race</a></p>
     </section>
 
-    <details class="audit-matches" id="demo">
-      <summary>Read a compiler diagnostic · checkout pricing</summary>
-      <span class="eyebrow">Recorded compiler results &bull; Axiom v0.9.0</span>
+    <section id="demo">
+      <span class="eyebrow">Recorded compiler results &bull; Axiom v0.12.0</span>
       <h2>What happens when an agent edits a discount?</h2>
-      <p class="lead">A store offers up to 20% off purchases of up to $100. The rule in <code>ensures</code> says exactly what to charge in cents. Compare the broken calculation, the fix and an edit that quietly rules out discounts.</p>
+      <p class="lead">A store offers up to 20% off purchases of up to $100. The rule in <code>ensures</code> says exactly what to charge in cents. Compare a broken body, the verified fix, a narrowed precondition and an ambiguous contract.</p>
       <div class="lab">
         <div class="lab-bar" role="group" aria-label="Discount example">
-          <button class="tab-btn" aria-pressed="true" aria-controls="discount">Incorrect price</button>
-          <button class="tab-btn" aria-pressed="false" aria-controls="fixed">Verified discount</button>
-          <button class="tab-btn" aria-pressed="false" aria-controls="restricted">Restricted inputs</button>
+          <div class="lab-tabs">
+            <button class="tab-btn" aria-pressed="true" aria-controls="discount">Incorrect price</button>
+            <button class="tab-btn" aria-pressed="false" aria-controls="fixed">Verified discount</button>
+            <button class="tab-btn" aria-pressed="false" aria-controls="restricted">Restricted inputs</button>
+            <button class="tab-btn" aria-pressed="false" aria-controls="ambiguous">Ambiguous rule</button>
+          </div>
+          <span class="lab-meta">Recorded CLI output</span>
         </div>
         <div aria-live="polite">
           <div id="discount">
@@ -224,10 +228,51 @@
 }</code></pre>
             </details>
           </div>
+          <div id="ambiguous" hidden>
+            <div class="lab-grid">
+              <div class="pane">
+                <div class="pane-head">ambiguous.ax</div>
+                <pre><code>pub fn discount(price: U64, pct: U64) -&gt; U64
+    requires (price &lt;= 10000)
+    requires (pct &lt;= 20)
+<mark>    ensures (result &lt;= price)</mark>
+{
+    return price;
+}</code></pre>
+              </div>
+              <div class="pane">
+                <span class="pill info">Ambiguous contract</span>
+                <h3>Two prices satisfy the same rule</h3>
+                <p>Saying only <code>result &lt;= price</code> passes verification, even when returning the full price. Running <code>axiomc audit --contracts --unique=discount</code> flags <code>AX-SPEC-004</code>: for <code>price = 1, pct = 0</code>, the contract allows both <code>0</code> and <code>1</code>.</p>
+              </div>
+            </div>
+            <details class="lab-caption">
+              <summary>Compiler output (JSON excerpts)</summary>
+              <pre><code>axiomc audit --contracts ambiguous.ax --unique=discount --format=json
+
+{
+  "audit": {
+    "mode": "contracts",
+    "unique": "discount"
+  },
+  "status": "error",
+  "diagnostics": [
+    {
+      "id": "AX-SPEC-004",
+      "category": "ambiguous_postcondition",
+      "solver_counterexample": {
+        "inputs": { "pct": 0, "price": 1 },
+        "results": [0, 1]
+      }
+    }
+  ]
+}</code></pre>
+            </details>
+          </div>
         </div>
       </div>
       <p><a href="guide.html#diagnostic-examples">Explore title validation, side effects and buffer bounds in the guide &rarr;</a></p>
-    </details>
+    </section>
 
     <section id="pillars">
       <h2>Where can I use Axiom?</h2>
