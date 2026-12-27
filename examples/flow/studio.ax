@@ -5,10 +5,10 @@ pub fn current_asset(stamp: U64, source: U64, parent: U64) -> Bool =
     stamp > 0 and stamp >= source and stamp >= parent;
 
 @boundary(json)
-struct Brief { name: Str, story: Str, hair: U64, suit: U64, mood: U64 }
+struct Brief { name: Str, story: Str, image: Str, hair: U64, suit: U64, mood: U64 }
     invariant (utf8_len(self.name) > 0 and utf8_len(self.name) <= 80 and
         utf8_len(self.story) > 0 and utf8_len(self.story) <= 480 and
-        self.hair <= 2 and self.suit <= 3 and self.mood <= 2)
+        (utf8_len(self.image) == 0 or utf8_len(self.image) == 64) and self.hair <= 2 and self.suit <= 3 and self.mood <= 2)
 
 @boundary(json)
 struct Board {
@@ -26,7 +26,7 @@ pub fn draft() -> Board
 }
 
 fn changed(a: Brief, b: Brief) -> Bool =
-    a.name != b.name or a.story != b.story or a.hair != b.hair;
+    a.name != b.name or a.story != b.story or a.hair != b.hair or a.image != b.image;
 
 fn locked(b: Board) -> Bool = b.identity > 0 and b.approved == b.identity;
 fn face_ok(b: Board) -> Bool = current_asset(b.portrait, b.identity, 0);
@@ -74,9 +74,12 @@ fn stamp(previous: U64, next: U64, update: Bool) -> U64 =
 // The complete recipe batch commits at one revision, so a changed parent
 // and all regenerated children share a timestamp.
 pub fn advance_board(b: Board, old: Brief, proposal: Brief, op: Operation, expected: U64) -> Board
+    ensures (op != Operation::Edit or old.image == proposal.image or result.revision == b.revision or
+        (result.identity == result.revision and result.wardrobe == result.revision))
+    ensures (expected == b.revision or (result.revision == b.revision and result.approved == b.approved and result.published == b.published))
     ensures (result.revision == if (permitted(b, old, proposal, op, expected)) { b.revision + 1 } else { b.revision })
     ensures (result.identity == stamp(b.identity, result.revision, result.revision != b.revision and changed(old, proposal)))
-    ensures (result.wardrobe == stamp(b.wardrobe, result.revision, result.revision != b.revision and old.suit != proposal.suit))
+    ensures (result.wardrobe == stamp(b.wardrobe, result.revision, result.revision != b.revision and (old.suit != proposal.suit or old.image != proposal.image)))
     ensures (result.direction == stamp(b.direction, result.revision, result.revision != b.revision and old.mood != proposal.mood))
     ensures (result.approved == stamp(b.approved, b.identity, result.revision != b.revision and op == Operation::Approve))
     ensures (result.portrait == stamp(b.portrait, result.revision, result.revision != b.revision and op == Operation::Build and not face_ok(b)))
@@ -92,7 +95,7 @@ pub fn advance_board(b: Board, old: Brief, proposal: Brief, op: Operation, expec
     return Board {
         revision: next,
         identity: stamp(b.identity, next, changed(old, proposal)),
-        wardrobe: stamp(b.wardrobe, next, old.suit != proposal.suit),
+        wardrobe: stamp(b.wardrobe, next, (old.suit != proposal.suit or old.image != proposal.image)),
         direction: stamp(b.direction, next, old.mood != proposal.mood),
         approved: stamp(b.approved, b.identity, op == Operation::Approve),
         portrait: stamp(b.portrait, next, build and not face_ok(b)),
@@ -105,7 +108,7 @@ pub fn advance_board(b: Board, old: Brief, proposal: Brief, op: Operation, expec
 
 @test
 fn late_publish() -> Unit {
-    let brief = Brief { name: "Mira", story: "Pilot", hair: 0, suit: 0, mood: 1 };
+    let brief = Brief { name: "Mira", story: "Pilot", image: "", hair: 0, suit: 0, mood: 1 };
     let b = advance_board(draft(), brief, brief, Operation::Approve, 1);
     let made = advance_board(b, brief, brief, Operation::Build, 2);
     let late = advance_board(made, brief, brief, Operation::Publish, 2);
@@ -158,7 +161,7 @@ pub fn shot_binding(b: Board, expected: U64, shot: U64) -> Shot
 
 @test
 fn superseded_shot() -> Unit {
-    let brief = Brief { name: "Mira", story: "Pilot", hair: 0, suit: 0, mood: 1 };
+    let brief = Brief { name: "Mira", story: "Pilot", image: "", hair: 0, suit: 0, mood: 1 };
     let b = advance_board(draft(), brief, brief, Operation::Approve, 1);
     let made = advance_board(b, brief, brief, Operation::Build, 2);
     let live = advance_board(made, brief, brief, Operation::Publish, 3);
@@ -187,4 +190,57 @@ pub fn board_view(b: Board) -> BoardView
     refs = list_push(refs, shot_binding(b, b.revision, 2));
     refs = list_push(refs, shot_binding(b, b.revision, 3));
     return BoardView { board: b, plan: inspect_board(b), references: refs };
+}
+
+// Empty digests denote absent assets. The host hashes the bytes it reads.
+@boundary(json)
+struct Artwork { design: Str, scene: Str }
+
+@boundary(json)
+struct Production {
+    design: Bool, scene: Bool, build: Bool, publish: Bool, exportable: Bool,
+    discard_scene: Bool
+}
+
+pub fn production(b: Board, expected: U64, actual: Artwork, reviewed: Artwork, accepted: Artwork) -> Production
+    ensures (result.design == (expected == b.revision and locked(b) and not complete(b) and
+        actual.design == reviewed.design and actual.scene == reviewed.scene and
+        (actual.scene == "" or actual.design != "")))
+    ensures (result.scene == (result.design and actual.design != ""))
+    ensures (result.discard_scene == (result.design and actual.scene != ""))
+    ensures (result.build == (result.scene and actual.scene != ""))
+    ensures (result.publish == (expected == b.revision and locked(b) and complete(b) and
+        b.published != b.revision and actual.design != "" and actual.scene != "" and
+        actual.design == accepted.design and actual.scene == accepted.scene and
+        reviewed.design == accepted.design and reviewed.scene == accepted.scene))
+    ensures (result.exportable == (expected == b.revision and locked(b) and complete(b) and
+        b.published == b.revision and actual.design != "" and actual.scene != "" and
+        actual.design == accepted.design and actual.scene == accepted.scene))
+{
+    let plan = inspect_board(b);
+    let current = expected == b.revision;
+    let matches = actual.design == reviewed.design and actual.scene == reviewed.scene;
+    let sheet = actual.design != "";
+    let shots = actual.scene != "";
+    let render = current and plan.build and matches and (sheet or not shots);
+    let sealed = current and sheet and shots and actual.design == accepted.design and actual.scene == accepted.scene;
+    return Production {
+        design: render, scene: render and sheet, discard_scene: render and shots,
+        build: render and sheet and shots, publish: sealed and matches and plan.publish,
+        exportable: sealed and plan.exportable
+    };
+}
+
+@test
+fn replaced_design_needs_new_review() -> Unit {
+    let b = Board { revision: 2, identity: 1, wardrobe: 1, direction: 1, approved: 1,
+        portrait: 0, expressions: 0, costume: 0, poses: 0, published: 0 };
+    let empty = Artwork { design: "", scene: "" };
+    let old = Artwork { design: "one", scene: "shots" };
+    let replacement = Artwork { design: "two", scene: "shots" };
+    let stale = production(b, 2, replacement, old, empty);
+    let current = production(b, 2, replacement, replacement, empty);
+    assert(not stale.build and not stale.scene and not stale.design);
+    assert(current.build and current.discard_scene);
+    return ();
 }

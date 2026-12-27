@@ -1,24 +1,55 @@
 """Snapshot storage for the Axiom character board. No client-supplied revisions or approvals are stored."""
 
+import base64
+import hashlib
 import json
 import uuid
+
+import artwork
 
 from engine import require, text, natural
 from replay import same
 
-# Only this response-encoding change has a checked compatibility diff.
-# A matching history alone cannot approve an arbitrary change of policy.
-BOARD_VIEW_UPGRADE = (
+# Replay only the explicit sequence of supported snapshot formats.
+PORTRAIT_VERSION = "4d02906935e524286000bc15bada4cc54414db3b1df63d09bb2b84298a9b9675"
+LEGACY_VERSIONS = (
     "67d5481223a4ab64311423a5eaa35d3c9f3e6ed829d7815100ed9d6e3336d908",
     "e4d1736fa282819a42918b260f973f8fb0ded5417a3f0c21d7820d23b07c9981",
+    PORTRAIT_VERSION,
 )
+PRODUCTION_VERSION = "b7cdff58864a376331046dd58e2fc6ec0472d058dba34b505a01955f0f42de14"
 COMMANDS = ("edit", "approve", "build", "publish")
+
+
+def image_bytes(engine, digest, upload=None):
+    require(isinstance(digest, str) and len(digest) == 64, "Invalid image ID")
+    if upload is None:
+        row = engine.db.execute(
+            "SELECT data FROM portraits WHERE id=?", (digest,)
+        ).fetchone()
+        require(row, "Missing portrait")
+        data = row[0]
+    else:
+        require(isinstance(upload, str) and upload.isascii(), "Invalid portrait")
+        data = base64.b64decode(upload, validate=True)
+    require(
+        len(data) <= 768 * 1024
+        and data.startswith(b"\xff\xd8\xff")
+        and data.endswith(b"\xff\xd9")
+        and hashlib.sha256(data).hexdigest() == digest,
+        "Invalid or mismatched portrait",
+    )
+    if upload is not None:
+        engine.db.execute(
+            "INSERT OR IGNORE INTO portraits VALUES (?,?)", (digest, data)
+        )
+    return data
 
 
 def evaluate(engine, command, expected, brief, prior):
     require(
         isinstance(brief, dict)
-        and set(brief) == {"name", "story", "hair", "suit", "mood"}
+        and set(brief) - {"image"} == {"name", "story", "hair", "suit", "mood"}
         and text(brief["name"], 80)
         and text(brief["story"], 480),
         "Provide a name, description and three style choices",
@@ -27,10 +58,14 @@ def evaluate(engine, command, expected, brief, prior):
     message = dict(
         command=command,
         expected=expected,
-        brief=brief,
-        previous=prior.get("brief"),
+        brief={"image": "", **brief},
+        previous={"image": "", **prior["brief"]} if prior else None,
         board=prior.get("board"),
     )
+    return ask_board(engine, message)
+
+
+def ask_board(engine, message):
     print("board", json.dumps(message), file=engine.worker.stdin, flush=True)
     reply = engine.worker.stdout.readline()
     if not reply:
@@ -50,15 +85,28 @@ def check_history(engine, key, latest):
             "Incomplete board history",
         )
         brief = saved.get("brief")
+        version = saved.get("version")
+        require(
+            version in LEGACY_VERSIONS
+            and (
+                not prior
+                or LEGACY_VERSIONS.index(prior["version"])
+                <= LEGACY_VERSIONS.index(version)
+            )
+            and isinstance(brief, dict)
+            and (version == PORTRAIT_VERSION or "image" not in brief),
+            f"Incompatible board at revision {revision}",
+        )
         # These snapshots have no command log. Require exactly one legal
         # transition that reproduces every field, including the old plan.
         matches = 0
         for cmd in COMMANDS if prior else ("create",):
             response = evaluate(engine, cmd, expected, brief, prior)
-            if response and same(
-                saved,
-                dict(response, id=key, version=BOARD_VIEW_UPGRADE[0], brief=brief),
-            ):
+            if not response:
+                continue
+            candidate = dict(response, id=key, version=version, brief=brief)
+            bind_review(engine, prior, candidate, cmd, expected, saved.get("review"))
+            if same(saved, candidate):
                 matches += 1
         require(matches == 1, f"Incompatible board at revision {revision}")
         prior = saved
@@ -74,15 +122,125 @@ def read(engine, key):
     state = json.loads(row[0])
     if state.get("version") != engine.studio_version:
         require(
-            (state.get("version"), engine.studio_version) == BOARD_VIEW_UPGRADE,
+            state.get("version") in LEGACY_VERSIONS
+            and engine.studio_version == PRODUCTION_VERSION,
             "Board rules changed. Start a new board.",
         )
         check_history(engine, key, state)
     return state
 
 
+def assets(engine, state):
+    revision = state.get("renderRevision", state["board"]["revision"])
+    rows = engine.db.execute(
+        "SELECT kind,digest,data FROM artwork WHERE board=? AND revision=?",
+        (state["id"], revision),
+    )
+    images = {}
+    for kind, digest, data in rows:
+        require(
+            kind in ("design", "scene") and artwork.digest(data) == digest,
+            "Damaged artwork",
+        )
+        images[kind] = data
+    return images
+
+
+def fingerprints(images):
+    return {kind: artwork.digest(data) for kind, data in images.items()}
+
+
+def evidence(values):
+    require(
+        isinstance(values, dict)
+        and values.keys() <= {"design", "scene"}
+        and all(isinstance(v, str) and len(v) == 64 for v in values.values()),
+        "Invalid artwork review",
+    )
+    return {"design": "", "scene": "", **values}
+
+
+def production(engine, state, expected, images, review):
+    require(natural(expected, 2**53 - 1), "Invalid revision")
+    result = ask_board(
+        engine,
+        dict(
+            command="production",
+            board=state["board"],
+            expected=expected,
+            actual=evidence(fingerprints(images)),
+            reviewed=evidence(review),
+            accepted=evidence(state.get("review", {})),
+        ),
+    )
+    require(
+        isinstance(result, dict)
+        and result.keys()
+        == {"design", "scene", "discard_scene", "build", "publish", "exportable"}
+        and all(type(value) is bool for value in result.values()),
+        "Invalid production plan",
+    )
+    return result
+
+
+def bind_review(engine, prior, state, command, expected, review):
+    if command in ("build", "publish") and prior["brief"].get("image"):
+        images = assets(engine, prior)
+        plan = production(engine, prior, expected, images, review)
+        require(
+            plan[command], "Review both the design and storyboard before continuing"
+        )
+        state.update(
+            renderRevision=prior.get("renderRevision", expected),
+            review=fingerprints(images),
+        )
+
+
+def render_image(engine, req):
+    stage = req["command"]
+    if stage == "portrait":
+        brief = req.get("brief")
+        require(
+            isinstance(brief, dict)
+            and text(brief.get("name"), 80)
+            and text(brief.get("story"), 480),
+            "Enter a name and story",
+        )
+        data = artwork.generate(engine, stage, brief, [], req.get("consent"))
+        return dict(image=artwork.digest(data), portraitData=artwork.encode(data))
+    state = read(engine, req.get("id"))
+    revision = req.get("revision")
+    brief = state["brief"]
+    refs = [image_bytes(engine, brief.get("image"))]
+    images = assets(engine, state)
+    review = req.get("review")
+    plan = production(engine, state, revision, images, review)
+    require(plan[stage], "Review the current identity and artwork first")
+    if stage == "scene":
+        refs.append(images["design"])
+    data = artwork.generate(engine, stage, brief, refs, req.get("consent"))
+    with engine.db:
+        engine.db.execute("BEGIN IMMEDIATE")
+        latest = read(engine, state["id"])
+        plan = production(engine, latest, revision, assets(engine, latest), review)
+        require(
+            plan[stage],
+            "Board changed while generating. Reload to continue.",
+        )
+        if stage == "design" and plan["discard_scene"]:
+            engine.db.execute(
+                "DELETE FROM artwork WHERE board=? AND revision=? AND kind='scene'",
+                (state["id"], revision),
+            )
+        engine.db.execute(
+            "INSERT OR REPLACE INTO artwork VALUES(?,?,?,?,?)",
+            (state["id"], revision, stage, artwork.digest(data), data),
+        )
+        return hydrate(engine, state)
+
+
 def hydrate(engine, state):
-    # The renderer reads each original recipe, even while it is stale.
+    # Keep saved recipes separate from the live preview.
     found = {}
     for asset in ("portrait", "expressions", "costume", "poses"):
         rev = state["board"][asset]
@@ -93,12 +251,29 @@ def hydrate(engine, state):
             ).fetchone()
             require(row, "Missing recipe snapshot")
             found[rev] = json.loads(row[0])["brief"]
-    return dict(state, recipes=found)
+    result = dict(state, recipes=found)
+    digest = state["brief"].get("image")
+    if digest:
+        result["portraitData"] = base64.b64encode(image_bytes(engine, digest)).decode(
+            "ascii"
+        )
+        images = assets(engine, state)
+        result["artwork"] = {k: artwork.encode(v) for k, v in images.items()}
+        result["review"] = fingerprints(images)
+        plan = production(
+            engine, state, state["board"]["revision"], images, result["review"]
+        )
+        for gate in ("publish", "exportable"):
+            require(not state["plan"][gate] or plan[gate], "Missing reviewed artwork")
+        result["production"] = plan
+    return result
 
 
 def handle(engine, req):
     command = req.get("command")
     key = req.get("id")
+    if command in ("portrait", "design", "scene"):
+        return render_image(engine, req)
     if command == "list":
         rows = engine.db.execute("""SELECT snapshot FROM boards WHERE rowid IN
             (SELECT max(rowid) FROM boards GROUP BY id) ORDER BY rowid DESC LIMIT 50""")
@@ -124,12 +299,17 @@ def handle(engine, req):
             expected = req.get("revision")
             require(natural(expected, 2**53 - 1), "Invalid revision")
         brief = req.get("brief", prior.get("brief"))
+        require(isinstance(brief, dict), "Invalid brief")
+        if "portraitData" in req:
+            require(command in ("create", "edit"), "Unexpected upload")
+            image_bytes(engine, brief.get("image"), req["portraitData"])
         result = evaluate(engine, command, expected, brief, prior)
         require(
             result,
             "Rejected by Axiom. Check the brief, current revision and allowed operation.",
         )
         state = dict(result, id=key, brief=brief, version=engine.studio_version)
+        bind_review(engine, prior, state, command, expected, req.get("review"))
         engine.db.execute(
             "INSERT INTO boards VALUES (?,?,?)",
             (key, state["board"]["revision"], json.dumps(state)),

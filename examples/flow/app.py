@@ -1,4 +1,4 @@
-"""Local single-user workflow lab. No outbound network calls."""
+"""Local single-user workflow lab. Image generation requires explicit consent."""
 
 import argparse
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -65,7 +65,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Frame-Options", "DENY")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+            "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
         )
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -75,6 +75,7 @@ class Handler(BaseHTTPRequestHandler):
         paths = {
             "/": ("studio.html", "text/html"),
             "/characters": ("characters.html", "text/html"),
+            "/characters/example": ("characters.png", "image/png"),
             "/characters.js": ("characters.js", "text/javascript"),
             "/studio.js": ("studio.js", "text/javascript"),
         }
@@ -82,6 +83,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         file, mime = paths[self.path]
+        if mime == "image/png":
+            self.send((HERE / file).read_bytes(), mime)
+            return
         self.send(
             (HERE / file).read_text().replace("__TOKEN__", self.server.token).encode(),
             mime,
@@ -97,8 +101,16 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            require(0 < size <= 65536, "Invalid request size")
+            require(0 < size <= 1100000, "Invalid request size")
             request = json.loads(self.rfile.read(size), object_pairs_hook=unique)
+            if size > 65536:
+                require(
+                    isinstance(request, dict)
+                    and request.get("op") == "board"
+                    and isinstance(request.get("portraitData"), str)
+                    and size - len(request["portraitData"]) <= 65536,
+                    "Invalid request size",
+                )
             result = dispatch(self.server.engine, request)
             self.send(json.dumps(result).encode(), "application/json")
         except (ValueError, RecursionError) as exc:

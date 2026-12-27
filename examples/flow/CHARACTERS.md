@@ -1,35 +1,68 @@
 # Character Studio
 
-Design a character, approve the identity and publish a reference sheet with a
-three-shot prompt pack. A wardrobe edit changes the suit and the poses that show it.
-The portrait and expression sheet keep their original versions.
+Turn a story into a portrait, a character design sheet and a three-shot storyboard.
+Look for the silver streak, jacket and pendant across Mira’s scenes. A person
+reviews visual continuity. Axiom checks which identity revision is approved,
+whether a request fits the remaining allowance and when a board can be published.
 
-![A published reference sheet for Mira Sol, with three expressions, a suit palette and three poses](characters.png)
+![Mira Sol with a generated turnaround, expressions and a storyboard set in her Martian bookshop](characters.png)
 
-## Try a selective rebuild
+## Make a board
 
 Start [Axiom Flow](README.md#open-the-studio) with `bash examples/flow/run.sh`.
-Open [Character Studio](http://127.0.0.1:8190/characters) in the same browser.
+Open [Character Studio](http://127.0.0.1:8190/characters). **View generated example**
+opens the sample above without calling a model.
 
-1. Use the sample brief or enter a name and story. Select **Save brief**,
-   **Approve identity**, **Build 4 assets** and **Publish board**.
-2. Download the SVG and the JSON prompt pack. Keep the two files together.
-   Each shot names the reference to use and its asset revision.
-3. Change the suit palette and select **Apply changes**. The board shows the
-   saved artwork with stale labels. Select **Build 2 assets**, then publish.
-4. Reload the page and choose the saved board. Compare the version numbers
-   under the four panels. Try a hairstyle edit and see why approval is needed.
+For generation, install Pillow in the server's Python environment
+(`python3 -m pip install Pillow`) and set `OPENROUTER_API_KEY` in the environment
+or the repository's local `.env` file.
 
-The local renderer draws a stylized explorer from a fixed set of shapes and
-palettes. Name and story provide identity and prompt context. The style controls
-determine the drawings. There is no image upload, text-to-image inference or
-model call. Publishing marks a revision ready for local export. Nothing leaves
-your computer.
+1. Enter a name and story. Include any visual details that matter. Choose
+   **Generate portrait from brief** or **Upload character image** (PNG, JPEG
+   or WebP up to 12 MB). Editing the story keeps the current portrait.
+2. **Save brief**, review the portrait and **Approve identity**.
+3. **Generate design** sends the saved brief and portrait to the model.
+   Check the face, wardrobe, accessories and expressions.
+4. **Generate storyboard** uses the portrait and design as references.
+   Regenerate a scene sheet if a shot drifts. Regenerating the design discards
+   its dependent storyboard once the replacement succeeds.
+5. **Accept artwork** locks the reviewed pair. **Publish board** enables local
+   downloads. The SVG embeds all three images. The JSON includes the artwork
+   fingerprints and three prompts for further work.
 
-## How the references stay current
+Each generation requires confirmation and makes one paid request to OpenRouter
+using Google Gemini 3.1 Flash Image. A full run uses three calls, or two with
+an upload. The server counts up to 12 attempts per database per UTC day,
+including failures. This is a request allowance, not a dollar limit.
+Retries are manual. Only send material you are comfortable sharing with
+the provider. Uploading and saving alone stay local.
+
+Open **Axiom checks** to inspect the identity approval, image fingerprints and
+publication status. The generated design depends on the approved portrait.
+The storyboard depends on both. The studio checks the revision and fingerprints
+again when a render returns, so a result that arrives after an edit is discarded.
+
+The browser converts uploads to JPEG with a maximum long edge of 1,280 pixels.
+SQLite retains saved portraits and revisions. The [host](boards.py) hashes the stored
+bytes. The [Axiom production rule](studio.ax) compares these digests with the
+reviewed pair before acceptance and publication. Export requires the accepted
+pair to remain intact. Any brief edit retires both generated sheets.
+The [image adapter](artwork.py) prepares prompts and checks image decoding.
+A successful verification cannot establish whether an illustration matches
+the story or whether a human inspected it carefully.
+
+## Try a selective rebuild offline
+
+With the sample drawing, publish a board and change **Suit palette**.
+Select **Apply changes** and **Build 2 assets**, then publish again.
+The portrait and expressions keep their versions. The wardrobe and poses
+share the new build revision.
+
+## How the underlying reference recipes stay current
 
 | Input change | Rebuild | Identity approval |
 | --- | --- | --- |
+| Upload, replace or remove an image | All four panels | Renew |
 | Name, story or hair | Portrait, expressions and poses | Renew |
 | Suit palette | Wardrobe and poses | Keep |
 | Expression set | Expressions | Keep |
@@ -53,9 +86,7 @@ the host checks every stored revision in order before opening the board.
 Each snapshot must match exactly one legal transition from its predecessor.
 A missing revision or a different decision blocks the upgrade. The check
 leaves saved rows untouched and cannot authenticate the operator.
-The browser draws the recipe saved at each asset revision. The stored
-artifacts are recipes, not
-archived image bytes. Rendering can change if the drawing code changes.
+The sample renderer draws saved recipes. Generated boards use the stored JPEGs.
 
 The three-shot handoff follows the pattern of the
 [n8n storyboard example](https://n8n.io/workflows/20982-build-and-review-product-video-storyboards-with-forms-and-manual-cicadas-handoff/).
@@ -72,16 +103,18 @@ editor runs configurable graphs with a host scheduler.
 
 | Concern | Current owner | Boundary or gap |
 | --- | --- | --- |
-| Identity, dependency freshness, approval, publication and shot references | [Axiom](studio.ax) | Functions consume a trusted prior snapshot. Proofs cover the declared decisions, not the accuracy of an illustration. |
+| Identity, dependency freshness, approval, publication and shot references | [Axiom](studio.ax) | Functions consume a trusted prior snapshot. Proofs cover the declared decisions. People assess the accuracy of the illustration. |
 | Flow eligibility, simulated failures, approval lifetime, readiness and charging | [Axiom](flow.ax) and [studio.ax](studio.ax) | The host supplies observed events, attempt counts and receipt counts. |
 | Input and output records | Axiom JSON boundaries and [Rust](bridge.rs) | Axiom checks typed fields and invariants. The host rejects extra brief fields. The generated JSON writer serializes the entire `BoardView` record, including the ordered shot references. |
-| Graph validation and scheduling | [Python](engine.py) | Topological order, graph shape and the next node index are host decisions. These are candidates for verified library functions. |
+| Generation eligibility and artwork review | [Axiom](studio.ax) | The production plan checks the revision and fingerprints. [Python](artwork.py) sends requests and decodes the images. |
+| Flow graph validation and scheduling | [Python](engine.py) | Topological order, graph shape and the next node index are host decisions. These are candidates for verified library functions. |
 | Durable state, HTTP and command dispatch | Python and SQLite | Axiom has file and logging capabilities. It lacks native transaction and HTTP server interfaces. The host is responsible for atomicity and operator access. |
 | Drawing, forms, downloads and prompt text | [Browser](characters.js) | The browser supplies SVG and DOM APIs. Axiom chooses reference identities and revisions. The browser formats prompts and files. |
 
 Run `bash examples/flow/run.sh test` to check both studios. The
 [board tests](test_board.py) compare all seven combinations of edits against an
-independent graph traversal. They also exercise invalid data, stale commands,
+independent graph traversal. They check 400 combinations of production state,
+image evidence and request timing. They also exercise invalid data, stale commands,
 reverts and reopening the database. An optional audit with `--swap-args` reports
 swaps of symmetric inputs, including the two dependency timestamps. These
 survivors still count in the audit.

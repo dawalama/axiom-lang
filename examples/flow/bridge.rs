@@ -5,9 +5,19 @@ use studio::*;
 
 fn board_command(raw: &str) -> Option<Value> {
     let data = parse(raw.as_bytes()).ok()?;
-    let brief = Brief::parse_json_value(&data["brief"]).ok()?;
     let command = data["command"].as_str()?;
     let expected = data["expected"].as_u64()?;
+    if command == "production" {
+        let plan = production(
+            Board::parse_json_value(&data["board"]).ok()?,
+            expected,
+            Artwork::parse_json_value(&data["actual"]).ok()?,
+            Artwork::parse_json_value(&data["reviewed"]).ok()?,
+            Artwork::parse_json_value(&data["accepted"]).ok()?,
+        );
+        return Some(plan.to_json_value());
+    }
+    let brief = Brief::parse_json_value(&data["brief"]).ok()?;
     let b = if command == "create" {
         draft()
     } else {
@@ -52,6 +62,24 @@ fn main() {
         }
         let fields: Vec<_> = line.split_whitespace().collect();
         match fields.as_slice() {
+            ["render", remaining, approved] => {
+                let request = Request {
+                    amount: 1,
+                    remaining: number(remaining),
+                    approved: flag(approved),
+                    cancelled: false,
+                };
+                let rule = Policy {
+                    minimum: 100,
+                    review_at: 0,
+                    attempts: 1,
+                };
+                let advice = Advice {
+                    proceed: false,
+                    confidence: 0,
+                };
+                println!("{:?}", authorize(request, advice, rule));
+            }
             ["resume", waiting, terminal, event] => {
                 let cmd = match *event {
                     "advance" => Command::Advance,

@@ -18,8 +18,9 @@ bash examples/flow/run.sh
 
 Open [127.0.0.1:8190](http://127.0.0.1:8190). The script builds the compiler,
 verifies the rules and starts a local server. Use `--port 8191` to change the
-port. Only the local SQLite outbox receives actions. The examples never send
-money, contact customers, deploy code or call a model.
+port. Only the local SQLite outbox receives actions. Flow templates never send
+money, contact customers, deploy code or call a model. Character Studio offers
+separate, opt-in paid image generation.
 
 - **Preview** runs the draft in memory until it stops or needs an operator.
 - **Step** commits one event. **Run** continues to the next pause or terminal state.
@@ -31,7 +32,8 @@ money, contact customers, deploy code or call a model.
   policy, events and receipts.
 
 For a visual project, open [Character Studio](http://127.0.0.1:8190/characters)
-on the same server. [Its walkthrough](CHARACTERS.md) covers selective rebuilds,
+on the same server. Generate a character from a story, upload artwork or use the offline sample drawing.
+[Its walkthrough](CHARACTERS.md) covers selective rebuilds,
 versioned storyboard references and the [boundary between Axiom and host code](CHARACTERS.md#where-the-code-runs).
 
 ## Try three experiments

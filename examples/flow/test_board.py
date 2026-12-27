@@ -1,4 +1,5 @@
 from itertools import product
+from unittest.mock import patch
 import tempfile
 import unittest
 from pathlib import Path
@@ -65,6 +66,181 @@ class Boards(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.send(cmd, revision=4)
         self.assertEqual(self.s["references"], [dict(asset="", revision=0)] * 3)
+
+    def test_uploaded_image_is_bound_to_approval(self):
+        import base64
+        import hashlib
+
+        self.publish()
+        for marker in (b"one", b"two"):
+            data = b"\xff\xd8\xff" + marker + b"\xff\xd9"
+            brief = dict(BRIEF, image=hashlib.sha256(data).hexdigest())
+            payload = base64.b64encode(data).decode()
+            with self.assertRaises(ValueError):
+                self.send("edit", brief=brief)
+            with self.assertRaises(ValueError):
+                self.send(
+                    "edit", brief=dict(brief, image="0" * 64), portraitData=payload
+                )
+            self.send("edit", brief=brief, portraitData=payload)
+            self.assertFalse(self.s["plan"]["approved"])
+            self.assertFalse(any(self.s["plan"][key] for key in ASSETS))
+            with self.assertRaises(ValueError):
+                self.send("approve", revision=self.s["board"]["revision"] - 1)
+            self.send("approve")
+            with self.assertRaises(ValueError):
+                self.send("build")
+            with patch("artwork.generate", side_effect=[b"sheet", b"story"]):
+                self.send("design", review={})
+                self.send("scene", review=self.s["review"])
+            self.send("build", review=self.s["review"])
+            self.send("publish", review=self.s["review"])
+            self.send("read")
+            self.assertEqual(self.s["portraitData"], payload)
+        self.engine.db.execute("UPDATE portraits SET data=?", (b"damaged",))
+        with self.assertRaisesRegex(ValueError, "mismatched"):
+            self.send("read")
+
+    def portrait(self):
+        import artwork
+
+        data = b"\xff\xd8\xffsample\xff\xd9"
+        self.send(
+            "edit",
+            brief=dict(BRIEF, image=artwork.digest(data)),
+            portraitData=artwork.encode(data),
+        )
+
+    def test_production_action_matrix(self):
+        from boards import ask_board
+
+        # Reach the four phases through the public protocol, then vary evidence
+        # independently of the storage adapter and the browser.
+        phases = [self.s["board"]]
+        for cmd in ("approve", "build", "publish"):
+            self.send(cmd)
+            phases.append(self.s["board"])
+        empty = {"design": "", "scene": ""}
+        sheet = {"design": "a" * 64, "scene": ""}
+        pair = dict(sheet, scene="b" * 64)
+        other = dict(pair, design="c" * 64)
+        orphan = dict(empty, scene=pair["scene"])
+        cases = [empty, sheet, pair, other, orphan]
+        for phase, actual, reviewed, accepted, late in product(
+            range(4), cases, cases, [empty, pair], [False, True]
+        ):
+            board = phases[phase]
+            result = ask_board(
+                self.engine,
+                dict(
+                    command="production",
+                    board=board,
+                    expected=board["revision"] - int(late),
+                    actual=actual,
+                    reviewed=reviewed,
+                    accepted=accepted,
+                ),
+            )
+            actions = set()
+            if not late:
+                if phase == 1 and reviewed == actual:
+                    if actual == empty:
+                        actions = {"design"}
+                    elif actual == sheet:
+                        actions = {"design", "scene"}
+                    elif actual in (pair, other):
+                        actions = {"design", "scene", "discard_scene", "build"}
+                if actual == accepted == pair:
+                    if phase == 2 and reviewed == pair:
+                        actions = {"publish"}
+                    if phase == 3:
+                        actions = {"exportable"}
+            self.assertEqual(
+                {k for k, v in result.items() if v},
+                actions,
+                (phase, actual, reviewed, accepted, late),
+            )
+
+    @patch("artwork.generate", side_effect=[b"sheet", b"shots"])
+    def test_published_art_is_bound_to_accepted_bytes(self, provider):
+        import artwork
+        from boards import PORTRAIT_VERSION
+
+        self.portrait()
+        self.send("approve")
+        for cmd in ("design", "scene", "build", "publish"):
+            self.send(cmd, review=self.s["review"])
+        with self.engine.db:
+            self.engine.db.execute(
+                "UPDATE boards SET snapshot=json_set(snapshot, '$.version', ?)",
+                (PORTRAIT_VERSION,),
+            )
+        self.send("read")
+        self.assertTrue(self.s["production"]["exportable"])
+        with self.engine.db:
+            self.engine.db.execute(
+                "UPDATE artwork SET digest=?,data=? WHERE kind='design'",
+                (artwork.digest(b"other"), b"other"),
+            )
+        with self.assertRaises(ValueError):
+            self.send("read")
+
+    @patch("artwork.generate")
+    def test_render_order_review_and_replacement(self, provider):
+        self.portrait()
+        with self.assertRaises(ValueError):
+            self.send("design", review={})
+        self.send("approve")
+        with self.assertRaises(ValueError):
+            self.send("scene", review={})
+        provider.assert_not_called()
+        provider.side_effect = [b"first", b"scene", b"second", b"replacement"]
+        self.send("design", review={})
+        self.send("scene", review=self.s["review"])
+        self.assertEqual(provider.call_args.args[3][1], b"first")
+        old = self.s["review"]
+        self.send("design", review=old)
+        self.assertNotIn("scene", self.s["artwork"])
+        self.send("scene", review=self.s["review"])
+        with self.assertRaises(ValueError):
+            self.send("build", review=old)
+        self.send("build", review=self.s["review"])
+        self.engine.db.execute("DELETE FROM artwork WHERE kind='scene'")
+        self.engine.db.commit()
+        with self.assertRaises(ValueError):
+            self.send("publish", review=self.s["review"])
+
+    def test_late_render_is_discarded(self):
+        self.portrait()
+        self.send("approve")
+
+        def concurrent_edit(*args):
+            self.send("edit", brief=dict(self.s["brief"], story="A different story"))
+            return b"obsolete"
+
+        with patch("artwork.generate", side_effect=concurrent_edit):
+            with self.assertRaisesRegex(ValueError, "Board changed"):
+                self.send("design", review={})
+        self.assertEqual(
+            self.engine.db.execute("SELECT count(*) FROM artwork").fetchone()[0], 0
+        )
+
+    @patch("artwork.key", return_value="test")
+    @patch("artwork.request_image", side_effect=ValueError("no image"))
+    @patch("artwork.LIMIT", 1)
+    @patch("importlib.util.find_spec", return_value=True)
+    def test_consent_failure_and_budget(self, found, provider, key):
+        self.portrait()
+        self.send("approve")
+        with self.assertRaisesRegex(ValueError, "Confirm"):
+            self.send("design", review={})
+        with self.assertRaisesRegex(ValueError, "no image"):
+            self.send("design", review={}, consent=True)
+        with self.assertRaisesRegex(ValueError, "limit"):
+            self.send("design", review={}, consent=True)
+        self.send("read")
+        self.assertEqual(self.s["artwork"], {})
+        provider.assert_called_once()
 
     def test_dependency_matrix(self):
         # Independent graph traversal, with all nonempty input change combinations.
@@ -133,7 +309,7 @@ class Boards(unittest.TestCase):
 
     def test_source_change_requires_an_allowed_upgrade_and_complete_replay(self):
         import json
-        from unittest.mock import patch
+        from boards import LEGACY_VERSIONS
 
         self.publish()
         key = self.s["id"]
@@ -142,7 +318,16 @@ class Boards(unittest.TestCase):
         self.engine.studio_version = "different"
         with self.assertRaisesRegex(ValueError, "rules changed"):
             self.send("read")
-        with patch("boards.BOARD_VIEW_UPGRADE", (current, "different")):
+        self.engine.studio_version = current
+        for index, version in enumerate(LEGACY_VERSIONS):
+            with db:
+                db.execute(
+                    """UPDATE boards SET snapshot=json_set(snapshot, '$.version', ?)
+                       WHERE id=? AND revision>?""",
+                    (version, key, index),
+                )
+            self.send("read")
+        with self.subTest("history integrity"):
             before = db.total_changes
             self.send("read")
             self.assertEqual(before, db.total_changes)
@@ -162,3 +347,43 @@ class Boards(unittest.TestCase):
                 db.execute("DELETE FROM boards WHERE id=? AND revision=2", (key,))
             with self.assertRaisesRegex(ValueError, "Incomplete"):
                 self.send("read")
+
+
+class BoardContracts(unittest.TestCase):
+    def test_shared_helper_cannot_drop_revision_or_image_check(self):
+        import json
+        import subprocess
+
+        here = Path(__file__).resolve().parent
+        compiler = here.parents[1] / "target/debug/axiomc"
+        source = (here / "studio.ax").read_text()
+        for guard, predicate in (
+            ("    expected == b.revision and ", "expected == b.revision or"),
+            (" or a.image != b.image", "old.image == proposal.image"),
+        ):
+            with self.subTest(guard=guard), tempfile.TemporaryDirectory() as directory:
+                self.assertEqual(source.count(guard), 1)
+                path = Path(directory) / "studio.ax"
+                path.write_text(source.replace(guard, ""))
+                (path.parent / "flow.ax").write_bytes((here / "flow.ax").read_bytes())
+                result = subprocess.run(
+                    [
+                        compiler,
+                        "check",
+                        path,
+                        "--profile=verified-release",
+                        "--format=json",
+                    ],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                errors = json.loads(result.stdout)["diagnostics"]
+                self.assertTrue(
+                    any(
+                        e["category"] == "postcondition_violation"
+                        and predicate in e["expected_predicate"]
+                        for e in errors
+                    ),
+                    errors,
+                )
