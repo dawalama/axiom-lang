@@ -1,0 +1,349 @@
+"use strict";
+const $ = (id) => document.getElementById(id);
+const demo = {
+  name: "Mira Sol",
+  story:
+    "A retired orbital pilot runs the last bookshop on Mars. One morning, a map falls from a book she has never seen before.",
+  hair: 0,
+  suit: 0,
+  mood: 0,
+};
+const choices = ["name", "story", "hair", "suit", "mood"];
+const labels = { portrait: "Portrait", expressions: "Expressions", costume: "Wardrobe", poses: "Poses" };
+const palettes = [
+  ["#ed723c", "#a94328"],
+  ["#1c9e94", "#176061"],
+  ["#8974de", "#554791"],
+  ["#dc4751", "#972e41"],
+];
+const ink = "#1b3440",
+  paper = "#fffbef";
+let snapshot = null,
+  busy = false;
+const brief = () => ({
+  name: $("name").value.trim(),
+  story: $("story").value.trim(),
+  hair: $("hair").selectedIndex,
+  suit: $("suit").selectedIndex,
+  mood: $("mood").selectedIndex,
+});
+const dirty = () => snapshot && choices.some((k) => brief()[k] !== snapshot.brief[k]);
+function setInputs(b) {
+  for (const key of choices)
+    if (typeof b[key] === "string") $(key).value = b[key];
+    else $(key).selectedIndex = b[key];
+}
+const group = (x, y, s, body, rotate = 0) =>
+  `<g transform="translate(${x} ${y}) rotate(${rotate}) scale(${s})">${body}</g>`;
+const star = (x, y, size) =>
+  group(
+    x,
+    y,
+    size,
+    '<path fill="#f3c661" stroke="none" d="M0 -12 Q1 0 10 0 Q1 1 0 12 Q-1 1 -10 0 Q-1 -1 0 -12Z"/>',
+  );
+const txt = (x, y, value, size = 12, fill = ink) =>
+  `<text x="${x}" y="${y}" font-size="${size}" fill="${fill}" font-family="monospace" letter-spacing="1.25" stroke="none" font-weight="bold">${value}</text>`;
+
+// Shapes use only fixed geometry and palette indices. User text is assigned through the DOM.
+function head(hair, expression = 0) {
+  const color = ["#e5e3dd", "#253549", "#ad5130"][hair];
+  const back = [
+    '<circle cx="19" cy="-49" r="24"/><path fill="none" d="M9 -63Q31 -54 28 -40M4 -57Q17 -54 19 -40"/><path d="M-43 6Q-53 -52 0 -50Q54 -50 41 11Z"/>',
+    '<path d="M-51 34Q-48 -52 -8 -54Q49 -64 47 6L54 35Q19 43 -51 34Z"/>',
+    '<path d="M-46 14Q-64 0 -51 -16Q-60 -38 -39 -42Q-35 -64 -13 -55Q4 -74 19 -55Q40 -65 44 -38Q64 -36 52 -10Q62 9 43 21Z"/>',
+  ][hair];
+  const fringe = [
+    "M-42 2Q-50 -50 -2 -48Q45 -54 42 3Q10 -3 1 -29Q-4 -12 -42 2Z",
+    "M-43 0Q-37 -54 -3 -50Q44 -53 43 0L34 -13L14 -14L9 -23L7 -14L-28 -14Z",
+    "M-43 2Q-54 -21 -34 -29Q-22 -52 -3 -37Q14 -52 28 -32Q51 -33 43 1Q30 0 26 -15Q17 -5 5 -18Q-6 -6 -16 -15Q-20 -4 -32 -11Z",
+  ][hair];
+  const brows = [
+    "M-29 -6Q-21 -12 -13 -7M12 -9Q22 -17 28 -10",
+    "M-29 -10L-12 -5M12 -5L29 -10",
+    "M-28 -8Q-21 -15 -12 -9M12 -9Q21 -15 28 -8",
+    "M-28 -11Q-20 -17 -12 -12M12 -11Q20 -17 28 -12",
+  ][expression];
+  const mouth = [
+    "M-9 26Q0 33 10 23",
+    "M-8 27Q0 24 8 27",
+    "M-12 23Q0 45 13 22Z",
+    "M-5 29Q-6 21 0 21Q7 21 5 29Z",
+  ][expression];
+  return `<g fill="${color}">${back}</g>
+ <g fill="#bf7354"><circle cx="-39" cy="12" r="9"/><circle cx="39" cy="12" r="9"/></g>
+ <path fill="#e6a77a" d="M-39 -7Q-35 -39 0 -39Q38 -40 39 -6L36 16Q33 40 2 46Q-33 43 -37 13Z"/>
+ <path fill="${color}" d="${fringe}"/>
+ <path fill="none" d="${brows}"/>
+ <path fill="#c87954" stroke-width="1.6" d="M1 7L-4 17L3 18"/>
+ <path fill="${expression > 1 ? ink : "none"}" d="${mouth}"/>
+ <g fill="none" stroke-width="3"><circle cx="-20" cy="6" r="14"/><circle cx="20" cy="6" r="14"/><path d="M-6 4Q0 0 6 4M34 4L41 0M-34 4L-41 0"/></g>
+ ${expression === 2 ? '<path fill="none" d="M-26 8Q-21 -1 -15 8M15 8Q21 -1 26 8"/>' : '<g stroke="none" fill="#172e39"><ellipse cx="-19" cy="6" rx="3" ry="5"/><ellipse cx="21" cy="6" rx="3" ry="5"/></g>'}
+ <path stroke="#ae6248" stroke-width="1.5" d="M-31 21l5 3m51 0l6 -3"/>
+ <g fill="#f7cc64"><circle cx="-41" cy="21" r="4"/><circle cx="41" cy="21" r="4"/></g>`;
+}
+function uniform(suit, pose = 0) {
+  const [main, shade] = palettes[suit];
+  const legs =
+    pose === 1 ? "M-14 80L-29 112L-48 139M14 80L36 106L44 140" : "M-14 80L-18 141M14 80L20 141";
+  const arms = [
+    "M-31 23L-46 55L-42 74M31 23L46 55L42 74",
+    "M-31 23L-49 38L-63 21M31 23L51 49L36 67",
+    "M-31 23L-50 46L-31 63M31 23L56 9L63 -19",
+  ][pose];
+  return `<path d="${legs}" stroke-width="30"/><path d="${legs}" stroke-width="20" stroke="#476277"/>
+ <path stroke-width="19" d="${pose === 1 ? "M-48 142h-9M44 142h9" : "M-18 143h-9M20 143h9"}"/>
+ <path d="${arms}" stroke-width="28" fill="none"/><path d="${arms}" stroke-width="20" stroke="${main}" fill="none"/>
+ <path fill="${main}" d="M-24 6Q-40 10 -35 38L-29 82H29L35 38Q40 10 24 6Z"/>
+ <path fill="${shade}" stroke="none" d="M-27 75H27L31 24Q25 67 -28 64Z"/>
+ <path fill="${paper}" d="M-30 6Q0 -9 30 6L25 21Q0 30 -25 21Z"/>
+ <path fill="none" d="M0 25V77"/><path fill="#f5c353" d="M-27 36H-7V52H-27Z"/>
+ <circle cx="17" cy="41" r="9" fill="${paper}"/><path d="M12 44L17 36L22 44" fill="#5f92a7"/>
+ <rect x="-31" y="72" width="62" height="12" rx="4" fill="${ink}"/>
+ <rect x="-10" y="70" width="20" height="16" rx="3" fill="#f5c353"/>`;
+}
+function drawing(b, k) {
+  if (k === "portrait")
+    return `<circle cx="180" cy="135" r="101" fill="#f5cd73" stroke="none"/>
+ <path fill="#f4ebd7" d="M66 280Q70 216 146 198L211 198Q290 214 295 280Z"/><path fill="#426976" d="M112 208L139 199L181 237L220 199L247 208L201 280H161Z"/>
+ ${group(180, 136, 1.64, head(b.hair))}${star(48, 107, 1.2)}${star(296, 57, 0.9)}${star(313, 163, 1.4)}`;
+  if (k === "expressions")
+    return [
+      [0, 3, 1],
+      [1, 0, 3],
+      [2, 3, 0],
+    ][b.mood]
+      .map(
+        (e, i) =>
+          group(96 + 174 * i, 129, 1.23, head(b.hair, e)) +
+          txt(55 + 174 * i, 220, ["AT REST", "FOCUSED", "DELIGHT", "SURPRISE"][e]),
+      )
+      .join("");
+  if (k === "costume")
+    return (
+      group(104, 66, 1.15, uniform(b.suit)) +
+      palettes[b.suit]
+        .concat([ink, "#f5c353"])
+        .map(
+          (c, i) =>
+            `<rect x="218" y="${53 + i * 42}" width="31" height="31" rx="7" stroke="none" fill="${c}"/>` +
+            txt(262, 74 + i * 42, c.toUpperCase()),
+        )
+        .join("")
+    );
+  return [0, 1, 2]
+    .map((i) =>
+      group(
+        98 + i * 173,
+        100,
+        0.9,
+        uniform(b.suit, i) + group(0, -27, 0.76, head(b.hair), [0, -9, 8][i]),
+      ),
+    )
+    .join("");
+}
+function paint() {
+  const b = brief(),
+    preview = !snapshot || dirty();
+  const fragments = Object.keys(labels).map((k, i) => {
+    const stamp = snapshot?.board[k],
+      recipe = preview || !stamp ? b : snapshot.recipes[stamp];
+    const status = preview || !stamp ? "PREVIEW" : snapshot.plan[k] ? "V" + stamp : "STALE · V" + stamp;
+    const w = i % 2 ? 544 : 360,
+      h = i < 2 ? 280 : 260;
+    return group(
+      i % 2 ? 392 : 16,
+      i < 2 ? 66 : 362,
+      1,
+      `<svg width="${w}" height="${h}" overflow="hidden">
+  <rect width="${w}" height="${h}" fill="${["#254c56", "#fffaf0", "#f9e4c3", "#d6e8df"][i]}" stroke="none"/>
+  ${drawing(recipe, k)}
+  ${txt(16, 24, "0" + (i + 1) + "  " + labels[k].toUpperCase(), 12, i ? ink : paper)}
+  ${txt(w - 110, 24, status, 11, i ? ink : paper)}</svg>`,
+    );
+  });
+  $("art").innerHTML =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 952 640" role="img" aria-label="Character reference sheet" stroke="${ink}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"><desc></desc>
+ <rect width="952" height="640" fill="#edece2" stroke="none"/>
+ ${txt(19, 39, "", 21)}${txt(645, 36, "AXIOM  /  CHARACTER REFERENCE", 14)}
+ ${fragments.join("")}</svg>`;
+  $("art").querySelector("text").textContent = b.name.slice(0, 38);
+  $("art").querySelector("desc").textContent = b.story;
+}
+function shots() {
+  const tasks = [
+    [
+      "Wide · establish",
+      "Introduce the setting in a wide frame. Show the full silhouette and a clear starting action.",
+    ],
+    [
+      "Close · reaction",
+      "Cut to a close reaction at the turning point. Keep the lighting direction consistent.",
+    ],
+    [
+      "Medium · resolve",
+      "Return to a medium portrait as the character makes a decision. Leave space for the next scene.",
+    ],
+  ];
+  return tasks.map(([title, instruction], i) => ({
+    title,
+    reference: snapshot.references[i].asset,
+    revision: snapshot.references[i].revision,
+    prompt:
+      snapshot.brief.name +
+      " — " +
+      snapshot.brief.story +
+      " " +
+      instruction +
+      " Use the attached reference sheet for identity and wardrobe.",
+  }));
+}
+function render() {
+  const p = snapshot?.plan,
+    b = snapshot?.board,
+    edited = dirty();
+  const stale = Object.keys(labels).filter((k) => !p?.[k]);
+  const ready = p?.exportable && !edited;
+  $("title").textContent = brief().name || "Character board";
+  $("state").textContent = !snapshot
+    ? "Preview"
+    : edited
+      ? "Unsaved changes"
+      : (ready ? "Published" : "Revision") + " · " + b.revision;
+  const [action, title, guide] = !snapshot
+    ? ["create", "Save brief", "Create a draft to start identity review. These drawings are previews."]
+    : edited
+      ? [
+          "edit",
+          "Apply changes",
+          "Previewing your edits. Apply to see which saved assets need a rebuild.",
+        ]
+      : !p.approved
+        ? ["approve", "Approve identity", "Confirm the name, story and hair before building assets."]
+        : p.build
+          ? [
+              "build",
+              "Build " + stale.length + (stale.length === 1 ? " asset" : " assets"),
+              "Build only the missing or stale recipes. Current assets keep their original version.",
+            ]
+          : p.publish
+            ? [
+                "publish",
+                "Publish board",
+                "Review the sheet. Publishing unlocks local exports and three shot prompts.",
+              ]
+            : ["", "Published", "Edit a style choice to explore how a change flows through the board."];
+  $("next").dataset.action = action;
+  $("next").textContent = title;
+  $("guide").textContent = guide;
+  $("next").disabled = busy || !action;
+  $("svg").disabled = busy || !ready;
+  $("shots").hidden = !ready;
+  $("undo").disabled = busy;
+  $("saved").disabled = busy;
+  $("new").disabled = busy;
+  for (const id of choices) $(id).disabled = busy;
+  $("refs").replaceChildren();
+  for (const [key, label] of Object.entries(labels)) {
+    const card = document.createElement("div"),
+      sub = document.createElement("small");
+    const stamp = b?.[key];
+    card.textContent = label;
+    card.classList.toggle("stale", !!stamp && !p?.[key]);
+    sub.textContent = !stamp ? "Not built" : (p[key] ? "Current" : "Stale") + " · v" + stamp;
+    card.append(sub);
+    $("refs").append(card);
+  }
+  if (ready) {
+    const list = $("shots").querySelector("ol");
+    list.replaceChildren();
+    for (const shot of shots()) {
+      const li = document.createElement("li"),
+        heading = document.createElement("b"),
+        body = document.createElement("p");
+      heading.textContent = shot.title + " · " + shot.reference + " v" + shot.revision;
+      body.textContent = shot.prompt;
+      li.append(heading, body);
+      list.append(li);
+    }
+  }
+  paint();
+}
+async function api(command, args = {}) {
+  const response = await fetch("/api", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Flow": document.querySelector("meta[name=flow]").content,
+    },
+    body: JSON.stringify({ op: "board", command, ...args }),
+  });
+  const result = await response.json();
+  if (!response.ok) throw Error(result.error || "Request failed");
+  return result;
+}
+async function load(command, id) {
+  if (busy) return;
+  busy = true;
+  render();
+  $("error").textContent = "";
+  try {
+    if (command) {
+      snapshot = await api(command, { id, revision: snapshot?.board.revision, brief: brief() });
+      setInputs(snapshot.brief);
+    }
+    const projects = await api("list");
+    $("saved").replaceChildren(new Option("Saved boards", ""));
+    for (const s of projects) $("saved").add(new Option(s.name + " · r" + s.revision, s.id));
+  } catch (e) {
+    $("error").textContent = e.message;
+  } finally {
+    busy = false;
+    render();
+  }
+}
+function download(text, type, ext) {
+  if (!snapshot?.plan.exportable || dirty()) return;
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([text], { type }));
+  link.download = "board-" + snapshot.id + "-r" + snapshot.board.revision + ext;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+$("svg").onclick = () =>
+  download(new XMLSerializer().serializeToString($("art").firstElementChild), "image/svg+xml", ".svg");
+$("packet").onclick = () =>
+  download(
+    JSON.stringify(
+      {
+        id: snapshot.id,
+        revision: snapshot.board.revision,
+        brief: snapshot.brief,
+        assets: snapshot.board,
+        shots: shots(),
+      },
+      null,
+      2,
+    ),
+    "application/json",
+    ".json",
+  );
+$("next").onclick = () => load($("next").dataset.action, snapshot?.id);
+$("saved").onchange = () => {
+  if ($("saved").value) load("read", $("saved").value);
+};
+$("new").onclick = () => {
+  snapshot = null;
+  $("saved").value = "";
+  setInputs(demo);
+  $("error").textContent = "";
+  render();
+};
+$("undo").onclick = () => {
+  setInputs(snapshot?.brief || demo);
+  $("error").textContent = "";
+  render();
+};
+for (const key of choices) $(key).oninput = render;
+setInputs(demo);
+load();

@@ -30,6 +30,10 @@ money, contact customers, deploy code or call a model.
   budget. **Saved runs** reopens a snapshot. **Export JSON** includes inputs,
   policy, events and receipts.
 
+For a visual project, open [Character Studio](http://127.0.0.1:8190/characters)
+on the same server. [Its walkthrough](CHARACTERS.md) covers selective rebuilds,
+versioned storyboard references and the [boundary between Axiom and host code](CHARACTERS.md#where-the-code-runs).
+
 ## Try three experiments
 
 | Workflow | Change | Expected result |

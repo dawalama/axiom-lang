@@ -1,0 +1,168 @@
+import "flow.ax";
+
+// Dependency stamps share a monotone revision clock. Zero means absent.
+pub fn current_asset(stamp: U64, source: U64, parent: U64) -> Bool =
+    stamp > 0 and stamp >= source and stamp >= parent;
+
+@boundary(json)
+struct Brief { name: Str, story: Str, hair: U64, suit: U64, mood: U64 }
+    invariant (utf8_len(self.name) > 0 and utf8_len(self.name) <= 80 and
+        utf8_len(self.story) > 0 and utf8_len(self.story) <= 480 and
+        self.hair <= 2 and self.suit <= 3 and self.mood <= 2)
+
+@boundary(json)
+struct Board {
+    revision: U64, identity: U64, wardrobe: U64, direction: U64,
+    approved: U64, portrait: U64, expressions: U64, costume: U64, poses: U64, published: U64
+}
+
+pub fn draft() -> Board
+    ensures (result.revision == 1 and result.identity == 1 and result.wardrobe == 1 and result.direction == 1)
+    ensures (result.approved == 0 and result.portrait == 0 and result.expressions == 0)
+    ensures (result.costume == 0 and result.poses == 0 and result.published == 0)
+{
+    return Board { revision: 1, identity: 1, wardrobe: 1, direction: 1, approved: 0,
+        portrait: 0, expressions: 0, costume: 0, poses: 0, published: 0 };
+}
+
+fn changed(a: Brief, b: Brief) -> Bool =
+    a.name != b.name or a.story != b.story or a.hair != b.hair;
+
+fn locked(b: Board) -> Bool = b.identity > 0 and b.approved == b.identity;
+fn face_ok(b: Board) -> Bool = current_asset(b.portrait, b.identity, 0);
+fn sheet_ok(b: Board) -> Bool = face_ok(b) and current_asset(b.expressions, b.direction, b.portrait);
+fn suit_ok(b: Board) -> Bool = current_asset(b.costume, b.wardrobe, 0);
+fn poses_ok(b: Board) -> Bool = face_ok(b) and suit_ok(b) and current_asset(b.poses, b.portrait, b.costume);
+fn complete(b: Board) -> Bool = face_ok(b) and sheet_ok(b) and suit_ok(b) and poses_ok(b);
+
+struct Plan {
+    approved: Bool, portrait: Bool, expressions: Bool, costume: Bool, poses: Bool,
+    build: Bool, publish: Bool, exportable: Bool
+}
+
+pub fn inspect_board(b: Board) -> Plan
+    ensures (result.approved == locked(b))
+    ensures (result.portrait == face_ok(b) and result.expressions == sheet_ok(b))
+    ensures (result.costume == suit_ok(b) and result.poses == poses_ok(b))
+    ensures (result.build == (locked(b) and not complete(b)))
+    ensures (result.publish == (locked(b) and complete(b) and b.published != b.revision))
+    ensures (result.exportable == (locked(b) and complete(b) and b.published == b.revision))
+{
+    return Plan { approved: locked(b), portrait: face_ok(b), expressions: sheet_ok(b),
+        costume: suit_ok(b), poses: poses_ok(b), build: locked(b) and not complete(b),
+        publish: locked(b) and complete(b) and b.published != b.revision,
+        exportable: locked(b) and complete(b) and b.published == b.revision };
+}
+
+enum Operation { Edit, Approve, Build, Publish }
+
+// Non-edit commands cannot smuggle in a different brief.
+fn permitted(b: Board, old: Brief, proposal: Brief, op: Operation, expected: U64) -> Bool =
+    expected == b.revision and b.revision < 9007199254740991 and
+    (if (changed(old, proposal) or old.suit != proposal.suit or old.mood != proposal.mood) {
+        op == Operation::Edit
+    } else {
+        (op == Operation::Approve and not locked(b)) or
+        (op == Operation::Build and locked(b) and not complete(b)) or
+        (op == Operation::Publish and locked(b) and complete(b) and b.published != b.revision)
+    });
+
+fn stamp(previous: U64, next: U64, update: Bool) -> U64 =
+    if (update) { next } else { previous };
+
+// The complete recipe batch commits at one revision, so a changed parent
+// and all regenerated children share a timestamp.
+pub fn advance_board(b: Board, old: Brief, proposal: Brief, op: Operation, expected: U64) -> Board
+    ensures (result.revision == if (permitted(b, old, proposal, op, expected)) { b.revision + 1 } else { b.revision })
+    ensures (result.identity == stamp(b.identity, result.revision, result.revision != b.revision and changed(old, proposal)))
+    ensures (result.wardrobe == stamp(b.wardrobe, result.revision, result.revision != b.revision and old.suit != proposal.suit))
+    ensures (result.direction == stamp(b.direction, result.revision, result.revision != b.revision and old.mood != proposal.mood))
+    ensures (result.approved == stamp(b.approved, b.identity, result.revision != b.revision and op == Operation::Approve))
+    ensures (result.portrait == stamp(b.portrait, result.revision, result.revision != b.revision and op == Operation::Build and not face_ok(b)))
+    ensures (result.expressions == stamp(b.expressions, result.revision, result.revision != b.revision and op == Operation::Build and not sheet_ok(b)))
+    ensures (result.costume == stamp(b.costume, result.revision, result.revision != b.revision and op == Operation::Build and not suit_ok(b)))
+    ensures (result.poses == stamp(b.poses, result.revision, result.revision != b.revision and op == Operation::Build and not poses_ok(b)))
+    ensures (result.published == stamp(b.published, result.revision, result.revision != b.revision and op == Operation::Publish))
+    ensures (result.published == b.published or (locked(b) and complete(b)))
+{
+    if (not permitted(b, old, proposal, op, expected)) { return b; }
+    let next = b.revision + 1;
+    let build = op == Operation::Build;
+    return Board {
+        revision: next,
+        identity: stamp(b.identity, next, changed(old, proposal)),
+        wardrobe: stamp(b.wardrobe, next, old.suit != proposal.suit),
+        direction: stamp(b.direction, next, old.mood != proposal.mood),
+        approved: stamp(b.approved, b.identity, op == Operation::Approve),
+        portrait: stamp(b.portrait, next, build and not face_ok(b)),
+        expressions: stamp(b.expressions, next, build and not sheet_ok(b)),
+        costume: stamp(b.costume, next, build and not suit_ok(b)),
+        poses: stamp(b.poses, next, build and not poses_ok(b)),
+        published: stamp(b.published, next, op == Operation::Publish)
+    };
+}
+
+@test
+fn late_publish() -> Unit {
+    let brief = Brief { name: "Mira", story: "Pilot", hair: 0, suit: 0, mood: 1 };
+    let b = advance_board(draft(), brief, brief, Operation::Approve, 1);
+    let made = advance_board(b, brief, brief, Operation::Build, 2);
+    let late = advance_board(made, brief, brief, Operation::Publish, 2);
+    assert(late.revision == 3 and late.published == 0);
+    return ();
+}
+
+// The connector reports its attempt count. The simulator makes the first
+// failures attempts fail. Advice counts only after the suggestion node ran.
+pub fn eligible_hint(observed: Bool, proceed: Bool) -> Bool = observed and proceed;
+pub fn simulated_success(used: U64, failures: U64) -> Bool = used >= failures;
+
+pub fn retain_approval(granted: Bool, outcome: Outcome) -> Bool =
+    granted and outcome == Outcome::Retry;
+
+// Each shot uses one primary reference. An unpublished board, an old
+// revision or an unknown shot has no usable reference.
+pub fn shot_reference(b: Board, expected: U64, shot: U64) -> U64
+    ensures (result == if (expected == b.revision and locked(b) and complete(b) and b.published == b.revision) {
+        if (shot == 1) { b.poses } else { if (shot == 2) { b.expressions } else {
+            if (shot == 3) { b.portrait } else { 0 }
+        } }
+    } else { 0 })
+{
+    let plan = inspect_board(b);
+    if (not plan.exportable or expected != b.revision) { return 0; }
+    if (shot == 1) { return b.poses; }
+    if (shot == 2) { return b.expressions; }
+    if (shot == 3) { return b.portrait; }
+    return 0;
+}
+
+// Ship the asset name together with its revision. A renderer need not
+// reproduce the mapping between shots and reference types.
+struct Shot { asset: Str, revision: U64 }
+
+pub fn shot_binding(b: Board, expected: U64, shot: U64) -> Shot
+    ensures (result.revision == shot_reference(b, expected, shot))
+    ensures ((result.asset == "") == (result.revision == 0))
+    ensures (result.revision == 0 or (shot == 1 and result.asset == "poses") or
+        (shot == 2 and result.asset == "expressions") or (shot == 3 and result.asset == "portrait"))
+{
+    let rev = shot_reference(b, expected, shot);
+    if (rev == 0) { return Shot { asset: "", revision: 0 }; }
+    if (shot == 1) { return Shot { asset: "poses", revision: rev }; }
+    if (shot == 2) { return Shot { asset: "expressions", revision: rev }; }
+    return Shot { asset: "portrait", revision: rev };
+}
+
+@test
+fn superseded_shot() -> Unit {
+    let brief = Brief { name: "Mira", story: "Pilot", hair: 0, suit: 0, mood: 1 };
+    let b = advance_board(draft(), brief, brief, Operation::Approve, 1);
+    let made = advance_board(b, brief, brief, Operation::Build, 2);
+    let live = advance_board(made, brief, brief, Operation::Publish, 3);
+    let current = shot_binding(live, 4, 2);
+    let obsolete = shot_binding(live, 3, 2);
+    assert(current.asset == "expressions" and current.revision == 3);
+    assert(obsolete.revision == 0 and obsolete.asset == "");
+    return ();
+}

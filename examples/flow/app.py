@@ -7,6 +7,7 @@ import secrets
 import sqlite3
 import sys
 
+import boards
 from engine import BUILD, HERE, Engine, TEMPLATES, require
 
 
@@ -19,6 +20,8 @@ def unique(pairs):
 def dispatch(engine, request):
     require(type(request) is dict, "Expected an object")
     kind = request.get("op")
+    if kind == "board":
+        return boards.handle(engine, request)
     if kind == "list":
         return dict(templates=TEMPLATES, recent=engine.recent())
     if kind == "preview":
@@ -68,6 +71,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         paths = {
             "/": ("studio.html", "text/html"),
+            "/characters": ("characters.html", "text/html"),
+            "/characters.js": ("characters.js", "text/javascript"),
             "/studio.js": ("studio.js", "text/javascript"),
         }
         if self.headers.get("Host") != self.server.host or self.path not in paths:

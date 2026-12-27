@@ -10,7 +10,7 @@ import uuid
 
 HERE = Path(__file__).resolve().parent
 BUILD = HERE.parents[1] / "target/flow"
-BINARY = BUILD / "core/target/debug/flow"
+BINARY = BUILD / "studio/target/debug/studio"
 TEMPLATES = {
     p.stem: json.loads(p.read_text())
     for p in sorted((HERE / "workflows").glob("*.json"))
@@ -117,12 +117,18 @@ def validate(data, nodes, policy):
 class Engine:
     def __init__(self, path):
         self.version = hashlib.sha256((HERE / "flow.ax").read_bytes()).hexdigest()
-        manifest = json.loads((BUILD / "core/axiom.manifest.json").read_text())
+        manifest = json.loads((BUILD / "studio/axiom.manifest.json").read_text())
+        self.studio_version = hashlib.sha256(
+            (HERE / "studio.ax").read_bytes()
+        ).hexdigest()
+        sources = {
+            Path(item["path"]).name: item["sha256"] for item in manifest["sources"]
+        }
         proof = manifest["verification"]
         require(
             manifest["profile"] == "verified-release"
-            and len(manifest["sources"]) == 1
-            and manifest["sources"][0]["sha256"] == self.version
+            and len(manifest["sources"]) == 2
+            and sources == {"flow.ax": self.version, "studio.ax": self.studio_version}
             and proof["proved"] > 0
             and proof["failed"] == proof["unknown"] == 0,
             "Rebuild with run.sh",
@@ -134,6 +140,8 @@ class Engine:
                 PRIMARY KEY(run, revision));
             CREATE TABLE IF NOT EXISTS outbox(run TEXT, action TEXT, amount INTEGER, label TEXT,
                 PRIMARY KEY(run, action));
+            CREATE TABLE IF NOT EXISTS boards(id TEXT, revision INTEGER, snapshot TEXT NOT NULL,
+                PRIMARY KEY(id, revision));
         """)
         self.worker = subprocess.Popen(
             [BINARY], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
@@ -297,23 +305,26 @@ class Engine:
             )
         if kind not in ("route", "action"):
             return "Done", node["label"], False
-        fast, outcome, balance, attempts = self.ask(
+        fast, outcome, balance, attempts, retained = self.ask(
             "step",
             data["amount"],
             s["remaining"],
             s["approved"],
-            s["advised"] and hint["route"] == "proceed",
+            s["advised"],
+            hint["route"] == "proceed",
             hint["confidence"],
             policy["minimum"],
             policy["review_at"],
             policy["attempts"],
             s["attempts"],
-            s["attempts"] >= data["failures"],
+            data["failures"],
             False,
         )
         if kind == "route":
             return "Done", "Fast path" if fast == "1" else "Manual path", fast == "1"
-        s.update(remaining=int(balance), attempts=int(attempts))
+        s.update(
+            remaining=int(balance), attempts=int(attempts), approved=retained == "1"
+        )
         label = policy["actions"][node["id"]]
         if outcome == "Recorded":
             self.db.execute(

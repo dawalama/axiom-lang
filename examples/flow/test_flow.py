@@ -140,7 +140,20 @@ class FlowTests(unittest.TestCase):
             range(2),
             range(3),
         ):
-            row = (cost, budget, grant, yes, score, 90, 500, 3, used, ok, stop)
+            row = (
+                cost,
+                budget,
+                grant,
+                1,
+                yes,
+                score,
+                90,
+                500,
+                3,
+                used,
+                0 if ok else 3,
+                stop,
+            )
             result = self.e.ask("step", *row)
             fast = yes and score in range(90, 101) and cost < 500
             if stop or cost > budget:
@@ -158,6 +171,7 @@ class FlowTests(unittest.TestCase):
                 outcome,
                 str(budget - charged),
                 str(used + attempt),
+                str(int(grant and outcome == "Retry")),
             ]
             self.assertEqual(result, expected, row)
 
