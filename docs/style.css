@@ -1,12 +1,12 @@
 :root {
-  --bg: #0b0e14;
-  --bg-elevated: #121722;
-  --bg-card: #161c2a;
-  --bg-code: #0d111a;
-  --border: #252f44;
-  --border-bright: #364566;
-  --text: #e6ecf5;
-  --muted: #a8b6d0;
+  --bg: #0f1115;
+  --bg-elevated: #15181e;
+  --bg-card: #191d24;
+  --bg-code: #111318;
+  --border: #262b34;
+  --border-bright: #383f4d;
+  --text: #eceef2;
+  --muted: #9ca3af;
   --accent: #6ee7b7;
   --accent-2: #60a5fa;
   --accent-3: #c084fc;
@@ -30,12 +30,7 @@ html {
 body {
   margin: 0;
   overflow-x: clip;
-  background-image:
-    radial-gradient(circle at 15% 10%, rgba(192, 132, 252, 0.12), transparent 38%),
-    radial-gradient(circle at 85% 18%, rgba(110, 231, 183, 0.10), transparent 40%),
-    linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+  background: var(--bg);
 }
 
 a { color: var(--accent-2); text-decoration: none; }
@@ -46,7 +41,7 @@ header {
   top: 0;
   z-index: 50;
   backdrop-filter: blur(12px);
-  background: rgba(11, 14, 20, 0.85);
+  background: rgba(15, 17, 21, 0.88);
   border-bottom: 1px solid var(--border);
 }
 
@@ -79,7 +74,7 @@ header {
   height: 28px;
   border-radius: 8px;
   background: linear-gradient(135deg, var(--accent-3), var(--accent));
-  color: #0b0e14;
+  color: var(--bg);
   font-family: var(--mono);
   font-weight: 800;
   font-size: 0.9rem;
@@ -176,9 +171,9 @@ h3 {
   margin-top: 12px;
   padding: 34px;
   border-radius: 20px;
-  background: linear-gradient(180deg, rgba(22, 28, 42, 0.85), rgba(13, 17, 26, 0.92));
+  background: var(--bg-elevated);
   border: 1px solid var(--border);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
 }
 
 .equation {
@@ -241,7 +236,7 @@ h3 {
 .stage:hover, .stage.active {
   transform: translateY(-2px);
   border-color: var(--accent-2);
-  background: #1a2234;
+  background: #20252e;
 }
 .stage-num { font-family: var(--mono); font-size: 0.72rem; color: var(--accent-2); }
 .stage-title { font-weight: 600; font-size: 0.92rem; margin-top: 2px; }
@@ -287,7 +282,7 @@ h3 {
 }
 .tab-btn:hover { color: var(--text); border-color: var(--border-bright); }
 .tab-btn[aria-pressed="true"] {
-  color: #0b0e14;
+  color: var(--bg);
   background: var(--accent);
   border-color: var(--accent);
   font-weight: 700;
@@ -343,7 +338,7 @@ h3 {
 
 .lab-caption {
   padding: 14px 18px;
-  background: rgba(13, 17, 26, 0.65);
+  background: rgba(17, 19, 24, 0.72);
   border-top: 1px solid var(--border);
   font-size: 0.9rem;
   color: var(--muted);
@@ -516,7 +511,7 @@ summary { cursor: pointer; color: var(--accent-2); }
 .btn:hover { text-decoration: none; transform: translateY(-1px); }
 .btn-primary {
   background: var(--accent);
-  color: #0b0e14;
+  color: var(--bg);
   border-color: var(--accent);
 }
 .btn-primary:hover { opacity: 0.92; }
