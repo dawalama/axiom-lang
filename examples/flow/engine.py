@@ -329,10 +329,22 @@ class Engine:
             required = kind in ("action", "end")
             sequence = policy["sequence"]
             expected = sequence.index(node["id"]) if kind == "action" else len(sequence)
-            (recorded,) = self.db.execute(
-                "SELECT count(*) FROM outbox WHERE run=?", (s["id"],)
-            ).fetchone()
-            (ready,) = self.ask("inputs", required, expected, recorded, *edges)
+            receipts = []
+            if required:
+                receipts = self.db.execute(
+                    "SELECT action,amount,label FROM outbox WHERE run=? ORDER BY rowid",
+                    (s["id"],),
+                ).fetchall()
+                if len(receipts) == expected and receipts != [
+                    (action, data["amount"], policy["actions"][action])
+                    for action in sequence[:expected]
+                ]:
+                    return (
+                        "Failed",
+                        "Receipts differ from the required action sequence",
+                        False,
+                    )
+            (ready,) = self.ask("inputs", required, expected, len(receipts), *edges)
             if ready == "Block":
                 return "Failed", "Required action or dependency missing", False
             if ready == "Skip":

@@ -114,6 +114,94 @@ class FlowTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.start(advice={**hint, **edit})
 
+    def test_receipt_prefix_before_production_and_completion(self):
+        for change in (
+            "UPDATE outbox SET action='other' WHERE action='stage'",
+            "UPDATE outbox SET amount=0 WHERE action='stage'",
+            "UPDATE outbox SET label='Other' WHERE action='stage'",
+            "DELETE FROM outbox WHERE action='stage'",
+        ):
+            self.start("release", failures=0)
+            while self.s["index"] < 5:
+                self.step()
+            with self.e.db:
+                self.e.db.execute(change + " AND run=?", (self.s["id"],))
+            self.step()
+            self.assertEqual(self.s["status"], "Failed")
+            self.assertEqual(self.s["remaining"], 70)
+        self.start("release", failures=0)
+        while self.s["index"] < 6:
+            self.step()
+        with self.e.db:
+            self.e.db.execute(
+                "UPDATE outbox SET rowid=-1 WHERE action='ship' AND run=?",
+                (self.s["id"],),
+            )
+        self.step()
+        self.assertEqual(self.s["status"], "Failed")
+
+    def test_compare_preserves_pending_approval_retry_and_receipts(self):
+        from app import dispatch
+        import replay
+
+        self.start("release", amount=40)
+        self.assertEqual(self.run_until_pause(), "Waiting")
+        self.step("approve")
+        self.assertTrue(self.s["approved"])
+        nodes = copy.deepcopy(self.s["nodes"])
+        nodes.insert(5, dict(id="report", kind="note", label="Report", after=["stage"]))
+        nodes[6]["after"] = ["report"]
+        request = dict(
+            op="compare", id=self.s["id"], revision=self.s["revision"], nodes=nodes
+        )
+        report = dispatch(self.e, request)
+        self.assertEqual(report["status"], "compatible")
+        self.assertEqual(
+            [(d["action"], d["status"]) for d in report["future"]["decisions"]],
+            [
+                ("stage", "Done"),
+                ("ship", "Waiting"),
+                ("ship", "Retry"),
+                ("ship", "Done"),
+            ],
+        )
+        self.assertEqual(self.e.read(self.s["id"]), self.s)
+        self.step()
+        with self.assertRaisesRegex(ValueError, "Reload"):
+            dispatch(self.e, request)
+        self.assertEqual(replay.compare(self.s, nodes)["receipts"], 1)
+        nodes[4]["label"] = "Different request"
+        self.assertEqual(replay.compare(self.s, nodes)["field"], "history")
+        damaged = copy.deepcopy(self.s)
+        damaged["outbox"][0]["action"] = "ship"
+        with self.assertRaisesRegex(ValueError, "outbox"):
+            replay.compare(damaged, self.s["nodes"])
+        self.assertEqual(self.e.read(self.s["id"]), self.s)
+
+    def test_compare_detects_lost_review_and_invalid_order(self):
+        import replay
+
+        self.start("release", failures=0)
+        self.step()
+        nodes = copy.deepcopy(self.s["nodes"])
+        nodes[1]["kind"] = "note"
+        result = replay.compare(self.s, nodes)
+        self.assertEqual(result["field"], "decision")
+        self.assertEqual(
+            (result["before"]["status"], result["after"]["status"]), ("Done", "Waiting")
+        )
+        self.start("release", nodes=nodes, failures=0)
+        self.step()
+        restored = replay.compare(self.s, TEMPLATES["release"]["nodes"])
+        self.assertEqual(
+            (restored["before"]["status"], restored["after"]["status"]),
+            ("Waiting", "Done"),
+        )
+        nodes[4]["id"], nodes[5]["id"] = "ship", "stage"
+        nodes[5]["after"], nodes[6]["after"] = ["ship"], ["stage"]
+        with self.assertRaisesRegex(ValueError, "order"):
+            replay.compare(self.s, nodes)
+
     def test_transaction_rollback(self):
         self.start(amount=499)
         while self.s["nodes"][self.s["index"]]["kind"] != "action":

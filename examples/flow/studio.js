@@ -159,7 +159,7 @@ function render() {
   put("ref", state ? "Run " + state.id.slice(0, 8) : "Editable draft");
   for (const key of inputs) $(key).disabled = !!state || busy;
   for (const key of ["workflow", "history", "new", "edit", "agent"]) $(key).disabled = busy;
-  $("edit").disabled = busy || !!state;
+  put("edit", state ? "Compare edit" : "Edit graph");
   $("preview").hidden = !!state;
   $("preview").disabled = busy;
   $("export").disabled = !state || busy;
@@ -303,10 +303,19 @@ function openDialog(kind) {
         ? "Copy the packet to a local model with your case context. Replace the text with its JSON suggestion in a draft."
         : "Includes the original inputs, policy, graph, trace and local receipts.",
   );
+  const compare = edit && !!state;
+  $("example").hidden = !compare || nodes.length >= 32 || !!state.steps[nodes.at(-1).id];
+  if (compare) {
+    put("dialogTitle", "Compare a graph edit");
+    put(
+      "hint",
+      "Keep visited nodes unchanged. Both graphs replay in memory and simulate approval at every future pause. Nothing is saved.",
+    );
+  }
   $("json").value = JSON.stringify(content, null, 2);
   $("json").readOnly = kind === "export" || (agent && !!state);
   $("apply").hidden = $("json").readOnly;
-  put("apply", edit ? "Validate and save" : "Import suggestion");
+  put("apply", compare ? "Compare" : edit ? "Validate and save" : "Import suggestion");
   put("problem", "");
   $("editor").showModal();
 }
@@ -337,10 +346,42 @@ $("copy").onclick = async () => {
     put("problem", "Use your system copy shortcut.");
   }
 };
+$("json").oninput = () => put("problem", "");
+$("example").onclick = () => {
+  const proposal = structuredClone(nodes);
+  const end = proposal.pop();
+  let id = "summary";
+  while (nodes.some((n) => n.id === id)) id += "_";
+  proposal.push({ id, kind: "note", label: "Summarize actions", after: end.after });
+  proposal.push({ ...end, after: [id] });
+  $("json").value = JSON.stringify(proposal, null, 2);
+  $("json").scrollTop = $("json").scrollHeight;
+  put("problem", "Example loaded. Compare to check the extra step before the end.");
+};
+function comparison(result) {
+  if (result.status === "compatible")
+    return `Compatible for this scenario · ${result.events} events and ${result.receipts} receipts matched. Both simulations end at ${result.future.status}.`;
+  if (result.field === "history")
+    return `History changed · ${result.node} was already visited at event ${result.revision}.`;
+  if (result.field === "decision") {
+    const describe = (d) =>
+      d
+        ? `${d.action} · ${d.command} → ${d.status} (${d.remaining} credits left, approval ${d.approved ? "held" : "clear"})`
+        : "no action";
+    return `Decision changed from ${describe(result.before)} to ${describe(result.after)}.`;
+  }
+  return "Final status or receipts changed.";
+}
 $("apply").onclick = async () => {
   $("apply").disabled = true;
   try {
     const value = JSON.parse($("json").value);
+    if (mode === "edit" && state) {
+      const original = $("json").value;
+      const result = await api("compare", { id: state.id, revision: state.revision, nodes: value });
+      if (mode === "edit" && original === $("json").value) put("problem", comparison(result));
+      return;
+    }
     const draft = data();
     if (mode === "agent") draft.advice = value;
     const saved = await api("start", {

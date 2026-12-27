@@ -24,6 +24,13 @@ def dispatch(engine, request):
     kind = request.get("op")
     if kind == "verify":
         return verification.run(request.get("mode"))
+    if kind == "compare":
+        record = engine.read(request.get("id"))
+        require(
+            replay.same(record["revision"], request.get("revision")),
+            "Reload the saved run",
+        )
+        return replay.compare(record, request.get("nodes"))
     if kind == "replay":
         return replay.check(engine.read(request.get("id")))
     if kind == "board":
@@ -141,15 +148,28 @@ def main():
     mode.add_argument(
         "--replay", action="store_true", help="check an exported run from stdin"
     )
+    mode.add_argument(
+        "--compare",
+        action="store_true",
+        help="compare a saved run with proposed nodes from stdin",
+    )
     mode.add_argument("--json", action="store_true", help="read one request from stdin")
     args = parser.parse_args()
-    if args.replay:
+    if args.replay or args.compare:
         try:
-            result = replay.check(json.load(sys.stdin, object_pairs_hook=unique))
+            data = json.load(sys.stdin, object_pairs_hook=unique)
+            if args.compare:
+                require(
+                    type(data) is dict and set(data) == {"run", "nodes"},
+                    "Expected run and nodes",
+                )
+                result = replay.compare(data["run"], data["nodes"])
+            else:
+                result = replay.check(data)
         except (ValueError, RecursionError) as exc:
             result = dict(status="invalid", error=str(exc))
         print(json.dumps(result))
-        if result["status"] != "matched":
+        if result["status"] != ("compatible" if args.compare else "matched"):
             raise SystemExit(1)
         return
     if args.json:

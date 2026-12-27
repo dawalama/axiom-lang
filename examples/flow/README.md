@@ -120,6 +120,32 @@ After the build, use `python3 -B examples/flow/app.py --json` for repeated
 requests. Optionally supply a full `input` object and a `nodes` array in the
 format of the template. The host loads policy from its own template.
 
+## Compare a proposed edit
+
+Start **Release promotion** at 40 credits and run until staging waits. Choose
+**Compare edit**, then **Try adding a note** and **Compare**. The added summary
+leaves the action decisions unchanged. Now change the label on the staging node
+and compare again. Flow points to the first event that already used that node.
+
+Flow keeps every visited node fixed, including skipped nodes and pending retries.
+It replays the saved commands against both graphs in memory, then simulates
+granting each future approval. It compares attempts, approval state, spending,
+final status and ordered receipts. A compatible result covers these inputs and
+this sequence of decisions. It does not change the saved run or prove that all
+paths agree.
+
+Agents can check the same scenario from an exported run and a proposed node
+array. With `jq` installed, run
+
+```sh
+jq -n --slurpfile run run.json --slurpfile nodes nodes.json \
+  '{run: $run[0], nodes: $nodes[0]}' | bash examples/flow/run.sh --compare
+```
+
+Only `compatible` exits successfully. A `changed` result identifies a difference
+in history, decisions or outcome. An `invalid` result means the graph or saved
+record failed validation.
+
 ## Edit a workflow
 
 **Edit graph** opens the draft's JSON. Keep one start first and one end last.
@@ -152,7 +178,9 @@ and the next authorization. It checks the next decision for every allowed
 amount, balance, suggestion and policy under that sequence.
 [The host](engine.py) validates the graph and inputs, provides the current facts
 and calls the compiled library through a [Rust adapter](bridge.rs).
-It commits the event, snapshot and receipt together. A stale revision cannot
+Before each action and completion, the host checks receipt IDs, amounts and
+labels in policy order. Axiom checks the required count and dependencies.
+The host commits the event, snapshot and receipt together. A stale revision cannot
 repeat a command. A unique key protects each local action within one run.
 A run pins its template and Axiom source digest. Flow accepts a
 previous digest only for an explicitly supported upgrade after an isolated

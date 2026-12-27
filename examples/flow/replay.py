@@ -2,8 +2,9 @@
 
 import json
 from contextlib import closing
+from itertools import zip_longest
 
-from engine import Engine, SCHEDULER_UPGRADE, require
+from engine import Engine, SCHEDULER_UPGRADE, TERMINAL, require, validate
 
 
 def same(left, right):
@@ -12,6 +13,10 @@ def same(left, right):
 
 
 def check(record, *, allow_initial=False):
+    return _replay(record, allow_initial, forecast=False)
+
+
+def _replay(record, allow_initial, *, forecast):
     require(type(record) is dict, "Expected an exported Flow run")
     events = record.get("events")
     require(type(events) is list and (events or allow_initial), "No events to replay")
@@ -56,6 +61,70 @@ def check(record, *, allow_initial=False):
                     recorded=record[field],
                     replayed=value,
                 )
-        return dict(
+        report = dict(
             status="matched", events=len(events), receipts=len(result["outbox"])
         )
+        if forecast:
+            report["future"] = continuation(engine, result)
+        return report
+
+
+def continuation(engine, state):
+    """Follow one scenario in memory, granting each future review."""
+    decisions = []
+    # One visit per node plus a possible approval and retries for each action.
+    limit = (
+        len(state["nodes"])
+        + len(state["policy"]["sequence"]) * state["policy"]["attempts"]
+    )
+    while state["status"] not in TERMINAL:
+        require(state["revision"] < limit, "Continuation exceeded the workflow bound")
+        node = state["nodes"][state["index"]]
+        command = "approve" if state["status"] == "Waiting" else "advance"
+        state = engine.advance(state["id"], state["revision"], command)
+        if node["kind"] == "action":
+            event = state["events"][-1]
+            decisions.append(
+                dict(
+                    action=node["id"],
+                    command=command,
+                    status=event["status"],
+                    attempt=event["attempt"],
+                    remaining=state["remaining"],
+                    approved=state["approved"],
+                )
+            )
+    return dict(decisions=decisions, status=state["status"], receipts=state["outbox"])
+
+
+def compare(record, nodes):
+    """Keep visited nodes fixed, including a waiting action or approved retry."""
+    baseline = _replay(record, True, forecast=True)
+    require(
+        baseline["status"] == "matched",
+        "Saved history differs at " + baseline.get("field", "replay"),
+    )
+    validate(record["input"], nodes, record["policy"])
+    for event in record["events"]:
+        index = next(
+            i for i, n in enumerate(record["nodes"]) if n["id"] == event["node"]
+        )
+        if index >= len(nodes) or not same(record["nodes"][index], nodes[index]):
+            return dict(
+                status="changed",
+                field="history",
+                node=event["node"],
+                revision=event["revision"],
+            )
+
+    proposed = _replay(dict(record, nodes=nodes), True, forecast=True)
+    require(
+        proposed["status"] == "matched", "Proposed graph cannot reproduce saved history"
+    )
+    before, after = baseline["future"], proposed["future"]
+    if not same(before, after):
+        for old, new in zip_longest(before["decisions"], after["decisions"]):
+            if not same(old, new):
+                return dict(status="changed", field="decision", before=old, after=new)
+        return dict(status="changed", field="outcome", before=before, after=after)
+    return dict(baseline, status="compatible")
