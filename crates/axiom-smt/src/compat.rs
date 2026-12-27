@@ -1,3 +1,4 @@
+mod witness;
 use super::*;
 /// Verify that `new_program` is contract-compatible with `old_program`:
 /// - No function in `old_program` was removed (`AX-COMPAT-001`).
@@ -316,7 +317,17 @@ pub fn check_compat(
         pre_assumptions.extend(old_pre_terms.clone());
         let pre_goal = conj(&new_pre_terms);
         result.checks += 1;
-        match session.query(&shared_decls, &conj(&pre_assumptions), &pre_goal) {
+        let mut example = witness::Example::new(
+            &old_b,
+            None,
+            &new_pre_terms[new_pre_terms.len() - new_sig.requires.len()..],
+        );
+        match example.query(
+            &mut session,
+            &shared_decls,
+            &conj(&pre_assumptions),
+            &pre_goal,
+        ) {
             Ok(out) => {
                 let first = out
                     .lines()
@@ -337,7 +348,7 @@ pub fn check_compat(
                                 ),
                             )
                             .at(new_fn.id, new_fn.span)
-                            .with_counterexample(model_to_json(&out))
+                            .with_counterexample(example.render(&out))
                             .with_fix_kind("restore_previous_preconditions"),
                         );
                     }
@@ -372,7 +383,17 @@ pub fn check_compat(
         post_assumptions.extend(new_post_terms);
         let post_goal = conj(&old_post_terms);
         result.checks += 1;
-        match session.query(&shared_decls, &conj(&post_assumptions), &post_goal) {
+        let mut example = witness::Example::new(
+            &old_b,
+            Some(&old_ret),
+            &old_post_terms[old_post_terms.len() - old_sig.ensures.len()..],
+        );
+        match example.query(
+            &mut session,
+            &shared_decls,
+            &conj(&post_assumptions),
+            &post_goal,
+        ) {
             Ok(out) => {
                 let first = out
                     .lines()
@@ -393,7 +414,7 @@ pub fn check_compat(
                                 ),
                             )
                             .at(new_fn.id, new_fn.span)
-                            .with_counterexample(model_to_json(&out))
+                            .with_counterexample(example.render(&out))
                             .with_fix_kind("restore_previous_postconditions"),
                         );
                     }

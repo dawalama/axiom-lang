@@ -56,6 +56,8 @@ jobs:
           for example in examples/*.ax; do
             cargo run -p axiom-cli -- check "$example" --profile=verified-release
           done
+      - name: Review the ledger refactor against its approved policy
+        run: target/debug/axiomc review benchmarks/evolution-eval/step9_transformative_refactor.ax --base benchmarks/evolution-eval/step8_policy_change.ax
       - name: Verify the ranking library and its caller
         run: |
           for source in lib/tests/rank.ax examples/selection.ax; do

@@ -104,6 +104,7 @@ impl Sources {
 }
 
 pub struct VizSummary {
+    pub compatibility: Option<Value>,
     pub status: &'static str,
     pub profile: String,
     pub diagnostics: Vec<Diagnostic>,
@@ -225,6 +226,7 @@ impl VizData {
             "file": self.file,
             "summary": {
                 "status":self.summary.status,
+                "compatibility":self.summary.compatibility,
                 "profile":self.summary.profile,
                 "diagnostics": self.summary.diagnostics,
                 "proved": self.summary.proved,
@@ -417,6 +419,13 @@ fn diag_for_fn(f: &FnDecl, diagnostics: &[Diagnostic], sources: &Sources) -> Vec
             .unwrap_or(false);
         let mentions = d.message.contains(&format!("`{}`", f.name));
         if (in_span || mentions) && matches!(d.severity, Severity::Error | Severity::Warning) {
+            if d.solver_counterexample
+                .as_ref()
+                .is_some_and(|c| c.get("contract_example").is_some())
+            {
+                out.push(d.to_string());
+                continue;
+            }
             let mut msg = format!("[{}] {}", d.id, d.message);
             if let Some(ce) = &d.solver_counterexample {
                 msg.push_str(&format!(" | counterexample: {ce}"));

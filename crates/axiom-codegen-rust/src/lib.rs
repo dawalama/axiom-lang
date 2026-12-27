@@ -71,6 +71,7 @@ struct Generator<'a> {
     lib_mode: bool,
     wrappers: HashSet<String>,
     private_helpers: HashSet<String>,
+    borrowed_exports: HashMap<String, String>,
     cap_names: HashMap<String, String>,
     region_kinds: HashMap<String, bool>,
     self_name: Option<String>,
@@ -83,8 +84,44 @@ impl<'a> Generator<'a> {
         expr_types: &'a axiom_types::Core,
         lib_mode: bool,
     ) -> Self {
+        let mut called = HashSet::new();
+        program.visit_exprs(&mut |expr| {
+            if let Some(name) = expr.callee_name() {
+                called.insert(name.to_owned());
+            }
+        });
+        let mut borrowed_exports = HashMap::new();
+        for f in program
+            .functions()
+            .filter(|f| f.is_pub && f.name != "main" && called.contains(&f.name))
+        {
+            let Some(sig) = checked.fns.get(&f.name) else {
+                continue;
+            };
+            let collections: Vec<_> = sig
+                .value_params()
+                .filter(|(_, ty)| {
+                    matches!(checked.resolve_named(ty), Type::List(_) | Type::Map(_, _))
+                })
+                .collect();
+            if collections.is_empty() {
+                continue;
+            }
+            // Keep the owned path for updates, where it can reuse the caller's storage.
+            let mut assigned = HashSet::new();
+            axiom_ast::collect_assigned(&f.body, &mut assigned);
+            if collections.iter().any(|(name, _)| assigned.contains(*name)) {
+                continue;
+            }
+            let mut internal = format!("__axiom_read_{}_", f.id);
+            while checked.fns.contains_key(&internal) {
+                internal.push('_');
+            }
+            borrowed_exports.insert(f.name.clone(), internal);
+        }
         Self {
             checked,
+            borrowed_exports,
             expr_types,
             out: String::new(),
             indent: 0,
@@ -513,7 +550,7 @@ impl<'a> Generator<'a> {
         };
         let ret = type_from_expr(self.checked, &f.ret);
         let ret_rust = self.rust_type(&ret);
-        let params = self.rust_params(f);
+        let params = self.rust_params(f, false);
         let exported = self.lib_mode && f.is_pub;
         let vis = if exported { "pub " } else { "" };
         let guards = if exported {
@@ -521,10 +558,32 @@ impl<'a> Generator<'a> {
         } else {
             Vec::new()
         };
-        self.line(&format!(
-            "{vis}fn {name}({}) -> {ret_rust} {{",
-            params.join(", ")
-        ));
+        if let Some(internal) = self.borrowed_exports.get(&f.name).cloned() {
+            // The Rust host keeps its owned signature. Both paths enter the
+            // same implementation, including every boundary assertion.
+            if exported {
+                let args = self.forward_args(f, true);
+                self.line(&format!(
+                    "pub fn {name}({}) -> {ret_rust} {{",
+                    params.join(", ")
+                ));
+                self.indent += 1;
+                self.line(&format!("self::{internal}({args})"));
+                self.indent -= 1;
+                self.line("}");
+                self.blank();
+            }
+            let borrowed = self.rust_params(f, true);
+            self.line(&format!(
+                "fn {internal}({}) -> {ret_rust} {{",
+                borrowed.join(", ")
+            ));
+        } else {
+            self.line(&format!(
+                "{vis}fn {name}({}) -> {ret_rust} {{",
+                params.join(", ")
+            ));
+        }
         self.indent += 1;
         for (cond, msg) in &guards {
             self.line(&format!("assert!({cond}, {msg:?});"));
@@ -563,16 +622,8 @@ impl<'a> Generator<'a> {
                     "if !({cond}) {{ return Err(axiom_rt::BoundaryErr::new({msg:?})); }}"
                 ));
             }
-            let forward_args: Vec<String> = f
-                .params
-                .iter()
-                .map(|param| match param {
-                    Param::Value { name, .. }
-                    | Param::Region { name, .. }
-                    | Param::Cap { name, .. } => rust_ident(name),
-                })
-                .collect();
-            self.line(&format!("Ok({name}({}))", forward_args.join(", ")));
+            let args = self.forward_args(f, false);
+            self.line(&format!("Ok({name}({args}))"));
             self.indent -= 1;
             self.line("}");
             self.blank();
@@ -656,23 +707,40 @@ impl<'a> Generator<'a> {
         guards
     }
 
-    // Private helpers can borrow collections until
-    // a value is actually needed. Exported signatures stay owned.
+    fn forward_args(&self, f: &FnDecl, borrow: bool) -> String {
+        f.params
+            .iter()
+            .map(|param| match param {
+                Param::Value { name, ty, .. }
+                    if borrow
+                        && self.borrows_collection(&f.name, &type_from_expr(self.checked, ty)) =>
+                {
+                    format!("&{}", rust_ident(name))
+                }
+                Param::Value { name, .. }
+                | Param::Region { name, .. }
+                | Param::Cap { name, .. } => rust_ident(name),
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
     fn borrows_collection(&self, function: &str, ty: &Type) -> bool {
-        self.private_helpers.contains(function)
+        (self.private_helpers.contains(function) || self.borrowed_exports.contains_key(function))
             && matches!(
                 self.checked.resolve_named(ty),
                 Type::List(_) | Type::Map(_, _)
             )
     }
 
-    fn rust_params(&mut self, f: &FnDecl) -> Vec<String> {
+    fn rust_params(&mut self, f: &FnDecl, internal: bool) -> Vec<String> {
         let mut out = Vec::new();
         for param in &f.params {
             match param {
                 Param::Value { name, ty, .. } => {
                     let ty = type_from_expr(self.checked, ty);
-                    let prefix = if self.borrows_collection(&f.name, &ty) {
+                    let prefix = if (internal || !f.is_pub) && self.borrows_collection(&f.name, &ty)
+                    {
                         "&"
                     } else {
                         ""
@@ -1082,7 +1150,9 @@ impl<'a> Generator<'a> {
 
     fn call(&mut self, name: &str, args: &[Expr]) -> String {
         if let Some(sig) = self.checked.fns.get(name).cloned() {
-            let fn_name = if name == "main" {
+            let fn_name = if let Some(internal) = self.borrowed_exports.get(name) {
+                format!("self::{internal}")
+            } else if name == "main" {
                 "axiom_main".to_string()
             } else {
                 rust_ident(name)
@@ -1563,6 +1633,48 @@ fn extend(xs: List[U64]) -> List[U64] {
         assert!(writer.contains("xs.clone()"));
         assert!(writer.contains("ys.push("));
         assert!(!writer.contains("let mut __v = ys.clone()"));
+    }
+
+    #[test]
+    fn mixed_map_updates_and_nested_reads_do_not_copy_the_table() {
+        let code = generate_source(
+            r#"
+pub fn present(m: Map[U64, U64], key: U64) -> Bool {
+    return map_contains(m, key);
+}
+pub fn pair(m: Map[U64, U64], key: U64) -> Bool {
+    return present(m, key) and present(m, 0);
+}
+pub fn update(m: Map[U64, U64], key: U64) -> Bool {
+    m = map_insert(m, key, 1);
+    return pair(m, key);
+}
+"#,
+        );
+        assert!(code.contains("m.insert("), "{code}");
+        assert!(!code.contains(".clone()"), "{code}");
+    }
+
+    #[test]
+    fn public_readers_borrow_internally_and_updates_keep_owned_inputs() {
+        let code = generate_source(
+            r#"
+pub fn contains(m: Map[U64, U64], key: U64) -> Bool {
+    return map_contains(m, key);
+}
+pub fn extend(xs: List[U64], flag: Bool) -> List[U64] {
+    if (flag) { xs = list_push(xs, 7); }
+    return xs;
+}
+fn process(m: Map[U64, U64], xs: List[U64]) -> List[U64] {
+    return extend(xs, contains(m, list_len(xs)));
+}
+"#,
+        );
+        assert!(code.contains("m: &std::collections::BTreeMap"), "{code}");
+        assert!(!code.contains("m.clone()"), "{code}");
+        assert!(code.contains("fn extend(xs: Vec<u64>"), "{code}");
+        assert!(code.contains("extend(xs.clone(),"), "{code}");
     }
 
     #[test]

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Developer guide — Axiom v0.11.0</title>
+  <title>Developer guide — Axiom v0.12.0</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -11,7 +11,7 @@
     <div class="nav-inner">
       <a class="brand" href="index.html">
         <span class="brand-badge">Ax</span>
-        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.11.0</span></span>
+        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.12.0</span></span>
       </a>
       <nav>
         <a href="index.html">Overview</a>
@@ -206,15 +206,20 @@ fn normalize_title(raw: Str) -&gt; Result[Title, Str] {
 
     <section id="governance">
       <h2>Review a change to a working program</h2>
-      <p>Suppose an edit to a transfer function passes verification. It might still exclude a customer who could use the old version. Compare the two contracts as a separate step.</p>
+      <p>Suppose an edit to a transfer function passes verification. It might still exclude a customer who could use the old version. Use the last approved version as a baseline. Try this ledger refactor.</p>
       <div class="copy-wrap">
         <button class="copy-btn" data-copy="gov-code">Copy commands</button>
         <pre><code id="gov-code">old=benchmarks/evolution-eval/step8_policy_change.ax
 new=benchmarks/evolution-eval/step9_transformative_refactor.ax
-./target/debug/axiomc check "$new" --profile=verified-release
-./target/debug/axiomc diff "$old" "$new" --format=json</code></pre>
+./target/debug/axiomc review "$new" --base "$old"
+./target/debug/axiomc viz "$new" --compat-base "$old" --profile=verified-release --out review.html</code></pre>
       </div>
-      <p>These ledger versions preserve all 20 contract checks. Look for <code>comparison_complete: true</code> first. If <code>spec_approval_required</code> is true, review which inputs, guarantees or permissions changed before accepting the edit.</p>
+      <p>The ledger preserves 20 compatibility checks. The review verifies the implementation, checks the baseline, verifies calls using declared contracts and tries small changes to the code. All 11 generated mutations fail verification. The report lists <code>convert_currency</code> separately because the generator finds no mutation sites there.</p>
+      <p>Open <code>review.html</code> and select a function to inspect its rules. If compatibility fails, the diagram can still show the offending function and its diagnostic. The command exits with an error.</p>
+      <p>Use <code>--unique=FUNCTION</code> on the review to ask whether a supported contract allows two different results for the same inputs. A unique answer can still be wrong. Keep independent tests and compare against an approved baseline. An intermediate edit that drops a guarantee can hide a later regression.</p>
+      <p>Review stops at 1,000 mutations. A survivor, an inconclusive or skipped mutation, or no generated mutations across the whole program prevents a pass. Inspect survivors before changing the rules. Some edits preserve behavior.</p>
+      <p>For compatibility alone, run <code>axiomc diff "$old" "$new" --format=json</code>. Require <code>comparison_complete: true</code> and check <code>spec_approval_required</code> before accepting an edit.</p>
+      <p>When a rule changes, the diff can show inputs accepted by the baseline and the numbered clause that fails. A weakened guarantee can also show a result the new contract permits. The implementation might never return that value. Replay the example against the program to check what actually happens.</p>
       <p>Check that the contract also covers the new behavior. For example, a rule that every successful transfer moves the right amount still allows a function to reject every transfer. State when a transfer must succeed, then check the balances for that case. Keep an executable example with enough funds and another with too little.</p>
     </section>
 
@@ -386,7 +391,7 @@ pub fn restock(catalog: Map[U64, Stock], id: U64, units: U64) -&gt; Map[U64, Sto
     </section>
 
     <footer>
-      <span>Axiom v0.11.0 &bull; <a href="index.html">Overview</a> &bull; <a href="benchmarks.html">Benchmarks</a> &bull; <a href="roadmap.html">Readiness &amp; limits</a></span>
+      <span>Axiom v0.12.0 &bull; <a href="index.html">Overview</a> &bull; <a href="benchmarks.html">Benchmarks</a> &bull; <a href="roadmap.html">Readiness &amp; limits</a></span>
       <span><a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener">github.com/dawalama/axiom-lang</a></span>
     </footer>
   </main>

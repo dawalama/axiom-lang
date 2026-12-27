@@ -49,7 +49,7 @@ pub(super) fn target<'a>(
 
 // Name each observable scalar so the diagnostic reads the same model that
 // witnessed ambiguity. Struct handles themselves have no value semantics.
-enum Witness {
+pub(super) enum Witness {
     Scalar(String),
     Fields(Vec<(String, String)>),
 }
@@ -72,7 +72,7 @@ impl Witness {
         }
     }
 
-    fn decode(
+    pub(super) fn decode(
         &self,
         values: &HashMap<String, serde_json::Value>,
     ) -> Result<serde_json::Value, String> {
@@ -96,7 +96,7 @@ impl Witness {
 }
 
 impl Builder<'_> {
-    fn supported_witness(&self, ty: &Type) -> bool {
+    pub(super) fn supported_witness(&self, ty: &Type) -> bool {
         match ty {
             Type::Named(name) => self.checked.structs.get(name).is_some_and(|info| {
                 info.invariants.is_empty()

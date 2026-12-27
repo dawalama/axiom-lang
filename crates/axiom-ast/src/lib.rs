@@ -762,7 +762,24 @@ impl fmt::Display for Diagnostic {
             None => write!(f, "{sev}[{}]: {}", self.id, self.message)?,
         }
         if let Some(serde_json::Value::Object(map)) = &self.solver_counterexample {
-            if !map.is_empty() {
+            if let Some(example) = map
+                .get("contract_example")
+                .filter(|e| e["inputs"].is_object())
+            {
+                write!(f, "\n  Baseline inputs: {}", example["inputs"])?;
+                if let Some(value) = example.get("allowed_result") {
+                    write!(f, "\n  Result permitted by the new contract: {value}")?;
+                }
+                for (key, label) in [
+                    ("violated_old_ensures", "Violated baseline ensures"),
+                    ("violated_new_requires", "Violated new requires"),
+                ] {
+                    if let Some(indices) = example[key].as_array().filter(|a| !a.is_empty()) {
+                        let list = indices.iter().map(|i| format!("#{i}")).collect::<Vec<_>>();
+                        write!(f, "\n  {label}: {}", list.join(", "))?;
+                    }
+                }
+            } else if !map.is_empty() {
                 let pairs: Vec<String> = map
                     .iter()
                     .filter(|(k, v)| {

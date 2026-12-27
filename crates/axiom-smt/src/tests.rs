@@ -677,30 +677,74 @@ fn prove_overflow_catches_and_proves_bounds() {
 }
 
 #[test]
+fn compatibility_distinguishes_reviewed_and_weakened_baselines() {
+    if skip_without_z3() {
+        return;
+    }
+    let reviewed = "pub fn keep(x: Bool) -> Bool ensures (result == x) {return x;}";
+    let weakened = "pub fn keep(x: Bool) -> Bool ensures (true) {return x;}";
+    let regressed = "pub fn keep(x: Bool) -> Bool ensures (result == false) {return false;}";
+    for source in [reviewed, weakened, regressed] {
+        assert!(!verify_source(source).has_errors());
+    }
+    assert_eq!(check_compat_sources(reviewed, weakened).failed, 1);
+    let adjacent = check_compat_sources(weakened, regressed);
+    assert_eq!(adjacent.proved, 2);
+    assert!(!adjacent.has_errors());
+    let anchored = check_compat_sources(reviewed, regressed);
+    assert_eq!(anchored.failed, 1);
+    let d = &anchored.diagnostics[0];
+    assert_eq!(d.id, "AX-COMPAT-005");
+    assert_eq!(
+        d.solver_counterexample.as_ref().unwrap()["contract_example"],
+        serde_json::json!({"inputs":{"x":true},"allowed_result":false,"violated_old_ensures":[1]})
+    );
+}
+
+#[test]
+fn compatibility_examples_separate_inputs_from_allowed_outputs() {
+    if skip_without_z3() {
+        return;
+    }
+    let base = r#"
+        struct Flag { on: Bool }
+        pub fn pick(a: Flag, b: Flag) -> Flag
+            requires (a.on and not b.on)
+            ensures (result.on == a.on)
+            ensures (not b.on)
+        {return a;}
+    "#;
+    // The unchanged body never produces this output. The edited contract permits it.
+    let head = base.replace("result.on == a.on", "true");
+    let report = check_compat_sources(base, &head);
+    assert_eq!(report.failed, 1);
+    let d = &report.diagnostics[0];
+    assert_eq!(d.id, "AX-COMPAT-005");
+    assert_eq!(
+        d.solver_counterexample.as_ref().unwrap()["contract_example"],
+        serde_json::json!({"inputs":{"a":{"on":true},"b":{"on":false}},
+            "allowed_result":{"on":false},"violated_old_ensures":[1]})
+    );
+    assert!(d.to_string().contains("Violated baseline ensures: #1"));
+
+    let base = "pub fn limited(x: U64) -> U64 requires (x <= 10) {return x;}";
+    let head = "pub fn limited(amount: U64) -> U64 requires (amount <= 10) requires (amount < 10) {return amount;}";
+    let report = check_compat_sources(base, head);
+    assert_eq!(report.failed, 1);
+    let d = &report.diagnostics[0];
+    assert_eq!(d.id, "AX-COMPAT-004");
+    assert_eq!(
+        d.solver_counterexample.as_ref().unwrap()["contract_example"],
+        serde_json::json!({"inputs":{"x":10},"violated_new_requires":[2]})
+    );
+    assert!(d.to_string().contains("Violated new requires: #2"));
+}
+
+#[test]
 fn check_compat_blocks_agent_gaming_and_allows_valid_refactors() {
     if skip_without_z3() {
         return;
     }
-    let run_compat = |old_src: &str, new_src: &str| {
-        let old_p = parse(old_src);
-        let new_p = parse(new_src);
-        assert!(old_p.diagnostics.is_empty());
-        assert!(new_p.diagnostics.is_empty());
-        let old_t = axiom_types::check(&old_p.program);
-        let new_t = axiom_types::check(&new_p.program);
-        assert!(!old_t.has_errors());
-        assert!(!new_t.has_errors());
-        check_compat(
-            &old_p.program,
-            &old_t.program,
-            &old_t.expr_types,
-            &new_p.program,
-            &new_t.program,
-            &new_t.expr_types,
-            &VerifyOptions::default(),
-        )
-    };
-
     let spec = r#"
 fn discount(price: U64, pct: U64) -> U64
     requires (pct <= 100)
@@ -718,7 +762,7 @@ fn discount(price: U64, pct: U64) -> U64
     return price;
 }
 "#;
-    let r1 = run_compat(spec, tightened);
+    let r1 = check_compat_sources(spec, tightened);
     assert!(
         r1.diagnostics.iter().any(|d| d.id == "AX-COMPAT-004"),
         "{:?}",
@@ -733,7 +777,7 @@ fn discount(price: U64, pct: U64) -> U64
     return price;
 }
 "#;
-    let r2 = run_compat(spec, weakened);
+    let r2 = check_compat_sources(spec, weakened);
     assert!(
         r2.diagnostics.iter().any(|d| d.id == "AX-COMPAT-005"),
         "{:?}",
@@ -750,7 +794,7 @@ fn discount(price: U64, pct: U64, cap log: Logger) -> U64
     return (price * (100 - pct)) / 100;
 }
 "#;
-    let r3 = run_compat(spec, escalated);
+    let r3 = check_compat_sources(spec, escalated);
     assert!(
         r3.diagnostics.iter().any(|d| d.id == "AX-COMPAT-003"),
         "{:?}",
@@ -768,7 +812,7 @@ fn discount(price: U64, pct: U64) -> U64
     return price - off;
 }
 "#;
-    let r4 = run_compat(spec, valid);
+    let r4 = check_compat_sources(spec, valid);
     assert!(!r4.has_errors(), "{:?}", r4.diagnostics);
 }
 

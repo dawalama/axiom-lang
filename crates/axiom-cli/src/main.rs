@@ -14,6 +14,7 @@ use axiom_ast::{Diagnostic, Program, Severity};
 use axiom_types::CheckedProgram;
 
 mod edit;
+mod review;
 mod viz;
 
 const RUNTIME_LIB: &str = include_str!("../../../runtime/axiom-rt/src/lib.rs");
@@ -38,6 +39,7 @@ axiomc - the Axiom compiler
 Usage:
   axiomc check <file.ax> [--profile=dev|verified-release] [--compat-base <old.ax>] [--format=json|agent] [--no-proofs] [--strict-termination] [--prove-overflow] [--timeout-ms N]
   axiomc check-compat <old.ax> <new.ax> [--format=json] [--timeout-ms N]
+  axiomc review <file.ax> --base <approved.ax> [--unique=FUNCTION] [--format=json]
   axiomc diff <old.ax> <new.ax> [--format=json] [--timeout-ms N]
   axiomc query <summary|contract|callers|capabilities> <file.ax> [fn_name]
   axiomc edit <file.ax> <function[,function...]> [--snapshot <hash> --edits <changes.json|-> [--in-place]]
@@ -49,7 +51,7 @@ Usage:
   axiomc test <file> [--profile=dev|verified-release] [--format=json] [--no-proofs]
   axiomc audit --contracts <file.ax> [--unique=FUNCTION] [--format=json]
   axiomc audit --mutations <file.ax> [--swap-args] [--profile=dev|verified-release] [--limit N] [--min-coverage=PCT] [--fail-on-survivors] [--format=json]
-  axiomc viz <file.ax> [--out <path>] [--format=html|json] [--otel-schema] [--metrics <otel.json>] [--profile=dev|verified-release] [--no-proofs] [--timeout-ms N] [--title TITLE]
+  axiomc viz <file.ax> [--compat-base <old.ax>] [--out <path>] [--format=html|json] [--otel-schema] [--metrics <otel.json>] [--profile=dev|verified-release] [--no-proofs] [--timeout-ms N] [--title TITLE]
   axiomc --version
 
 Exit codes: 0 success, 1 diagnostics or build failure, 2 usage error or incomplete diff.
@@ -79,6 +81,7 @@ fn main() {
         "build" => cmd_build(rest, false),
         "run" => cmd_build(rest, true),
         "test" => cmd_test(rest),
+        "review" => review::run(rest),
         "audit" => cmd_audit(rest),
         "viz" => cmd_viz(rest),
         other => {
@@ -678,6 +681,16 @@ fn compare_base(
     if outcome.has_errors() {
         return None;
     }
+    compare_with_sources(flags, program, file, outcome, &mut Vec::new())
+}
+
+fn compare_with_sources(
+    flags: &Flags,
+    program: &Program,
+    file: &str,
+    outcome: &mut CheckOutcome,
+    digests: &mut Vec<SourceDigest>,
+) -> Option<serde_json::Value> {
     let base_path = flags.compat_base.as_ref()?;
     let (Some(new_checked), Some(new_expr_types)) = (&outcome.checked, &outcome.expr_types) else {
         outcome.diagnostics.push(Diagnostic::error(
@@ -690,6 +703,7 @@ fn compare_base(
     let mut compat_summary = None;
     match load_program_with_sources(base_path) {
         Ok((old_prog, old_sources)) => {
+            digests.extend_from_slice(&old_sources);
             let old_typed = check_inputs(&old_prog);
             if old_typed.has_errors() {
                 outcome.diagnostics.extend(old_typed.diagnostics);
@@ -2511,6 +2525,218 @@ fn worker_failure_invalidates_the_whole_audit() {
     });
 }
 
+struct Mutations {
+    functions_total: usize,
+    functions_with_specs: usize,
+    functions_eligible: usize,
+    eligible: usize,
+    skipped: usize,
+    total: usize,
+    swaps: usize,
+    killed_by_contract: usize,
+    killed_by_safety: usize,
+    no_sites: Vec<String>,
+    surviving: Vec<serde_json::Value>,
+    unresolved: Vec<serde_json::Value>,
+}
+
+fn mutations_for(
+    program: &Program,
+    file: &str,
+    baseline: &CheckOutcome,
+    proofs: &axiom_smt::AuditProofs,
+    strict: bool,
+    swap_args: bool,
+    limit: usize,
+) -> Result<Mutations, &'static str> {
+    let signatures = if swap_args {
+        let Some(checked) = baseline.checked.as_ref() else {
+            return Err("missing type information for argument swaps");
+        };
+        Some(checked)
+    } else {
+        None
+    };
+    let mut functions_total = 0usize;
+    let mut functions_with_specs = 0usize;
+    let mut no_sites = Vec::new();
+    let mut groups = Vec::new();
+    for item in &program.items {
+        if let axiom_ast::Item::Fn(f) = item {
+            if !f.is_test {
+                functions_total += 1;
+                if !f.ensures.is_empty() {
+                    functions_with_specs += 1;
+                    let mut collected = MutationSites {
+                        signatures,
+                        sites: Vec::new(),
+                    };
+                    collect_mutants_block(&f.name, &f.body, &mut collected);
+                    let sites = collected.sites;
+                    if !sites.is_empty() {
+                        groups.push(sites.into_iter());
+                    } else {
+                        no_sites.push(f.name.clone());
+                    }
+                }
+            }
+        }
+    }
+    let eligible: usize = groups.iter().map(ExactSizeIterator::len).sum();
+    let skipped = eligible.saturating_sub(limit);
+    let functions_eligible = groups.len();
+    // Preserve source order for full audits. For a sample, take one site per
+    // function each round so a large helper cannot consume the whole budget.
+    let sites: Vec<_> = if skipped == 0 {
+        groups.into_iter().flatten().collect()
+    } else {
+        let mut selected = Vec::with_capacity(limit);
+        while selected.len() < limit {
+            for group in &mut groups {
+                if let Some(site) = group.next() {
+                    selected.push(site);
+                    if selected.len() == limit {
+                        break;
+                    }
+                }
+            }
+            groups.retain(|group| group.len() > 0);
+        }
+        selected
+    };
+
+    #[derive(Clone, Copy)]
+    enum MutantOutcome {
+        ContractKill,
+        SafetyKill,
+        Inconclusive,
+        Survived,
+    }
+
+    let next_idx = std::sync::atomic::AtomicUsize::new(0);
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .min(sites.len().max(1));
+
+    let results = std::thread::scope(|s| {
+        let mut handles = Vec::with_capacity(workers);
+        for _ in 0..workers {
+            handles.push(s.spawn(|| {
+                let mut local = Vec::new();
+                loop {
+                    let idx = next_idx.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if idx >= sites.len() {
+                        break;
+                    }
+                    let site = &sites[idx];
+                    let mut mutated = program.clone();
+                    let mut applied = false;
+                    for item in &mut mutated.items {
+                        if let axiom_ast::Item::Fn(f) = item {
+                            if f.name == site.fn_name && apply_mutant_block(&mut f.body, site) {
+                                applied = true;
+                                break;
+                            }
+                        }
+                    }
+                    if !applied {
+                        local.push((idx, MutantOutcome::Inconclusive));
+                        continue;
+                    }
+                    let outcome = check_program_with_proofs(
+                        &mutated,
+                        file,
+                        false,
+                        5_000,
+                        strict,
+                        strict,
+                        axiom_smt::ProofMode::Mutant {
+                            proofs,
+                            function: &site.fn_name,
+                        },
+                    );
+                    let status = if outcome.has_errors() {
+                        use axiom_ast::FailureKind;
+                        let mut status = MutantOutcome::SafetyKill;
+                        for d in outcome
+                            .diagnostics
+                            .iter()
+                            .filter(|d| d.severity == Severity::Error)
+                        {
+                            match d.failure_kind() {
+                                FailureKind::Contract => status = MutantOutcome::ContractKill,
+                                FailureKind::Safety => {}
+                                FailureKind::Compatibility | FailureKind::Inconclusive => {
+                                    status = MutantOutcome::Inconclusive;
+                                    break;
+                                }
+                            }
+                        }
+                        status
+                    } else {
+                        MutantOutcome::Survived
+                    };
+                    local.push((idx, status));
+                }
+                local
+            }));
+        }
+        join_audit_workers(handles)
+    });
+    let Some(mut indexed_results) = results else {
+        return Err("mutation worker panicked");
+    };
+    if indexed_results.len() != sites.len() {
+        return Err("incomplete worker results");
+    }
+    indexed_results.sort_by_key(|(idx, _)| *idx);
+
+    let mut killed_by_contract = 0usize;
+    let mut killed_by_safety = 0usize;
+    let mut unresolved = Vec::new();
+    let mut surviving = Vec::new();
+    for (idx, status) in indexed_results {
+        match status {
+            MutantOutcome::ContractKill => killed_by_contract += 1,
+            MutantOutcome::SafetyKill => killed_by_safety += 1,
+            MutantOutcome::Inconclusive | MutantOutcome::Survived => {
+                let entries = if matches!(status, MutantOutcome::Inconclusive) {
+                    &mut unresolved
+                } else {
+                    &mut surviving
+                };
+                let site = &sites[idx];
+                entries.push(serde_json::json!({
+                    "function": site.fn_name,
+                    "ast_node_id": site.node_id,
+                    "mutation": site.description,
+                }));
+            }
+        }
+    }
+
+    let total = sites.len();
+    let swaps = sites
+        .iter()
+        .filter(|s| matches!(s.kind, MutationKind::SwapArguments(_)))
+        .count();
+    Ok(Mutations {
+        functions_total,
+        functions_with_specs,
+        functions_eligible,
+        eligible,
+        skipped,
+        total,
+        swaps,
+        killed_by_contract,
+        killed_by_safety,
+        no_sites,
+        surviving,
+        unresolved,
+    })
+}
+
 fn cmd_audit(args: &[String]) -> i32 {
     let mut contracts = false;
     let mut unique = None;
@@ -2649,181 +2875,28 @@ fn cmd_audit(args: &[String]) -> i32 {
         return 1;
     }
 
-    let signatures = if swap_args {
-        let Some(checked) = baseline.checked.as_ref() else {
-            eprintln!("axiomc audit: missing type information for argument swaps");
+    let Mutations {
+        functions_total,
+        functions_with_specs,
+        functions_eligible,
+        eligible,
+        skipped,
+        total,
+        swaps,
+        killed_by_contract,
+        killed_by_safety,
+        no_sites,
+        surviving,
+        unresolved,
+    } = match mutations_for(
+        &program, &file, &baseline, &proofs, strict, swap_args, limit,
+    ) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("axiomc audit: {e}");
             return 1;
-        };
-        Some(checked)
-    } else {
-        None
+        }
     };
-    let mut functions_total = 0usize;
-    let mut functions_with_specs = 0usize;
-    let mut no_sites = Vec::new();
-    let mut groups = Vec::new();
-    for item in &program.items {
-        if let axiom_ast::Item::Fn(f) = item {
-            if !f.is_test {
-                functions_total += 1;
-                if !f.ensures.is_empty() {
-                    functions_with_specs += 1;
-                    let mut collected = MutationSites {
-                        signatures,
-                        sites: Vec::new(),
-                    };
-                    collect_mutants_block(&f.name, &f.body, &mut collected);
-                    let sites = collected.sites;
-                    if !sites.is_empty() {
-                        groups.push(sites.into_iter());
-                    } else {
-                        no_sites.push(&f.name);
-                    }
-                }
-            }
-        }
-    }
-    let eligible: usize = groups.iter().map(ExactSizeIterator::len).sum();
-    let skipped = eligible.saturating_sub(limit);
-    let functions_eligible = groups.len();
-    // Preserve source order for full audits. For a sample, take one site per
-    // function each round so a large helper cannot consume the whole budget.
-    let sites: Vec<_> = if skipped == 0 {
-        groups.into_iter().flatten().collect()
-    } else {
-        let mut selected = Vec::with_capacity(limit);
-        while selected.len() < limit {
-            for group in &mut groups {
-                if let Some(site) = group.next() {
-                    selected.push(site);
-                    if selected.len() == limit {
-                        break;
-                    }
-                }
-            }
-            groups.retain(|group| group.len() > 0);
-        }
-        selected
-    };
-
-    #[derive(Clone, Copy)]
-    enum MutantOutcome {
-        ContractKill,
-        SafetyKill,
-        Inconclusive,
-        Survived,
-    }
-
-    let next_idx = std::sync::atomic::AtomicUsize::new(0);
-    let workers = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(4)
-        .min(sites.len().max(1));
-
-    let results = std::thread::scope(|s| {
-        let mut handles = Vec::with_capacity(workers);
-        for _ in 0..workers {
-            handles.push(s.spawn(|| {
-                let mut local = Vec::new();
-                loop {
-                    let idx = next_idx.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    if idx >= sites.len() {
-                        break;
-                    }
-                    let site = &sites[idx];
-                    let mut mutated = program.clone();
-                    let mut applied = false;
-                    for item in &mut mutated.items {
-                        if let axiom_ast::Item::Fn(f) = item {
-                            if f.name == site.fn_name && apply_mutant_block(&mut f.body, site) {
-                                applied = true;
-                                break;
-                            }
-                        }
-                    }
-                    if !applied {
-                        local.push((idx, MutantOutcome::Inconclusive));
-                        continue;
-                    }
-                    let outcome = check_program_with_proofs(
-                        &mutated,
-                        &file,
-                        false,
-                        5_000,
-                        strict,
-                        strict,
-                        axiom_smt::ProofMode::Mutant {
-                            proofs: &proofs,
-                            function: &site.fn_name,
-                        },
-                    );
-                    let status = if outcome.has_errors() {
-                        use axiom_ast::FailureKind;
-                        let mut status = MutantOutcome::SafetyKill;
-                        for d in outcome
-                            .diagnostics
-                            .iter()
-                            .filter(|d| d.severity == Severity::Error)
-                        {
-                            match d.failure_kind() {
-                                FailureKind::Contract => status = MutantOutcome::ContractKill,
-                                FailureKind::Safety => {}
-                                FailureKind::Compatibility | FailureKind::Inconclusive => {
-                                    status = MutantOutcome::Inconclusive;
-                                    break;
-                                }
-                            }
-                        }
-                        status
-                    } else {
-                        MutantOutcome::Survived
-                    };
-                    local.push((idx, status));
-                }
-                local
-            }));
-        }
-        join_audit_workers(handles)
-    });
-    let Some(mut indexed_results) = results else {
-        eprintln!("axiomc audit: mutation worker panicked");
-        return 1;
-    };
-    if indexed_results.len() != sites.len() {
-        eprintln!("axiomc audit: incomplete worker results");
-        return 1;
-    }
-    indexed_results.sort_by_key(|(idx, _)| *idx);
-
-    let mut killed_by_contract = 0usize;
-    let mut killed_by_safety = 0usize;
-    let mut unresolved = Vec::new();
-    let mut surviving = Vec::new();
-    for (idx, status) in indexed_results {
-        match status {
-            MutantOutcome::ContractKill => killed_by_contract += 1,
-            MutantOutcome::SafetyKill => killed_by_safety += 1,
-            MutantOutcome::Inconclusive | MutantOutcome::Survived => {
-                let entries = if matches!(status, MutantOutcome::Inconclusive) {
-                    &mut unresolved
-                } else {
-                    &mut surviving
-                };
-                let site = &sites[idx];
-                entries.push(serde_json::json!({
-                    "function": site.fn_name,
-                    "ast_node_id": site.node_id,
-                    "mutation": site.description,
-                }));
-            }
-        }
-    }
-
-    let total = sites.len();
-    let swaps = sites
-        .iter()
-        .filter(|s| matches!(s.kind, MutationKind::SwapArguments(_)))
-        .count();
     let killed = killed_by_contract + killed_by_safety;
     let inconclusive = unresolved.len();
     let survived = surviving.len();
@@ -2908,6 +2981,7 @@ fn cmd_viz(args: &[String]) -> i32 {
     let mut file: Option<PathBuf> = None;
     let mut out_path: Option<PathBuf> = None;
     let mut format = "html".to_string();
+    let mut compat_base = None;
     let mut otel_schema = false;
     let mut metrics_path: Option<PathBuf> = None;
     let mut no_proofs = false;
@@ -2952,6 +3026,13 @@ fn cmd_viz(args: &[String]) -> i32 {
             },
             "--no-proofs" | "--skip-proofs" => no_proofs = true,
             "--otel-schema" | "--otel" => otel_schema = true,
+            "--compat-base" => match take_val(&mut i) {
+                Ok(v) if compat_base.is_none() => compat_base = Some(PathBuf::from(v)),
+                _ => {
+                    eprintln!("axiomc viz: expected one baseline path");
+                    return 2;
+                }
+            },
             "--metrics" => match take_val(&mut i) {
                 Ok(v) => metrics_path = Some(PathBuf::from(v)),
                 Err(e) => {
@@ -3007,6 +3088,10 @@ fn cmd_viz(args: &[String]) -> i32 {
         return 2;
     };
     let file_str = path.to_string_lossy().to_string();
+    if compat_base.is_some() && (no_proofs || otel_schema) {
+        eprintln!("axiomc viz: --compat-base requires a diagram with proofs");
+        return 2;
+    }
     let strict = profile == "verified-release";
     if strict && no_proofs {
         eprintln!("axiomc viz: --no-proofs is forbidden under --profile=verified-release");
@@ -3036,6 +3121,28 @@ fn cmd_viz(args: &[String]) -> i32 {
         }
     };
 
+    let mut outcome = check_program(&program, &file_str, no_proofs, timeout_ms, strict, strict);
+    let compatibility = if compat_base.is_some() {
+        let flags = Flags {
+            compat_base,
+            timeout_ms,
+            ..Default::default()
+        };
+        let comparison = if outcome.has_errors() {
+            None
+        } else {
+            compare_with_sources(&flags, &program, &file_str, &mut outcome, &mut digests)
+        };
+        if comparison.is_none() {
+            for d in &outcome.diagnostics {
+                eprintln!("{d}");
+            }
+            return 1;
+        }
+        comparison
+    } else {
+        None
+    };
     if let Some(out) = &out_path {
         if let Ok(target) = fs::canonicalize(out) {
             if digests
@@ -3049,7 +3156,7 @@ fn cmd_viz(args: &[String]) -> i32 {
             }
         }
     }
-    let outcome = check_program(&program, &file_str, no_proofs, timeout_ms, strict, strict);
+
     let failed = outcome.has_errors()
         || outcome.failed > 0
         || outcome.unknown > 0
@@ -3095,6 +3202,7 @@ fn cmd_viz(args: &[String]) -> i32 {
     };
 
     let summary = viz::VizSummary {
+        compatibility,
         diagnostics: outcome.diagnostics.clone(),
         status: if failed {
             "error"
