@@ -419,9 +419,10 @@ fn diag_for_fn(f: &FnDecl, diagnostics: &[Diagnostic], sources: &Sources) -> Vec
             .unwrap_or(false);
         let mentions = d.message.contains(&format!("`{}`", f.name));
         if (in_span || mentions) && matches!(d.severity, Severity::Error | Severity::Warning) {
-            if d.solver_counterexample
-                .as_ref()
-                .is_some_and(|c| c.get("contract_example").is_some())
+            if d.counterexample_inputs.is_some()
+                || d.solver_counterexample
+                    .as_ref()
+                    .is_some_and(|c| c.get("contract_example").is_some())
             {
                 out.push(d.to_string());
                 continue;

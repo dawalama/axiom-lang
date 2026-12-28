@@ -25,14 +25,14 @@ impl Example {
             if term.smt == "compat_result" {
                 return Self::default();
             }
-            let witness = example.observe(b, term);
+            let witness = contracts::Witness::observe(b, term, &mut example.terms);
             example.inputs.push((name.into(), witness));
         }
         if let Some(term) = result {
             if !b.supported_witness(&term.ty) {
                 return Self::default();
             }
-            example.result = Some(example.observe(b, term));
+            example.result = Some(contracts::Witness::observe(b, term, &mut example.terms));
         }
         // SMT-LIB get-value requires ground, quantifier-free expressions.
         if clauses
@@ -43,26 +43,6 @@ impl Example {
             example.terms.extend_from_slice(clauses);
         }
         example
-    }
-
-    fn observe(&mut self, b: &Builder<'_>, term: &Term) -> contracts::Witness {
-        let Type::Named(name) = &term.ty else {
-            self.terms.push(term.smt.clone());
-            return contracts::Witness::Scalar(term.smt.clone());
-        };
-        // contract_predicates already declared these projections.
-        let mut fields = Vec::new();
-        for (field, _) in &b.checked.structs[name].fields {
-            let key = format!(
-                "(field_{}_{} {})",
-                sanitize(name),
-                sanitize(field),
-                term.smt
-            );
-            self.terms.push(key.clone());
-            fields.push((field.clone(), key));
-        }
-        contracts::Witness::Fields(fields)
     }
 
     pub(super) fn query(

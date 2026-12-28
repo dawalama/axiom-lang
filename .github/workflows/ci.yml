@@ -47,7 +47,7 @@ jobs:
           python3 -B check_audit_report.py
       - name: Check agent benchmark baselines and behavioral oracles
         working-directory: benchmarks/agent-build-eval
-        run: python3 -B -m unittest test_pilot.Baseline test_pilot.Oracles test_pilot.FixedRules test_lru.PilotGuards test_intervals.Transfer test_sequence.Sequence test_decisions test_scheduler test_workflow test_workflow_host test_workflow_replay test_fold test_resolver test_search test_calendar_task test_openrouter test_artifacts test_ledger_adapter
+        run: python3 -B -m unittest test_pilot.Baseline test_pilot.Oracles test_pilot.FixedRules test_lru.PilotGuards test_intervals.Transfer test_sequence.Sequence test_decisions test_scheduler test_workflow test_workflow_host test_workflow_replay test_fold test_resolver test_search test_calendar_task test_openrouter test_artifacts test_ledger_adapter test_refund test_refund_history
       - name: Check indexed guarantees and decoder evolution
         working-directory: benchmarks/agent-build-eval
         run: python3 -B -m unittest test_index_probe test_choice_rule test_reservation test_decoder
@@ -76,6 +76,8 @@ jobs:
           bash examples/dispatch/run.sh --trace > "$RUNNER_TEMP/job.trace"
           bash examples/dispatch/run.sh --graph > "$RUNNER_TEMP/dispatch-states.js"
           diff -u docs/dispatch-states.js "$RUNNER_TEMP/dispatch-states.js"
+      - name: Verify Flow and exercise durable workflow histories
+        run: bash examples/flow/run.sh test
       - name: Check the published interactive example
         run: |
           target/debug/axiomc viz examples/04_median.ax --profile=verified-release --out "$RUNNER_TEMP/median.html"

@@ -1,0 +1,77 @@
+import "flow.ax";
+
+struct Promotion { retry: Cursor, completed: Cursor, verdict: Verdict }
+
+// A retry may use the grant again. A later action at the review threshold
+// must still wait for its own grant, even under a confident recommendation.
+pub fn promotion(index: U64, amount: U64, balance: U64, hint: Advice, rule: Policy) -> Promotion
+    requires (index < 31)
+    ensures (result.retry.index == index and result.retry.attempts == 1 and
+        result.retry.status == Step::Retry and result.retry.approved)
+    ensures (result.completed.index == index + 1 and result.completed.attempts == 0 and
+        result.completed.status == Step::Ready and not result.completed.approved)
+    ensures ((result.verdict == Verdict::Deny) == (amount > balance))
+    ensures ((result.verdict == Verdict::Review) == (amount <= balance and
+        (amount >= rule.review_at or not trusted(hint, rule))))
+    ensures ((result.verdict == Verdict::Attempt) == (amount <= balance and
+        amount < rule.review_at and trusted(hint, rule)))
+{
+    let retry = schedule(index, 1, true, Step::Retry, false);
+    let completed = schedule(retry.index, 2, retry.approved, Step::Done, false);
+    let ship = Request { amount: amount, remaining: balance,
+        approved: completed.approved, cancelled: false };
+    return Promotion { retry: retry, completed: completed, verdict: authorize(ship, hint, rule) };
+}
+
+// Proof-only history. Remember where the operator last approved, even after
+// the grant expires. A node index identifies one action in a fixed graph.
+struct Tracked { cursor: Cursor, origin: U64 }
+
+fn scoped(state: Tracked) -> Bool =
+    not state.cursor.approved or
+    (state.cursor.status == Step::Retry and state.cursor.index == state.origin);
+
+pub fn initial() -> Tracked
+    ensures (scoped(result))
+    ensures (result.origin == 0 and result.cursor.index == 0 and result.cursor.attempts == 0)
+    ensures (result.cursor.status == Step::Ready and not result.cursor.approved)
+{
+    return Tracked { cursor: Cursor { index: 0, attempts: 0, approved: false, status: Step::Ready }, origin: 0 };
+}
+
+// Overapproximate the connector: any non-Ready outcome is possible.
+// The operator can approve only while the cursor waits for review.
+pub fn follow(state: Tracked, command: Command, event: Step, attempts: U64, last: Bool) -> Tracked
+    requires (scoped(state))
+    requires (state.cursor.index < 32 and event != Step::Ready)
+    requires (state.cursor.status == Step::Ready or state.cursor.status == Step::Retry or state.cursor.status == Step::Waiting)
+    requires ((command == Command::Approve and state.cursor.status == Step::Waiting) or
+        (command == Command::Advance and state.cursor.status != Step::Waiting) or
+        (command == Command::Cancel and event == Step::Cancelled) or
+        (command == Command::Reject and state.cursor.status == Step::Waiting and event == Step::Rejected))
+    ensures (scoped(result))
+    ensures (result.origin == if (command == Command::Approve) { state.cursor.index } else { state.origin })
+    ensures (result.cursor.approved == ((command == Command::Approve or state.cursor.approved) and event == Step::Retry))
+{
+    let signal = resume(state.cursor.status == Step::Waiting, false, command);
+    let origin = if (signal == Signal::Grant) { state.cursor.index } else { state.origin };
+    let next = schedule(state.cursor.index, attempts, state.cursor.approved or signal == Signal::Grant, event, last);
+    return Tracked { cursor: next, origin: origin };
+}
+
+@test
+fn two_reviews() -> Unit {
+    let start = initial();
+    let first = follow(start, Command::Advance, Step::Waiting, 0, false);
+    let retry = follow(first, Command::Approve, Step::Retry, 1, false);
+    let again = follow(retry, Command::Advance, Step::Retry, 2, false);
+    assert(again.cursor.approved and again.origin == 0);
+    let done = follow(again, Command::Advance, Step::Done, 3, false);
+    assert(not done.cursor.approved and done.cursor.index == 1);
+    let second = follow(done, Command::Advance, Step::Waiting, 0, false);
+    let granted = follow(second, Command::Approve, Step::Retry, 1, false);
+    assert(granted.cursor.approved and granted.origin == 1);
+    let stop = follow(granted, Command::Cancel, Step::Cancelled, 1, false);
+    assert(not stop.cursor.approved);
+    return ();
+}

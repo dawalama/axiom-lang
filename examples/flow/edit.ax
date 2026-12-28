@@ -1,0 +1,62 @@
+import "flow.ax";
+
+// A retry is bound to the operation the user saw. The host assigns stable
+// identifiers within a run. A graph position is never an action identifier.
+struct Terms { action: U64, destination: U64, amount: U64, policy: U64 }
+struct Revision { run: U64, version: U64 }
+enum Transfer { Block, Review, Retain }
+
+pub fn transfer(granted: Bool, original: Terms, proposed: Terms,
+                expected: Revision, current: Revision, receipts_match: Bool) -> Transfer
+    ensures ((result == Transfer::Block) == (expected.run != current.run or
+        expected.version != current.version or not receipts_match))
+    ensures ((result == Transfer::Retain) == (expected.run == current.run and
+        expected.version == current.version and receipts_match and granted and
+        original.action == proposed.action and original.destination == proposed.destination and
+        original.amount == proposed.amount and original.policy == proposed.policy))
+    ensures ((result == Transfer::Review) == (expected.run == current.run and
+        expected.version == current.version and receipts_match and
+        (not granted or original.action != proposed.action or original.destination != proposed.destination or
+        original.amount != proposed.amount or original.policy != proposed.policy)))
+{
+    if (expected.run != current.run or expected.version != current.version or not receipts_match) {
+        return Transfer::Block;
+    }
+    if (granted and original.action == proposed.action and original.destination == proposed.destination
+        and original.amount == proposed.amount and original.policy == proposed.policy) {
+        return Transfer::Retain;
+    }
+    return Transfer::Review;
+}
+
+// Only a retained retry can proceed. A new suggestion cannot bypass review.
+pub fn retry_after_edit(granted: Bool, original: Terms, proposed: Terms,
+                        expected: Revision, current: Revision, receipts_match: Bool,
+                        balance: U64, hint: Advice, rule: Policy) -> Verdict
+    ensures ((result == Verdict::Deny) == (expected.run != current.run or
+        expected.version != current.version or not receipts_match or proposed.amount > balance))
+    ensures ((result == Verdict::Attempt) == (granted and receipts_match and
+        expected.run == current.run and expected.version == current.version and
+        original.action == proposed.action and original.destination == proposed.destination and
+        original.amount == proposed.amount and original.policy == proposed.policy and proposed.amount <= balance))
+{
+    let decision = transfer(granted, original, proposed, expected, current, receipts_match);
+    if (decision == Transfer::Block) { return Verdict::Deny; }
+    if (decision == Transfer::Review and proposed.amount <= balance) { return Verdict::Review; }
+    let request = Request { amount: proposed.amount, remaining: balance,
+        approved: decision == Transfer::Retain, cancelled: false };
+    return authorize(request, hint, rule);
+}
+
+@test
+fn changed_destination() -> Unit {
+    let rev = Revision { run: 12, version: 4 };
+    let before = Terms { action: 7, destination: 1, amount: 30, policy: 3 };
+    let replacement = Terms { action: 7, destination: 2, amount: 30, policy: 3 };
+    let hint = Advice { proceed: true, confidence: 100 };
+    let rule = Policy { minimum: 90, review_at: 40, attempts: 3 };
+    assert(retry_after_edit(true, before, before, rev, rev, true, 30, hint, rule) == Verdict::Attempt);
+    assert(retry_after_edit(true, before, replacement, rev, rev, true, 30, hint, rule) == Verdict::Review);
+    assert(retry_after_edit(true, before, before, rev, rev, false, 30, hint, rule) == Verdict::Deny);
+    return ();
+}

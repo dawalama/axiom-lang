@@ -1,0 +1,22 @@
+// Charge a limited resource once at the expected revision. The caller
+// commits the revision change atomically with a successful charge.
+pub fn refund(captured: U64, used: U64, amount: U64, revision: U64, expected: U64) -> U64
+    ensures (result >= used)
+    ensures (used > captured or result <= captured)
+    ensures (revision == expected or result == used)
+    ensures ((result > used) == (revision == expected and used <= captured and
+        amount > 0 and amount <= captured - used))
+    ensures (result == used or result - used == amount)
+{
+    if (revision != expected or used > captured) { return used; }
+    if (amount > captured - used) { return used; }
+    return used + amount;
+}
+
+@test
+fn partial() -> Unit {
+    assert(refund(100, 70, 50, 2, 2) == 70);
+    assert(refund(100, 70, 30, 2, 2) == 100);
+    assert(refund(100, 70, 20, 2, 1) == 70);
+    return ();
+}

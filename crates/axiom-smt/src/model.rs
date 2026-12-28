@@ -214,21 +214,20 @@ pub(super) fn scalar_values(output: &str) -> std::collections::HashMap<String, s
 pub(super) fn observations(raw: &str, count: usize) -> Result<Vec<serde_json::Value>, String> {
     let expressions = parse_sexprs(raw);
     let [Sexpr::List(pairs)] = expressions.as_slice() else {
-        return Err("malformed compatibility witness".into());
+        return Err("malformed solver observations".into());
     };
     if pairs.len() != count {
-        return Err("incomplete compatibility witness".into());
+        return Err("incomplete solver observations".into());
     }
     pairs
         .iter()
         .map(|pair| {
             if let Sexpr::List(parts) = pair {
                 if let [_, value] = parts.as_slice() {
-                    return scalar_value(value)
-                        .ok_or_else(|| "invalid compatibility witness value".into());
+                    return scalar_value(value).ok_or_else(|| "invalid solver observation".into());
                 }
             }
-            Err("invalid compatibility witness value".into())
+            Err("invalid solver observation".into())
         })
         .collect()
 }

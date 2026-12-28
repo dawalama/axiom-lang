@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="flow" content="__TOKEN__" />
+  <link rel="icon" href="data:," />
+  <title>Axiom Flow · Local workflow studio</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      --ink: #172929;
+      --muted: #536968;
+      --line: #d5dfdd;
+      --teal: #006d59;
+      --pale: #e2f5ed;
+      --mono: ui-monospace, Menlo, monospace;
+    }
+    body {
+      margin: 0;
+      background: #f4f6f5;
+      color: var(--ink);
+      font:
+        14px/1.5 system-ui,
+        sans-serif;
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(23px, 3vw, 32px);
+      letter-spacing: -0.045em;
+    }
+    h2 {
+      font-size: 16px;
+      letter-spacing: -0.025em;
+    }
+    h3,
+    .tag {
+      font: 600 11px/1.6 var(--mono);
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    header {
+      background: #112827;
+      color: white;
+    }
+    header > div,
+    main {
+      max-width: 1560px;
+      margin: auto;
+      padding: 0 3vw;
+    }
+    header > div,
+    .flex,
+    .tools,
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    header > div {
+      min-height: 62px;
+      padding-block: 10px;
+    }
+    header b {
+      font-size: 19px;
+      letter-spacing: -0.04em;
+    }
+    header span {
+      font-size: 12px;
+      color: #b6ceca;
+    }
+    header select {
+      background: #203b39;
+      color: white;
+      border-color: #446462;
+      max-width: 100%;
+    }
+    .push {
+      margin-left: auto;
+    }
+    .tools {
+      padding: 27px 0 20px;
+      justify-content: space-between;
+    }
+    .actions {
+      gap: 7px;
+    }
+    p,
+    small {
+      color: var(--muted);
+    }
+    small {
+      font-size: 12px;
+    }
+    button,
+    input,
+    textarea,
+    select {
+      font: inherit;
+      color: inherit;
+      border: 1px solid #c8d4d2;
+      border-radius: 8px;
+      background: white;
+      padding: 8px 11px;
+      max-width: 100%;
+    }
+    button,
+    select {
+      cursor: pointer;
+      font-weight: 550;
+      font-size: 13px;
+    }
+    button:hover:not(:disabled) {
+      border-color: var(--teal);
+      box-shadow: 0 1px 4px #122d2820;
+    }
+    button:disabled {
+      cursor: default;
+      opacity: 0.45;
+    }
+    .primary {
+      background: var(--teal);
+      border-color: var(--teal);
+      color: white;
+    }
+    .danger {
+      color: #9c3831;
+    }
+    article,
+    section,
+    dialog {
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 15px;
+      min-width: 0;
+      box-shadow: 0 2px 5px #182e2805;
+    }
+    section {
+      overflow: hidden;
+    }
+    .bar {
+      padding: 13px 18px;
+      border-bottom: 1px solid var(--line);
+    }
+    .bar:last-child {
+      border: 0;
+      border-top: 1px solid var(--line);
+    }
+    #flag {
+      border-radius: 30px;
+      font-size: 12px;
+      font-weight: 650;
+      padding: 4px 11px;
+      color: #265956;
+      background: #e7f1ef;
+    }
+    #flag[data-state="Waiting"],
+    #flag[data-state="Retry"] {
+      background: #fff1cf;
+      color: #825207;
+    }
+    #flag[data-state="Failed"],
+    #flag[data-state="Refused"],
+    #flag[data-state="Rejected"] {
+      color: #a53929;
+      background: #fff0e8;
+    }
+    #canvas {
+      overflow: auto;
+      background:
+        radial-gradient(#d6dfdc 0.9px, transparent 1px) 0 0/16px 16px,
+        #f9fbfa;
+    }
+    #graph {
+      position: relative;
+      margin: auto;
+      min-width: 100%;
+    }
+    #graph svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    .node {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      width: 153px;
+      min-height: 92px;
+      text-align: left;
+      padding: 12px;
+      background: white;
+      box-shadow: 0 3px 8px #123c3210;
+      border-radius: 12px;
+      overflow-wrap: anywhere;
+    }
+    .node strong {
+      display: block;
+      margin-top: 9px;
+      font-size: 13px;
+      line-height: 1.3;
+    }
+    .node i {
+      display: inline-grid;
+      place-items: center;
+      height: 26px;
+      width: 26px;
+      border-radius: 7px;
+      font: 17px system-ui;
+      background: #eef2f3;
+    }
+    .node .tag {
+      font-size: 10px;
+      letter-spacing: 0.01em;
+    }
+    .node[data-kind="suggest"] i {
+      background: #f1eaff;
+      color: #693fba;
+    }
+    .node[data-kind="action"] i {
+      background: #fff0d3;
+      color: #895813;
+    }
+    .node[data-state="Done"] {
+      border-color: #64b5a0;
+      background: #f1fcf7;
+    }
+    .node[data-state="Done"] i {
+      background: var(--teal);
+      color: white;
+    }
+    .node[data-state="Skipped"] {
+      opacity: 0.55;
+      border-style: dashed;
+    }
+    .node[data-state="Waiting"],
+    .node[data-state="Retry"] {
+      background: #fff7e4;
+      border-color: #d49937;
+    }
+    .node[data-state="Failed"],
+    .node[data-state="Refused"] {
+      border-color: #ba6c57;
+      background: #fff4ed;
+    }
+    .node[aria-pressed="true"] {
+      outline: 2px solid #0b7161;
+      outline-offset: 3px;
+    }
+    .columns {
+      display: grid;
+      grid-template-columns: 1fr 1.35fr 1fr;
+      gap: 16px;
+      margin: 16px 0 30px;
+    }
+    article {
+      padding: 18px;
+    }
+    article > div,
+    article > p,
+    article > button,
+    article > h3,
+    article > label {
+      margin-top: 12px;
+    }
+    label {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 550;
+      flex: 1;
+      min-width: 90px;
+    }
+    label input,
+    label select,
+    textarea {
+      width: 100%;
+      margin-top: 4px;
+      color: var(--ink);
+      font-size: 14px;
+      font-weight: 450;
+    }
+    textarea {
+      resize: vertical;
+      font-family: inherit;
+    }
+    #log {
+      max-height: 290px;
+      overflow: auto;
+    }
+    .row {
+      width: 100%;
+      text-align: left;
+      display: grid;
+      grid-template-columns: 26px 1fr auto;
+      gap: 6px;
+      border: 0;
+      border-radius: 0;
+      border-top: 1px solid #e6eceb;
+      padding: 10px 2px;
+    }
+    .row small {
+      display: block;
+      overflow-wrap: anywhere;
+      font-weight: 400;
+    }
+    .row b {
+      font: 12px var(--mono);
+      color: var(--teal);
+    }
+    #budget {
+      font: 13px var(--mono);
+    }
+    #detail,
+    #reason {
+      overflow-wrap: anywhere;
+    }
+    #meter {
+      height: 6px;
+      background: #e7eeeb;
+      border-radius: 6px;
+      overflow: hidden;
+      margin-top: 7px;
+    }
+    #meter div {
+      background: #10806b;
+      height: 100%;
+    }
+    #notice {
+      color: #963724;
+      background: #fff0eb;
+      padding: 10px;
+      margin-bottom: 10px;
+      border-radius: 8px;
+    }
+    dialog {
+      width: min(680px, 95vw);
+      padding: 22px;
+      color: inherit;
+    }
+    dialog::backdrop {
+      background: #0a202077;
+    }
+    dialog textarea {
+      font: 13px/1.6 var(--mono);
+      height: 53vh;
+      margin: 12px 0;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    button:focus-visible,
+    input:focus-visible,
+    textarea:focus-visible,
+    select:focus-visible {
+      outline: 3px solid #44b69e;
+      outline-offset: 2px;
+    }
+    @media (max-width: 980px) {
+      .columns {
+        grid-template-columns: 1fr 1fr;
+      }
+      article:last-child {
+        grid-column: 1/-1;
+      }
+      .tools {
+        gap: 16px;
+      }
+    }
+    @media (max-width: 650px) {
+      .columns {
+        grid-template-columns: 1fr;
+      }
+      header .push {
+        margin-left: 0;
+      }
+      .tools {
+        padding-top: 17px;
+      }
+      .actions {
+        gap: 5px;
+      }
+      button {
+        padding: 8px;
+      }
+      .bar {
+        padding: 12px;
+      }
+      header span {
+        display: none;
+      }
+      #history {
+        max-width: 42vw;
+      }
+    }
+  </style>
+  <header>
+    <div>
+      <svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true">
+        <path
+          d="M4 25L16 4l12 21H4m6-10h12"
+          stroke="#79e3bc"
+          stroke-width="3"
+          stroke-linejoin="round"
+          fill="none"
+        />
+      </svg>
+      <b>Axiom Flow</b><span>Local workflow studio</span>
+      <a href="/verify" style="color: #98ecd3; margin-left: 12px" target="_blank" rel="noopener"
+        >Verification lab ↗</a
+      >
+      <a href="/orders" style="color: #98ecd3; margin-left: 12px">Order lab ↗</a>
+      <select id="workflow" class="push" aria-label="Choose workflow"></select>
+      <select id="history" aria-label="Load saved run"></select>
+    </div>
+  </header>
+  <main>
+    <div class="tools">
+      <div>
+        <h1 id="title"></h1>
+        <p id="summary"></p>
+      </div>
+      <div class="actions">
+        <button id="edit">Edit graph</button><button id="new">New run</button>
+        <button id="preview">Preview</button><button id="step">Step</button
+        ><button id="run" class="primary">▶ Run</button>
+        <button id="approve" class="primary" hidden>Approve</button
+        ><button id="reject" class="danger" hidden>Reject</button
+        ><button id="cancel" hidden>Cancel</button>
+      </div>
+    </div>
+    <div id="notice" role="alert" hidden></div>
+    <section>
+      <div class="bar flex">
+        <span id="flag" role="status"></span><small id="progress"></small
+        ><span class="push tag">Local receipts only</span>
+      </div>
+      <div id="canvas"><div id="graph"></div></div>
+      <div class="bar flex">
+        <b id="headline"></b><span id="reason"></span><small class="push" id="ref"></small>
+      </div>
+    </section>
+    <div class="columns">
+      <article>
+        <div class="flex" style="margin: 0">
+          <h2>Run inputs</h2>
+          <button class="push" id="agent">AI packet</button>
+        </div>
+        <div class="flex">
+          <label>Credits per action<input type="number" min="0" max="1000000" id="amount" /></label
+          ><label>Failures per action<input type="number" min="0" max="10" id="failures" /></label>
+        </div>
+        <h3>Model suggestion</h3>
+        <div class="flex">
+          <label
+            >Route<select id="route">
+              <option value="proceed">Proceed</option>
+              <option value="review">Review</option>
+            </select></label
+          >
+          <label>Confidence %<input type="number" min="0" max="100" id="confidence" /></label>
+        </div>
+        <label>Rationale<textarea id="why" rows="2" maxlength="240"></textarea></label>
+        <small>Sample or pasted output. No model call.</small>
+      </article>
+      <article>
+        <div class="flex" style="margin: 0">
+          <h2>Execution trace</h2>
+          <button class="push" id="replay">Replay</button>
+          <button id="export">Export JSON</button>
+        </div>
+        <div id="log"></div>
+      </article>
+      <article>
+        <h2>Step inspector</h2>
+        <div id="detail"></div>
+        <h3>Budget remaining</h3>
+        <div id="budget"></div>
+        <div id="meter"><div></div></div>
+        <p id="limits"></p>
+        <h3>Recorded actions</h3>
+        <div id="outbox"></div>
+      </article>
+    </div>
+  </main>
+  <dialog id="editor">
+    <div class="flex">
+      <h2 id="dialogTitle"></h2>
+      <button id="close" class="push">Close</button>
+    </div>
+    <p id="hint"></p>
+    <textarea id="json" spellcheck="false" aria-label="JSON editor"></textarea>
+    <div class="flex">
+      <button id="copy">Copy JSON</button>
+      <button id="example" hidden>Try adding a note</button
+      ><button class="primary push" id="apply">Apply</button>
+    </div>
+    <p role="alert" id="problem"></p>
+  </dialog>
+  <script src="/api.js"></script>
+  <script src="/studio.js"></script>
+</html>

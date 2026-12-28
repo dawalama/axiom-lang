@@ -1,0 +1,193 @@
+// The host supplies a topologically sorted graph and persists each step.
+// An inactive edge has no vote. All active prerequisites must finish.
+struct Inputs { active: Bool, blocked: Bool }
+
+pub fn observe(previous: Inputs, selected: Bool, succeeded: Bool) -> Inputs
+    ensures (result.active == (previous.active or selected))
+    ensures (result.blocked == (previous.blocked or (selected and not succeeded)))
+{
+    return Inputs {
+        active: previous.active or selected,
+        blocked: previous.blocked or (selected and not succeeded)
+    };
+}
+
+// A suggestion is advisory. No model-provided field can grant approval.
+struct Advice { proceed: Bool, confidence: U64 }
+struct Policy { minimum: U64, review_at: U64, attempts: U64 }
+
+pub fn trusted(advice: Advice, rule: Policy) -> Bool =
+    advice.proceed and advice.confidence <= 100 and advice.confidence >= rule.minimum;
+
+pub fn automatic(advice: Advice, rule: Policy, amount: U64) -> Bool =
+    trusted(advice, rule) and amount < rule.review_at;
+
+enum Verdict { Deny, Review, Attempt }
+struct Request { amount: U64, remaining: U64, approved: Bool, cancelled: Bool }
+
+pub fn authorize(request: Request, advice: Advice, rule: Policy) -> Verdict
+    ensures ((result == Verdict::Deny) == (request.cancelled or request.amount > request.remaining))
+    ensures ((result == Verdict::Attempt) == (
+        not request.cancelled and request.amount <= request.remaining and
+        (request.approved or automatic(advice, rule, request.amount))))
+    ensures ((result == Verdict::Review) == (
+        not request.cancelled and request.amount <= request.remaining and
+        not request.approved and not automatic(advice, rule, request.amount)))
+{
+    if (request.cancelled or request.amount > request.remaining) { return Verdict::Deny; }
+    if (request.approved or automatic(advice, rule, request.amount)) { return Verdict::Attempt; }
+    return Verdict::Review;
+}
+
+enum Outcome { Refused, Waiting, Retry, Exhausted, Recorded }
+struct Receipt { outcome: Outcome, remaining: U64, attempts: U64 }
+
+// An unsuccessful local connector consumes one attempt but no budget.
+pub fn execute(request: Request, advice: Advice, rule: Policy, used: U64, success: Bool) -> Receipt
+    requires (used < rule.attempts)
+    ensures (result.attempts <= rule.attempts)
+    ensures (result.attempts == if (authorize(request, advice, rule) == Verdict::Attempt) { used + 1 } else { used })
+    ensures ((result.outcome == Outcome::Refused) == (authorize(request, advice, rule) == Verdict::Deny))
+    ensures ((result.outcome == Outcome::Waiting) == (authorize(request, advice, rule) == Verdict::Review))
+    ensures ((result.outcome == Outcome::Retry) == (authorize(request, advice, rule) == Verdict::Attempt and not success and used + 1 < rule.attempts))
+    ensures ((result.outcome == Outcome::Exhausted) == (authorize(request, advice, rule) == Verdict::Attempt and not success and used + 1 == rule.attempts))
+    ensures ((result.outcome == Outcome::Recorded) == (success and authorize(request, advice, rule) == Verdict::Attempt))
+    ensures (result.remaining == if (result.outcome == Outcome::Recorded) { request.remaining - request.amount } else { request.remaining })
+    ensures (result.outcome != Outcome::Recorded or (not request.cancelled and request.amount <= request.remaining))
+    ensures (result.outcome != Outcome::Recorded or request.amount < rule.review_at or request.approved)
+{
+    let verdict = authorize(request, advice, rule);
+    if (verdict == Verdict::Deny) {
+        return Receipt { outcome: Outcome::Refused, remaining: request.remaining, attempts: used };
+    }
+    if (verdict == Verdict::Review) {
+        return Receipt { outcome: Outcome::Waiting, remaining: request.remaining, attempts: used };
+    }
+    let next = used + 1;
+    if (success) {
+        return Receipt { outcome: Outcome::Recorded, remaining: request.remaining - request.amount, attempts: next };
+    }
+    if (next == rule.attempts) {
+        return Receipt { outcome: Outcome::Exhausted, remaining: request.remaining, attempts: next };
+    }
+    return Receipt { outcome: Outcome::Retry, remaining: request.remaining, attempts: next };
+}
+
+@test
+fn approval_does_not_override_budget() -> Unit {
+    let rule = Policy { minimum: 80, review_at: 500, attempts: 3 };
+    let hint = Advice { proceed: true, confidence: 100 };
+    let job = Request { amount: 500, remaining: 499, approved: true, cancelled: false };
+    let receipt = execute(job, hint, rule, 0, true);
+    assert(receipt.outcome == Outcome::Refused and receipt.remaining == 499);
+    return ();
+}
+
+// The host delivers one command for the current revision. A grant lasts
+// through retries of this action only. No other step inherits it.
+enum Command { Advance, Approve, Reject, Cancel }
+enum Signal { Continue, Grant, Stop, Ignore }
+
+pub fn resume(waiting: Bool, terminal: Bool, command: Command) -> Signal
+    ensures ((result == Signal::Grant) == (not terminal and waiting and command == Command::Approve))
+    ensures ((result == Signal::Stop) == (not terminal and
+        (command == Command::Cancel or (waiting and command == Command::Reject))))
+    ensures ((result == Signal::Continue) == (not terminal and not waiting and command == Command::Advance))
+    ensures ((result == Signal::Ignore) == (terminal or
+        (waiting and command == Command::Advance) or
+        (not waiting and (command == Command::Approve or command == Command::Reject))))
+{
+    if (terminal) { return Signal::Ignore; }
+    if (command == Command::Cancel) { return Signal::Stop; }
+    if (waiting) {
+        if (command == Command::Approve) { return Signal::Grant; }
+        if (command == Command::Reject) { return Signal::Stop; }
+        return Signal::Ignore;
+    }
+    if (command == Command::Advance) { return Signal::Continue; }
+    return Signal::Ignore;
+}
+
+enum Edge { Always, Fast, Manual }
+
+pub fn enabled(completed: Bool, fast: Bool, edge: Edge) -> Bool
+    ensures (result == (completed and
+        (edge == Edge::Always or (edge == Edge::Fast and fast) or (edge == Edge::Manual and not fast))))
+{
+    if (not completed) { return false; }
+    match (edge) {
+        Edge::Always => { return true; },
+        Edge::Fast => { return fast; },
+        Edge::Manual => { return not fast; }
+    }
+}
+
+@test
+fn retry_after_approval() -> Unit {
+    let rule = Policy { minimum: 80, review_at: 500, attempts: 2 };
+    let hint = Advice { proceed: true, confidence: 100 };
+    let pending = Request { amount: 500, remaining: 500, approved: false, cancelled: false };
+    let wait = execute(pending, hint, rule, 0, true);
+    assert(wait.outcome == Outcome::Waiting);
+    let granted = resume(true, false, Command::Approve);
+    let job = Request { amount: 500, remaining: 500, approved: granted == Signal::Grant, cancelled: false };
+    let first = execute(job, hint, rule, 0, false);
+    assert(first.outcome == Outcome::Retry and first.remaining == 500);
+    let last = execute(job, hint, rule, first.attempts, true);
+    assert(last.outcome == Outcome::Recorded and last.remaining == 0);
+    return ();
+}
+
+// An action must see exactly the receipts that precede it in the trusted
+// sequence. The end node must see the full sequence. Optional notes and
+// routes can be skipped but a required action cannot silently disappear.
+enum Readiness { Run, Skip, Block }
+
+pub fn readiness(inputs: Inputs, required: Bool, expected: U64, recorded: U64) -> Readiness
+    ensures ((result == Readiness::Run) == (inputs.active and not inputs.blocked
+        and (not required or expected == recorded)))
+    ensures ((result == Readiness::Skip) == (not inputs.active and not inputs.blocked and not required))
+    ensures ((result == Readiness::Block) == (inputs.blocked or
+        (required and (not inputs.active or expected != recorded))))
+{
+    if (inputs.blocked) { return Readiness::Block; }
+    if (required and (not inputs.active or expected != recorded)) { return Readiness::Block; }
+    if (not inputs.active) { return Readiness::Skip; }
+    return Readiness::Run;
+}
+
+// A step can move forward once, wait at the same node or stop the run.
+// An approval belongs to the action being retried.
+enum Step { Ready, Done, Skipped, Waiting, Retry, Failed, Refused, Cancelled, Rejected }
+struct Cursor { index: U64, attempts: U64, approved: Bool, status: Step }
+
+pub fn schedule(index: U64, attempts: U64, granted: Bool, event: Step, last: Bool) -> Cursor
+    requires (index < 32 and event != Step::Ready)
+    ensures (result.index == if (event == Step::Done or event == Step::Skipped) { index + 1 } else { index })
+    ensures (result.attempts == if (result.index == index) { attempts } else { 0 })
+    ensures (result.approved == (granted and event == Step::Retry))
+    ensures (result.index != index or result.status == event)
+    ensures (result.index == index or last or result.status == Step::Ready)
+    ensures (not last or event != Step::Done or result.status == Step::Done)
+    ensures (not last or event != Step::Skipped or result.status == Step::Failed)
+{
+    let advance = event == Step::Done or event == Step::Skipped;
+    let next = event;
+    if (advance and not last) { next = Step::Ready; }
+    if (last and event == Step::Skipped) { next = Step::Failed; }
+    return Cursor {
+        index: if (advance) { index + 1 } else { index },
+        attempts: if (advance) { 0 } else { attempts },
+        approved: granted and event == Step::Retry,
+        status: next
+    };
+}
+
+@test
+fn retry_then_promote() -> Unit {
+    let retry = schedule(4, 1, true, Step::Retry, false);
+    let done = schedule(retry.index, 2, retry.approved, Step::Done, false);
+    assert(retry.index == 4 and retry.approved);
+    assert(done.index == 5 and not done.approved and done.attempts == 0);
+    return ();
+}

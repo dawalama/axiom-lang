@@ -2897,3 +2897,59 @@ fn unsigned_list_bounds_apply_to_preconditions_and_result_elements() {
         assert!(!result.has_errors(), "{:?}", result.diagnostics);
     }
 }
+
+#[test]
+fn record_inputs_observe_each_original_parameter_on_its_own_path() {
+    if skip_without_z3() {
+        return;
+    }
+    let result = verify_source(
+        r#"
+        struct Pair { value: U64, ok: Bool }
+        fn inspect(a: Pair, b: Pair, first: Bool) -> Unit
+            requires (a.value == 7 and b.value == 18446744073709551615 and a.ok and not b.ok)
+        {
+            a = b;
+            if (first) { assert(a.ok); } else { assert(b.ok); }
+            return ();
+        }
+    "#,
+    );
+    assert_eq!(
+        (result.failed, result.unknown),
+        (2, 0),
+        "{:?}",
+        result.diagnostics
+    );
+    let mut paths = vec![];
+    for diag in &result.diagnostics {
+        assert_eq!(diag.id, "AX-PROOF-011");
+        let inputs = diag.counterexample_inputs.as_ref().unwrap();
+        assert_eq!(inputs["a"], serde_json::json!({"value":7,"ok":true}));
+        assert_eq!(
+            inputs["b"],
+            serde_json::json!({"value":u64::MAX,"ok":false})
+        );
+        paths.push(inputs["first"].as_bool().unwrap());
+        assert!(diag.to_string().contains("Model inputs"));
+        assert!(!diag.to_string().contains("ite "));
+    }
+    paths.sort();
+    assert_eq!(paths, [false, true]);
+}
+
+#[test]
+fn unsupported_or_unobserved_fields_never_produce_partial_inputs() {
+    if skip_without_z3() {
+        return;
+    }
+    for fields in ["value: U64, unused: U64", "value: U64, note: Str"] {
+        let result = verify_source(&format!(
+            "struct Item {{ {fields} }} fn f(s: Item) -> Unit {{ assert(s.value > 0); return (); }}"
+        ));
+        assert_eq!((result.failed, result.unknown), (1, 0));
+        let d = &result.diagnostics[0];
+        assert!(d.counterexample_inputs.is_none());
+        assert!(d.solver_counterexample.is_some());
+    }
+}

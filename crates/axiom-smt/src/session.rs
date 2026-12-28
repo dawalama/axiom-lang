@@ -66,12 +66,9 @@ impl Z3Session {
         Ok(output)
     }
 
-    fn solve(
-        &mut self,
-        script: &str,
-        parts: &[super::Conjunct],
-    ) -> Result<(String, Option<usize>), String> {
-        self.solve_observed(script, parts, |_| Ok(()))
+    pub(super) fn values(&mut self, terms: &[String]) -> Result<Vec<serde_json::Value>, String> {
+        let raw = self.exchange(&format!("(get-value ({}))", terms.join(" ")))?;
+        super::model::observations(&raw, terms.len())
     }
 
     fn solve_observed(
@@ -142,8 +139,7 @@ impl Z3Session {
             &[],
             |session| {
                 if !terms.is_empty() {
-                    let raw = session.exchange(&format!("(get-value ({}))", terms.join(" ")))?;
-                    *values = super::model::observations(&raw, terms.len())?;
+                    *values = session.values(terms)?;
                 }
                 Ok(())
             },
@@ -153,15 +149,15 @@ impl Z3Session {
 
     // Scope declarations once per function. Each path assumption owns a frame,
     // so moving to a sibling drops exactly the suffix that no longer holds.
-    // A goal always has its own temporary frame, popped by solve().
+    // A goal always has its own temporary frame, popped by solve_observed().
     pub(super) fn check_path(
         &mut self,
         decls: Option<&[String]>,
-        previous: &[Arc<str>],
-        current: &[Arc<str>],
+        (previous, current): (&[Arc<str>], &[Arc<str>]),
         goal: &str,
         parts: &[super::Conjunct],
         witness: Option<&str>,
+        mut observe: impl FnMut(&mut Self) -> Result<(), String>,
     ) -> Result<(String, Option<usize>), String> {
         let mut script = String::new();
         if let Some(decls) = decls {
@@ -181,19 +177,19 @@ impl Z3Session {
             script.push_str(&format!("(push 1)\n(assert {assumption})\n"));
         }
         if let Some(hint) = witness {
-            // A restricted model can disprove a goal, never prove one. solve()
+            // A restricted model can disprove a goal, never prove one. solve_observed()
             // pops the restriction before the unrestricted query or next path.
             script.push_str(&format!(
                 "(push 1)\n(assert {hint})\n(assert (not {goal}))\n(check-sat)\n"
             ));
-            let probe = self.solve(&script, parts)?;
+            let probe = self.solve_observed(&script, parts, &mut observe)?;
             if probe.0.lines().next().map(str::trim) == Some("sat") {
                 return Ok(probe);
             }
             script.clear();
         }
         script.push_str(&format!("(push 1)\n(assert (not {goal}))\n(check-sat)\n"));
-        self.solve(&script, parts)
+        self.solve_observed(&script, parts, observe)
     }
 
     pub(super) fn end_paths(&mut self, depth: usize) -> Result<(), String> {
@@ -258,11 +254,11 @@ mod tests {
                     let shared = incremental
                         .check_path(
                             (i == 0 && previous.is_empty()).then_some(&decls),
-                            previous,
-                            path,
+                            (previous, path),
                             goal,
                             &[],
                             Some("(= x 0)"),
+                            |_| Ok(()),
                         )
                         .unwrap();
                     assert_eq!(independent.lines().next(), shared.0.lines().next());

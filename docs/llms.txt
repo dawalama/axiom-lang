@@ -17,6 +17,9 @@ to the values supplied by the caller, even after reassignment in the body.
 
 ## 1. Syntax
 
+In a parameter list, `cap log: Logger` declares a capability. The marker
+`cap` is contextual. `cap: U64` declares an ordinary value named `cap`.
+
 In type position, `own[r] T` and `borrow[r] T` refer to region `r`. The words
 `own` and `borrow` are also valid local names outside those qualifiers.
 
@@ -72,8 +75,10 @@ directly. Generated guards have no editable source span.
       unit_price: U64,
       qty: U64,
   } invariant (self.qty >= 1 and self.unit_price <= 1000000000 and self.qty <= 10000)
-  // Exposes: Order_parse_json(raw: Bytes) -> Result[Order, Str]
+  // Order_parse_json(raw: Bytes) -> Result[Order, Str]
+  // Order_to_json(value: Order) -> Str
   ```
+  A JSON boundary generates both directions. Rust hosts can use Order::parse_json_value(&value) and order.to_json_value(). Use scalar fields, Bytes, nested @boundary(json) records, List[T] and Option[T]. Missing or null optional fields decode to None. All records require an object. Extra keys are ignored. AX-TYPE-017 identifies an unsupported field, including maps, results, enums, records without @boundary(json) and adjacent options that would collapse to null. A proof of the typed result does not cover serialization. Exercise round trips in @test functions. See examples/flow/studio.ax for a typed response with a list of nested records.
 - Enums:
   ```axiom
   enum State { Pending, Running, Done, Failed }
@@ -187,9 +192,10 @@ directly. Generated guards have no editable source span.
 - Build a Rust crate. The wasm-pkg scaffold includes TypeScript declarations and requires separate Wasm compilation and bindings.
   `axiomc build file.ax --profile=verified-release --target=rust-lib --out-dir ./pkg`
   `axiomc build file.ax --profile=verified-release --target=wasm-pkg --out-dir ./pkg`
+- On a failed proof, check `diagnostics[i].counterexample_inputs` for named entry arguments in JSON or agent output. The verifier observes the same failing model before leaving the solver scope. A complete example requires at least one flat record and only direct Bool/U8/U32/U64/I64 values or nonempty records of these scalars without invariants. Undeclared field projections or out-of-range values suppress this optional field. Use lossless integer parsing. The full JSON retains `solver_counterexample`. Replay the arguments before concluding the implementation fails at runtime, especially with abstract callee contracts or loop invariants.
 - Run `@test` functions:
   `axiomc test file.ax --profile=verified-release`
-- Combined review: `axiomc review head.ax --base approved.ax [--unique=FUNCTION] [--format=json]`. Use a trusted baseline. Requires verified-release, compatibility, modular contract verification and a mutation audit with argument swaps. Uniqueness runs only if requested and has the same limits as audit --contracts. Tests run separately. Require exit 0, status "ok" and passed=true for verification, compatibility, contracts and mutations. A null stage did not finish. Require compatibility.comparison_complete=true and compatibility.spec_approval_required=false. Any survivors, inconclusive or skipped sites (limit 1000), or zero total sites fail review. Inspect mutations.specified_without_mutants for individual functions without sites.
+- Combined review: `axiomc review head.ax --base approved.ax [--unique=FUNCTION] [--explain-survivors] [--format=json]`. Use a trusted baseline. Requires verified-release, compatibility, modular contract verification and a mutation audit with argument swaps. Uniqueness runs only if requested and has the same limits as audit --contracts. Tests run separately. Require exit 0, status "ok" and passed=true for verification, compatibility, contracts and mutations. A null stage did not finish. Require compatibility.comparison_complete=true and compatibility.spec_approval_required=false. Any survivors, inconclusive or skipped sites (limit 1000), or zero total sites fail review. Inspect mutations.specified_without_mutants for individual functions without sites.
 - Visual comparison: `axiomc viz head.ax --compat-base approved.ax --profile=verified-release --out review.html`. A failed comparison can emit a diagnostic diagram with nonzero exit. Check the exit code. Cannot combine baseline with --no-proofs or --otel-schema.
 - Semantic PR diff (contract preservation + capability escalation + approval gate):
   `axiomc diff base.ax head.ax --format=json`
@@ -199,7 +205,9 @@ directly. Generated guards have no editable source span.
   --unique checks at most one permitted result for fixed inputs and fixed pure helper interpretations, after the program passes. Parameters and result may be direct Bool/U8/U32/U64/I64 or nonempty structs of these direct scalars without struct invariants. Nested structs, aliases and collection fields are unsupported. All fields participate, including fields omitted from ensures. AX-SPEC-004 solver_counterexample contains inputs and two distinct results, with structs represented as JSON objects. AX-SPEC-005 indicates missing, unsupported or partial contracts. Uniqueness does not establish intent or uniqueness of called helpers. Check helpers separately. Keep independent behavioral tests.
 - Mutation coverage counts kills over all attempted mutants. Inconclusive results fail strict and threshold gates. Inspect inconclusive_mutants and surviving_mutants separately for function, ast_node_id and mutation.
   The audit negates individual Boolean names, fields, calls and index expressions in if/while guards, including under and/or/not. specified_without_mutants lists specified functions with no generated edits, independent of sampling.
-  Optional --swap-args adds one mutation per adjacent pair of distinct argument expressions with identical declared parameter types in calls to source functions without capability or region parameters. Excludes builtins. JSON swap_args records the flag and argument_swaps counts attempted swaps within the shared --limit. Compare coverage only for the same mutation settings.
+  Optional --explain-survivors on audit --mutations (verified-release only) or review adds equivalence to each surviving_mutants or mutations.surviving entry. No change to counts, thresholds, exit codes or review decisions. The comparison uses the same typed inputs and requires clauses, without assuming ensures. It checks only the edited function's return value. Supports small unfoldable functions with direct Bool/U8/U32/U64/I64 values and one level of calls to unchanged pure scalar helpers without requires clauses. Compares helper bodies using the actual arguments. Nested calls, loops, collections, division and remainder are unsupported.
+  equivalence.status: proved_equal means equal return values throughout the allowed domain. solver_difference gives inputs, original and mutated from a single solver model. Replay before treating those values as observed behavior. unsupported means outside the comparison subset. inconclusive includes a reason. Missing or incomplete evidence never establishes equality.
+  Optional --swap-args adds one mutation per adjacent pair of distinct argument expressions with identical declared parameter types in calls to source functions without capability or region parameters. Excludes builtins. JSON swap_args records the flag and argument_swaps counts attempted swaps within the shared --limit. For surviving or inconclusive swaps, argument_positions gives the two one-based positions at the call site. The mutation description names the callee’s parameters. Compare coverage only for the same mutation settings.
   The audit type-checks each mutant, verifies the edited function first and stops that mutant on local proof failure. Otherwise it verifies all remaining functions. Reuse is local to one audit and requires a successful baseline and exact equality of the SMT declarations, ordered path assumptions and goal.
   Only non-test functions with ensures contribute sites. Default --limit 50. When capped, sample one site per function per round in source order. JSON functions_mutated counts sampled functions out of functions_with_mutants. A partial sample reports warning unless a gate fails. Gates apply to attempted mutants. For all generated sites, rerun with --limit N where N = mutants_total + mutants_skipped and confirm mutants_skipped == 0.
   `axiomc audit --mutations file.ax --profile=verified-release --min-coverage=95 --fail-on-survivors --format=json`

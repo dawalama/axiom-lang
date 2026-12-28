@@ -436,9 +436,52 @@ impl DeclChecker {
             }
         }
         for item in &program.items {
-            if let Item::Fn(f) = item {
-                self.collect_fn(f);
+            match item {
+                Item::Fn(f) => self.collect_fn(f),
+                Item::Struct(s) if s.boundary.is_some() => {
+                    for field in &s.fields {
+                        let ty = type_from_expr(&self.checked, &field.ty);
+                        if !self.json_field_supported(&ty) {
+                            let message = format!(
+                                "JSON field `{}.{}` cannot round-trip `{ty}`. Use a scalar, bytes, a JSON boundary record, a list or a single option layer",
+                                s.name, field.name
+                            );
+                            self.diagnostics.push(
+                                Diagnostic::error("AX-TYPE-017", "unsupported_json_field", message)
+                                    .at(field.id, field.span)
+                                    .with_fix_kind("use_json_boundary_type"),
+                            );
+                        }
+                    }
+                }
+                _ => {}
             }
+        }
+    }
+
+    // Both Some(None) and None would become null. A list or a record
+    // between options provides a distinct representation.
+    fn json_field_supported(&self, ty: &Type) -> bool {
+        match self.checked.resolve_named(ty) {
+            Type::U8
+            | Type::U32
+            | Type::U64
+            | Type::I64
+            | Type::F64
+            | Type::Bool
+            | Type::Str
+            | Type::Bytes => true,
+            Type::List(inner) => self.json_field_supported(&inner),
+            Type::Option(inner) => {
+                !matches!(self.checked.resolve_named(&inner), Type::Option(_))
+                    && self.json_field_supported(&inner)
+            }
+            Type::Named(name) => self
+                .checked
+                .structs
+                .get(&name)
+                .is_some_and(|s| s.boundary.is_some()),
+            _ => false,
         }
     }
 

@@ -7,13 +7,16 @@ struct Options<'a> {
     base: &'a str,
     unique: Option<&'a str>,
     json: bool,
+    explain: bool,
 }
 
 fn options(args: &[String]) -> Option<Options<'_>> {
     let (mut file, mut base, mut unique, mut json) = (None, None, None, false);
+    let mut explain = false;
     let mut args = args.iter().map(String::as_str);
     while let Some(arg) = args.next() {
         match arg {
+            "--explain-survivors" if !explain => explain = true,
             "--format=json" if !json => json = true,
             "--base" if base.is_none() => base = Some(args.next()?),
             _ if arg.starts_with("--base=") && base.is_none() => base = arg.strip_prefix("--base="),
@@ -33,6 +36,7 @@ fn options(args: &[String]) -> Option<Options<'_>> {
         base,
         unique,
         json,
+        explain,
     })
 }
 
@@ -96,7 +100,18 @@ fn evaluate(opts: &Options, report: &mut Value) -> bool {
     };
     let contracts = check_program_with_proofs(&program, file, false, 5000, true, true, mode);
     report["contracts"] = proof(&contracts);
-    let m = match mutations_for(&program, file, &checked, &proofs, true, true, 1000) {
+    let m = match mutations_for(
+        &program,
+        file,
+        &checked,
+        &proofs,
+        MutationOptions {
+            strict: true,
+            swap_args: true,
+            limit: 1000,
+            explain: opts.explain,
+        },
+    ) {
         Ok(m) => m,
         Err(e) => {
             report["error"] = json!(e);
@@ -113,7 +128,7 @@ fn evaluate(opts: &Options, report: &mut Value) -> bool {
 
 pub(super) fn run(args: &[String]) -> i32 {
     let Some(opts) = options(args) else {
-        eprintln!("usage: axiomc review <file.ax> --base <approved.ax> [--unique=FUNCTION] [--format=json]");
+        eprintln!("usage: axiomc review <file.ax> --base <approved.ax> [--unique=FUNCTION] [--explain-survivors] [--format=json]");
         return 2;
     };
     let mut report = json!({"file":opts.file,"base":opts.base,"profile":"verified-release","unique":opts.unique,
@@ -150,7 +165,13 @@ pub(super) fn run(args: &[String]) -> i32 {
                 m["killed"], m["total"], m["skipped"]
             );
             for key in ["surviving", "inconclusive", "specified_without_mutants"] {
-                if m[key].as_array().is_some_and(|a| !a.is_empty()) {
+                if opts.explain && key == "surviving" {
+                    if let Some(entries) = m[key].as_array() {
+                        for entry in entries {
+                            print_mutation("SURVIVED", entry);
+                        }
+                    }
+                } else if m[key].as_array().is_some_and(|a| !a.is_empty()) {
                     println!("  {key}: {}", m[key]);
                 }
             }

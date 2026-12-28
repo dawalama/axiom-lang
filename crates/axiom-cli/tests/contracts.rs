@@ -371,3 +371,27 @@ fn uniqueness_checks_omitted_fields_and_rejects_unsupported_structs() {
         assert_eq!(fail["diagnostics"][0]["id"], "AX-SPEC-005", "{fail}");
     }
 }
+
+#[test]
+fn composed_failure_keeps_source_inputs_and_raw_model() {
+    let src = r#"
+        struct Account { balance: U64, locked: Bool }
+        fn accepts(s: Account) -> Bool
+            ensures (result == (not s.locked and s.balance < 65536))
+        { return not s.locked and s.balance < 65536; }
+
+        pub fn settle(s: Account, cost: U64) -> Bool
+            requires (not s.locked and cost > 0 and cost <= s.balance)
+            ensures (result)
+        { return accepts(s); }
+    "#;
+    let report = audit(src, &["check", "--profile=verified-release"], false);
+    let diag = &report["diagnostics"][0];
+    assert_eq!(diag["id"], "AX-PROOF-001");
+    let inputs = &diag["counterexample_inputs"];
+    let balance = inputs["s"]["balance"].as_u64().unwrap();
+    assert_eq!(inputs["s"]["locked"], false);
+    assert!((1..=balance).contains(&inputs["cost"].as_u64().unwrap()));
+    assert!(balance >= 65536);
+    assert!(diag["solver_counterexample"].is_object());
+}

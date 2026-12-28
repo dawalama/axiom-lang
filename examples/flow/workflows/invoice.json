@@ -1,0 +1,15 @@
+{
+  "title": "Invoice approval",
+  "summary": "Submit a payment request. At 500 credits and above, a person must approve it.",
+  "policy": {"minimum": 90, "review_at": 500, "budget": 1200, "attempts": 3, "sequence": ["pay"], "actions": {"pay": "Payment request"}},
+  "input": {"amount": 640, "failures": 0, "advice": {"route": "proceed", "confidence": 98, "reason": "Vendor and purchase order match."}},
+  "nodes": [
+    {"id": "start", "kind": "start", "label": "Invoice received"},
+    {"id": "check", "kind": "suggest", "label": "Match vendor", "after": ["start"]},
+    {"id": "route", "kind": "route", "label": "Check limit", "after": ["check"]},
+    {"id": "quick", "kind": "note", "label": "Within limit", "after": ["route.fast"]},
+    {"id": "hold", "kind": "note", "label": "Flag for review", "after": ["route.manual"]},
+    {"id": "pay", "kind": "action", "label": "Request payment", "after": ["quick", "hold"]},
+    {"id": "end", "kind": "end", "label": "Close invoice", "after": ["pay"]}
+  ]
+}
