@@ -88,6 +88,38 @@ the sources differ or the solver did not supply complete inputs.
 
 Run `python3 -B -m unittest test_refund_history` in this directory.
 
+### Can an order retry pay twice?
+
+[Order replay](order_replay.py) uses the [Axiom Flow order model](../../examples/orders/order.ax).
+It reserves an order, captures payment, ships it and delivers the same partial
+refund twice. Both refunds would fit within the payment, so the balance limit
+alone cannot catch a duplicate. The retry must carry the original revision.
+
+Build the compiler with `cargo build -p axiom-cli`. From this directory run
+each command separately. The first two deliberately exit 1.
+
+```sh
+python3 -B order_replay.py wrong
+python3 -B order_replay.py partial
+python3 -B order_replay.py exact
+```
+
+| Retry helper | Regular check | Contract audit | Generated Rust |
+| --- | --- | --- | --- |
+| `wrong` returns the latest revision | Fails | Fails | The fifth event pays again |
+| `partial` returns the original but promises either revision | Passes | Fails | The fifth event leaves the order unchanged |
+| `exact` promises and returns the original | Passes | Passes | The fifth event leaves the order unchanged |
+
+The audit checks the caller using only declared guarantees. The regular check
+can also inspect a small helper’s body. Read `replay_source` to see which check
+supplied the inputs. The contract audit takes precedence when both fail.
+The verified control uses a fixed two-cent order and a one-cent refund.
+
+A Rust driver calls the verified components in the same sequence as the Axiom
+caller. Compare the last two `trace` entries and inspect `first_difference`.
+A matching trace covers one input. Any failed proof or runtime difference
+exits 1. Incomplete evidence or a failed build exits 2.
+
 ## Change a workflow engine
 
 A worker loses its lease. A replacement starts the job, then the first worker
