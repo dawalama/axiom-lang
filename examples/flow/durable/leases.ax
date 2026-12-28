@@ -1,0 +1,52 @@
+// A node's deadline is its next start time while idle and its expiry while leased.
+struct Lease { attempt: U64, active: Bool, deadline: U64, closed: Bool }
+enum Decision { Wait, Claim, Commit, Retry, Stop }
+
+fn live(s: Lease, now: U64, ticket: U64) -> Bool =
+    not s.closed and s.active and now < s.deadline and ticket == s.attempt;
+
+// Ticket zero polls for work. A positive ticket reports a worker result.
+pub fn decide(s: Lease, limit: U64, now: U64, ticket: U64, success: Bool) -> Decision
+    requires (limit > 0 and s.attempt <= limit)
+    requires (not s.active or s.attempt > 0)
+    ensures ((result == Decision::Claim) ==
+        (ticket == 0 and not s.closed and now >= s.deadline and s.attempt < limit))
+    ensures ((result == Decision::Commit) == (live(s, now, ticket) and success))
+    ensures ((result == Decision::Retry) == (live(s, now, ticket) and not success and s.attempt < limit))
+    ensures ((result == Decision::Stop) == (s.attempt == limit and
+        ((ticket == 0 and not s.closed and now >= s.deadline) or
+        (live(s, now, ticket) and not success))))
+{
+    if (s.closed) { return Decision::Wait; }
+    if (ticket == 0) {
+        if (now < s.deadline) { return Decision::Wait; }
+        if (s.attempt == limit) { return Decision::Stop; }
+        return Decision::Claim;
+    }
+    if (not s.active or ticket != s.attempt or now >= s.deadline) { return Decision::Wait; }
+    if (success) { return Decision::Commit; }
+    if (s.attempt == limit) { return Decision::Stop; }
+    return Decision::Retry;
+}
+
+// A late reply must not consume the retry budget or publish a result.
+pub fn late(s: Lease, limit: U64, now: U64, ticket: U64, success: Bool) -> Decision
+    requires (limit > 0 and s.attempt <= limit and ticket > 0)
+    requires (not s.active or s.attempt > 0)
+    requires (ticket != s.attempt or now >= s.deadline or s.closed)
+    ensures (result == Decision::Wait)
+{
+    return decide(s, limit, now, ticket, success);
+}
+
+@test
+fn expired() -> Unit {
+    let s = Lease { attempt: 1, active: true, deadline: 40, closed: false };
+    assert(decide(s, 2, 39, 1, true) == Decision::Commit);
+    assert(decide(s, 2, 40, 1, true) == Decision::Wait);
+    assert(decide(s, 2, 40, 0, false) == Decision::Claim);
+    let replacement = Lease { attempt: 2, active: true, deadline: 60, closed: false };
+    assert(late(replacement, 2, 41, 1, true) == Decision::Wait);
+    assert(decide(replacement, 2, 60, 0, false) == Decision::Stop);
+    return ();
+}

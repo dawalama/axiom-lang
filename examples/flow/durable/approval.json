@@ -1,0 +1,6 @@
+[
+  {"id":"proposal","activity":"plan"},
+  {"id":"review","activity":"signal","choices":["approve","deny"],"after":["proposal"]},
+  {"id":"execute","activity":"simulate_tool","after":["review","proposal"],"when":["review","approve"]},
+  {"id":"declined","activity":"record_denial","after":["review"],"when":["review","deny"]}
+]

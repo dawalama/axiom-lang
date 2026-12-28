@@ -1,0 +1,9 @@
+[
+  {"id":"classify","activity":"contains_c"},
+  {"id":"summary","activity":"compose"},
+  {"id":"routine","activity":"notify","after":["classify","summary"],"when":["classify",true]},
+  {"id":"review","activity":"signal","choices":["approve","deny"],"after":["classify","summary"],"when":["classify",false]},
+  {"id":"publish","activity":"notify","after":["review","summary"],"when":["review","approve"],"lease":10,"delay":5,"attempts":3},
+  {"id":"hold","activity":"record_denial","after":["review"],"when":["review","deny"]},
+  {"id":"archive","activity":"archive","after":["routine","publish","hold"]}
+]

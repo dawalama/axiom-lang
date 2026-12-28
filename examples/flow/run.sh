@@ -13,6 +13,10 @@ orders=target/flow/order
 cp examples/orders/main.rs "$orders/src/main.rs"
 cargo build --quiet --offline --target-dir "$orders/target" --manifest-path "$orders/Cargo.toml"
 export PYTHONDONTWRITEBYTECODE=1
+if [[ ${1:-} != --json && ${1:-} != --replay ]]; then
+    bash examples/flow/durable/build.sh >&2
+    python3 -B examples/flow/durable/flowctl.py sample >target/flow/leases/inspect.html
+fi
 case ${1:-} in
     test)
         cd examples/flow
@@ -26,6 +30,10 @@ case ${1:-} in
         ../../target/debug/axiomc audit --contracts studio.ax
         ../../target/debug/axiomc test studio.ax --profile=verified-release
         ../../target/debug/axiomc audit --mutations studio.ax --profile=verified-release --limit=1000 --fail-on-survivors
+        ../../target/debug/axiomc audit --contracts durable/leases.ax
+        ../../target/debug/axiomc test durable/leases.ax --profile=verified-release
+        ../../target/debug/axiomc audit --mutations durable/leases.ax --profile=verified-release --fail-on-survivors
+        (cd durable && python3 -m unittest -v test_runtime)
         exec python3 -m unittest -v test_flow test_board test_orders ;;
     *) exec python3 examples/flow/app.py "$@" ;;
 esac

@@ -1,0 +1,332 @@
+"""Local, append-only workflow history. Workers execute outside the transaction."""
+
+import hashlib
+import json
+from pathlib import Path
+import re
+import sqlite3
+import subprocess
+import time
+import uuid
+
+HERE = Path(__file__).resolve().parent
+BUILD = HERE.parents[2] / "target/flow/leases"
+
+
+def encode(obj):
+    return json.dumps(obj, sort_keys=True, allow_nan=False, separators=(",", ":"))
+
+
+def require(ok, why):
+    if not ok:
+        raise ValueError(why)
+
+
+def validate(graph):
+    require(isinstance(graph, list) and 1 <= len(graph) <= 100, "Expected 1–100 nodes")
+    seen = set()
+    for node in graph:
+        require(
+            isinstance(node, dict)
+            and node.keys()
+            <= {
+                "id",
+                "activity",
+                "after",
+                "delay",
+                "when",
+                "choices",
+                "attempts",
+                "lease",
+                "backoff",
+            },
+            "Unknown node field",
+        )
+        for key in ("id", "activity"):
+            require(
+                isinstance(node.get(key), str)
+                and re.fullmatch(r"[a-z][a-z0-9_]{0,62}", node[key]),
+                "Invalid node name",
+            )
+        parents = node.get("after", [])
+        require(
+            node["id"] not in seen
+            and isinstance(parents, list)
+            and all(isinstance(p, str) and p in seen for p in parents)
+            and len(set(parents)) == len(parents),
+            "Expected unique IDs and earlier dependencies",
+        )
+        if "choices" in node:
+            require(
+                node["activity"] == "signal"
+                and isinstance(node["choices"], list)
+                and node["choices"],
+                "Expected signal choices",
+            )
+        if "when" in node:
+            cond = node["when"]
+            require(
+                isinstance(cond, list) and len(cond) == 2 and cond[0] in parents,
+                "Expected [parent, value]",
+            )
+        for key, low, high in (
+            ("attempts", 1, 100),
+            ("lease", 1, 86400),
+            ("delay", 0, 31536000),
+            ("backoff", 0, 86400),
+        ):
+            v = node.get(key, low)
+            require(type(v) is int and low <= v <= high, f"Invalid {key}")
+        seen.add(node["id"])
+
+
+class Runtime:
+    def __init__(self, database, clock=time.time):
+        self.clock = clock
+        self.version = hashlib.sha256((HERE / "leases.ax").read_bytes()).hexdigest()
+        manifest = json.loads((BUILD / "axiom.manifest.json").read_text())
+        proof = manifest["verification"]
+        require(
+            manifest["profile"] == "verified-release"
+            and proof["proved"] > 0
+            and proof["failed"] == proof["unknown"] == 0
+            and [s["sha256"] for s in manifest["sources"]] == [self.version],
+            "Rebuild leases",
+        )
+        self.worker = subprocess.Popen(
+            [BUILD / "target/debug/leases"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        self.db = sqlite3.connect(database)
+        self.db.execute(
+            "CREATE TABLE IF NOT EXISTS history(run TEXT, seq INTEGER, entry TEXT NOT NULL, PRIMARY KEY(run,seq))"
+        )
+
+    def close(self):
+        self.worker.stdin.close()
+        self.worker.wait()
+        self.worker.stdout.close()
+        self.db.close()
+
+    def decide(self, s, node, now, ticket=0, success=False):
+        print(
+            s["attempt"],
+            int(s["status"] == "running"),
+            s["deadline"],
+            int(s["status"] in ("done", "failed", "skipped")),
+            node.get("attempts", 3),
+            now,
+            ticket,
+            int(success),
+            file=self.worker.stdin,
+            flush=True,
+        )
+        result = self.worker.stdout.readline().strip()
+        require(
+            result in {"Wait", "Claim", "Commit", "Retry", "Stop"},
+            "Missing Axiom decision",
+        )
+        return result
+
+    def start(self, graph, data):
+        validate(graph)
+        key = uuid.uuid4().hex
+        initial = dict(
+            graph=graph,
+            data=data,
+            version=self.version,
+            at=int(self.clock()),
+            op="start",
+        )
+        with self.db:
+            self.db.execute(
+                "INSERT INTO history VALUES (?,0,?)", (key, encode(initial))
+            )
+        return key
+
+    @staticmethod
+    def unlock(run, now):
+        states = run["nodes"]
+        for node in run["graph"]:
+            s = states[node["id"]]
+            parents = node.get("after", [])
+            if s["status"] != "blocked" or any(
+                states[p]["status"] not in ("done", "skipped") for p in parents
+            ):
+                continue
+            if "when" in node:
+                parent, value = node["when"]
+                if states[parent]["status"] != "done" or encode(
+                    states[parent]["output"]
+                ) != encode(value):
+                    s.update(status="skipped")
+                    continue
+            if parents and all(states[p]["status"] == "skipped" for p in parents):
+                s.update(status="skipped")
+                continue
+            s.update(
+                status="waiting" if node["activity"] == "signal" else "ready",
+                deadline=now + node.get("delay", 0),
+            )
+        if all(s["status"] in ("done", "skipped") for s in states.values()):
+            run["status"] = "done"
+
+    def apply(self, run, cmd):
+        now, op = cmd["at"], cmd["op"]
+        require(
+            run["status"] == "open" and now >= run["at"], "Closed run or reversed clock"
+        )
+        run["at"] = now
+        if op == "cancel":
+            run["status"] = "cancelled"
+            return "Cancelled"
+        node = next(n for n in run["graph"] if n["id"] == cmd["node"])
+        s = run["nodes"][node["id"]]
+        if op == "signal":
+            require(
+                s["status"] == "waiting" and now >= s["deadline"],
+                "Signal is not pending",
+            )
+            if "choices" in node:
+                require(
+                    encode(cmd["value"]) in map(encode, node["choices"]),
+                    "Unexpected signal value",
+                )
+            result = "Signal"
+        else:
+            require(s["status"] in ("ready", "running"), "Activity is not available")
+            ticket = cmd.get("ticket", 0)
+            require(
+                (op == "claim" and ticket == 0)
+                or (
+                    op in ("complete", "fail")
+                    and type(ticket) is int
+                    and 0 < ticket < 2**64
+                ),
+                "Invalid command",
+            )
+            result = self.decide(s, node, now, ticket, op == "complete")
+            if result == "Wait":
+                return result
+        if result == "Claim":
+            s.update(
+                status="running",
+                attempt=s["attempt"] + 1,
+                deadline=now + node.get("lease", 30),
+            )
+        elif result == "Retry":
+            s.update(status="ready", deadline=now + node.get("backoff", 1))
+        elif result == "Stop":
+            s.update(status="failed")
+            run["status"] = "failed"
+        else:
+            s.update(status="done", output=cmd["value"])
+            self.unlock(run, now)
+        return result
+
+    def replay(self, key):
+        rows = self.db.execute(
+            "SELECT seq,entry FROM history WHERE run=? ORDER BY seq", (key,)
+        )
+        seq, raw = next(rows, (None, None))
+        require(seq == 0, "Missing start")
+        start = json.loads(raw)
+        require(
+            start["version"] == self.version and start["op"] == "start",
+            "Incompatible history",
+        )
+        validate(start["graph"])
+        run = dict(
+            **start,
+            id=key,
+            status="open",
+            nodes={
+                n["id"]: dict(status="blocked", attempt=0, deadline=0)
+                for n in start["graph"]
+            },
+        )
+        self.unlock(run, start["at"])
+        history = [
+            dict(op="start", at=start["at"], changes=json.loads(encode(run["nodes"])))
+        ]
+        for seq, raw in rows:
+            require(seq == len(history), "Missing history event")
+            event = json.loads(raw)
+            before = json.loads(encode(run["nodes"]))
+            require(
+                self.apply(run, event) == event["decision"],
+                f"Decision changed at {seq}",
+            )
+            require(
+                event["digest"] == hashlib.sha256(encode(run).encode()).hexdigest(),
+                f"State changed at {seq}",
+            )
+            event["changes"] = {
+                k: v.copy() for k, v in run["nodes"].items() if before[k] != v
+            }
+            history.append(event)
+        return run, history
+
+    def command(self, key, op, node=None, ticket=None, value=None, activity=None):
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            run, events = self.replay(key)
+            now = int(self.clock())
+            event = dict(op=op, at=now)
+            if op == "claim":
+                if run["status"] != "open":
+                    return None
+                for spec in run["graph"]:
+                    node = spec["id"]
+                    s = run["nodes"][node]
+                    if s["status"] not in ("ready", "running"):
+                        continue
+                    decision = self.decide(s, spec, now)
+                    if decision == "Stop" or (
+                        decision == "Claim"
+                        and (
+                            activity is None
+                            or (
+                                spec["activity"] == activity
+                                if isinstance(activity, str)
+                                else spec["activity"] in activity
+                            )
+                        )
+                    ):
+                        break
+                else:
+                    return None
+            if op != "cancel":
+                require(node in run["nodes"], "Unknown node")
+                event["node"] = node
+            if op in ("complete", "fail"):
+                event["ticket"] = ticket
+            if op in ("signal", "complete", "fail"):
+                event["value"] = value
+            decision = self.apply(run, event)
+            if decision == "Wait":
+                event.pop("value", None)
+            event.update(
+                decision=decision,
+                digest=hashlib.sha256(encode(run).encode()).hexdigest(),
+            )
+            self.db.execute(
+                "INSERT INTO history VALUES (?,?,?)", (key, len(events), encode(event))
+            )
+            if decision == "Claim":
+                return dict(
+                    key=key + "/" + node,
+                    node=node,
+                    ticket=s["attempt"],
+                    activity=spec["activity"],
+                    deadline=s["deadline"],
+                    data=run["data"],
+                    inputs={
+                        p: run["nodes"][p]["output"]
+                        for p in spec.get("after", [])
+                        if run["nodes"][p]["status"] == "done"
+                    },
+                )
+            return None if op == "claim" else decision

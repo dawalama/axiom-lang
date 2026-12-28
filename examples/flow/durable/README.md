@@ -1,0 +1,122 @@
+# Durable workflows in Axiom Flow
+
+A worker publishes a solar bulletin. The destination saves it, but the worker
+loses its connection before it can acknowledge delivery. Ten seconds later,
+a second worker can claim the job. What happens if both reply?
+
+Open **Crash recovery** from [Flow](../README.md), or build a standalone
+inspector from the repository root with Python 3.10+, Cargo and Z3.
+
+```sh
+bash examples/flow/durable/build.sh
+cd examples/flow/durable
+python3 -B flowctl.py sample --offline > ../../../target/flow/bulletin.html
+```
+
+Open `target/flow/bulletin.html` in a browser. Step back from the rejected
+reply to see the lease change hands. Step forward to inspect the accepted
+receipt. Expand **Two attempts, one delivery** to inspect a real compiler
+diagnostic from a separate, deliberately faulty edit.
+
+## Run a workflow
+
+The CLI accepts graphs in JSON. Each invocation opens the same SQLite database
+under `target/flow` and replays the run before accepting a command. For storage
+outside the build directory, put `--db /path/to/runs.db` before the command on
+every invocation. The examples below run from `examples/flow/durable`.
+
+```sh
+id=$(python3 -B flowctl.py start bulletin.json '{"classType":"X2.1"}')
+python3 -B flowctl.py work "$id"
+python3 -B flowctl.py signal "$id" review '"approve"'
+sleep 5
+python3 -B flowctl.py work "$id"
+python3 -B flowctl.py view "$id" > ../../../target/flow/run.html
+```
+
+The first worker classifies the flare and drafts the bulletin. A class
+containing an uppercase C takes the routine route. Other classes wait for
+`approve` or `deny`. Approval starts a five-second delay. Denial records
+the decision and skips publication. The archive collects the active results.
+
+`work` drains available built-in activities and exits. Call it again after a
+timer, signal or retry. A clock advance alone never launches a worker.
+`show` returns the state and history as JSON. `cancel` closes a run to further
+results. It cannot undo an effect already performed by a worker.
+
+## Write a graph and attach a worker
+
+List nodes in dependency order. Each node has a unique `id` and an `activity`.
+Use lowercase letters, digits and underscores, starting with a letter. A graph
+holds up to 100 nodes. The graph and input are frozen at the start of each run.
+
+| Field | Meaning |
+| --- | --- |
+| `after` | Earlier node IDs. Wait for all of them to finish or skip. If all skipped, skip this node. |
+| `when` | A pair such as `["review","approve"]`. Run only when that dependency completed with the specified JSON value. |
+| `delay` | Seconds after dependencies resolve before work or a signal becomes eligible. Default 0. |
+| `choices` | Allowed JSON values for a node with activity `signal`. |
+| `lease` | Seconds before another worker can claim the activity. Default 30. |
+| `attempts` | Maximum claims including the first. Default 3. |
+| `backoff` | Seconds to wait after a reported failure. Default 1. |
+
+For example, save this as `report.json` and register your own `summarize`
+worker by polling for that name.
+
+```json
+[
+  {"id":"draft","activity":"summarize","lease":90},
+  {"id":"archive","activity":"archive","after":["draft"]}
+]
+```
+
+```sh
+id=$(python3 -B flowctl.py start report.json '{"readings":[12,18,15]}')
+python3 -B flowctl.py claim "$id" --activity summarize
+python3 -B flowctl.py complete "$id" draft 1 '{"mean":15}'
+python3 -B flowctl.py work "$id"
+```
+
+The first claim returns ticket 1. A real worker reads the returned `node`,
+`ticket`, `deadline`, initial `data` and completed parent `inputs`. Use that
+ticket for `complete` or `fail`. Send the stable `key` to destinations that
+support idempotent requests. A null claim means no work was assigned. Inspect
+`show` to distinguish a timer, pending signal, busy worker or terminal run.
+Workers can claim independent nodes from separate processes. SQLite serializes
+history writes. Worker code runs outside the transaction.
+
+## What the proof covers
+
+[leases.ax](leases.ax) checks eligibility, expiry, matching tickets, retry
+limits and closed leases. Its independent caller requires late replies to
+leave the decision at `Wait`. The issuer must bind each ticket to its run and
+node, advance the attempt on claim and supply an accurate clock. The host
+implements that protocol, graph routing, joins, storage and replay. Tests
+exercise those responsibilities. The Axiom proof covers the decision function.
+
+The local receiver stores a single receipt per run and node and checks the
+payload on a repeated delivery. External activities can run more than once.
+Their destinations need equivalent deduplication or reconciliation. History
+replay checks the recorded decisions and resulting state hashes without
+invoking activities. It assumes trusted storage, blocks changed lease sources,
+and cannot detect a deleted suffix or authenticate signals. The CLI is for
+trusted local workers. Tickets are counters, not credentials. Exported HTML
+contains workflow data and results.
+
+## Reference cases
+
+- [solar.json](solar.json) follows the case-sensitive class routing in the
+  [n8n NASA workflow](https://github.com/n8n-io/n8n-docs/blob/main/docs/_workflows/try-it-out/quickstart/tutorial.json).
+  Supply one flare per run. A local receipt stands in for the outbound request.
+- [approval.json](approval.json) models the pause and decision in
+  [Temporal’s human approval sample](https://github.com/temporalio/samples-python/blob/main/strands_plugin/human_in_the_loop/workflow.py).
+  Supply a JSON object with a `proposal` field. The approved action is simulated.
+- [bulletin.json](bulletin.json) combines both patterns. The `demo` command uses
+  a controlled clock, closes the worker after the receipt commits and opens
+  another worker against the same database. The `sample` command runs the
+  same rehearsal in temporary storage.
+
+These are local behavioral adaptations. There is no live NASA feed, recurring
+scheduler, agent model, tool execution or hosted workflow service in the tests.
+Run `python3 -B -m unittest test_runtime` after building to check both branches,
+restart, stale replies, delay, cancellation and history corruption.

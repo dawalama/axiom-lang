@@ -7,6 +7,14 @@ graph and run it again.
 
 ![Flow pauses a 640-credit request for approval. The active path is green and the skipped branch is dashed.](studio.png)
 
+## Follow a worker crash
+
+Choose **Crash recovery** to inspect a solar bulletin that reaches its
+destination just before the worker loses its connection. Step through the
+replacement attempt and the late reply, then compare the installed rule with
+a proposed edit the compiler rejects. The [durable workflow guide](durable/README.md)
+shows how to run your own graph, pause for approval and attach workers.
+
 ## Open the studio
 
 From the repository root, with [Axiom's build prerequisites](../../README.md#try-it)

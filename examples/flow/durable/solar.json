@@ -1,0 +1,5 @@
+[
+  {"id":"classify","activity":"contains_c"},
+  {"id":"class_c","activity":"notify","after":["classify"],"when":["classify",true]},
+  {"id":"other","activity":"notify","after":["classify"],"when":["classify",false]}
+]
