@@ -75,6 +75,7 @@ for (const n of nodes)
     wires.push([line, p, n.id]);
   }
 const titles = {
+  Edited: "Workflow updated",
   Claim: "Work claimed",
   Commit: "Result accepted",
   Signal: "Signal received",
@@ -95,12 +96,42 @@ const ticks = events.map((e, i) => {
   $("events").append(b);
   return b;
 });
+const stages = new Map();
+if (sample) {
+  $("redirect").hidden = false;
+  const names = {
+    Allow: "Before review",
+    Reviewed: "In review",
+    Frozen: "Claimed",
+    Closed: "Finished",
+  };
+  events.forEach((e, i) => {
+    if (stages.has(e.preview)) return;
+    const button = document.createElement("button");
+    button.textContent = names[e.preview];
+    button.onclick = () => {
+      show(i);
+      selected = "publish";
+      inspect();
+      center(selected);
+    };
+    stages.set(e.preview, button);
+    $("stages").append(button);
+  });
+}
 let state;
 function inspect() {
   for (const [key, b] of buttons)
     b.setAttribute("aria-pressed", key === selected);
   write("detail", selected);
   write("state", JSON.stringify(state[selected], null, 2));
+  const later = events
+    .slice(index + 1)
+    .find((e) => e.decision === "Edited" && e.node === selected);
+  const spec = later
+    ? later.value.before
+    : nodes.find((n) => n.id === selected);
+  write("settings", JSON.stringify(spec, null, 2));
 }
 function show(i) {
   index = i;
@@ -122,6 +153,28 @@ function show(i) {
     );
   write("headline", name(e) + (e.node ? " · " + selected : ""));
   const s = state[selected];
+  if (sample) {
+    const explanations = {
+      Allow: "The request is still a draft. Its destination can change.",
+      Reviewed:
+        "The request is under review or approved. Redirecting it would change the terms.",
+      Frozen:
+        "A worker may have delivered it. A retry must keep the same destination and payload.",
+      Closed: "The run has finished. No further edits are accepted.",
+    };
+    write(
+      "verdict",
+      {
+        Allow: "Allowed",
+        Reviewed: "Blocked by review",
+        Frozen: "Frozen after claim",
+        Closed: "Run closed",
+      }[e.preview],
+    );
+    write("explanation", explanations[e.preview]);
+    for (const [stage, button] of stages)
+      button.setAttribute("aria-pressed", stage === e.preview);
+  }
   write(
     "reason",
     e.decision === "Wait"
@@ -152,10 +205,13 @@ function show(i) {
   $("next").disabled = i === events.length - 1;
   ticks.forEach((b, j) => b.setAttribute("aria-pressed", i === j));
   $("events").scrollLeft = ticks[i].offsetLeft - $("events").clientWidth / 2;
-  const [x, y] = pos.get(selected);
+  center(selected);
+  inspect();
+}
+function center(key) {
+  const [x, y] = pos.get(key);
   $("canvas").scrollLeft = x + 80 - $("canvas").clientWidth / 2;
   $("canvas").scrollTop = y - $("canvas").clientHeight / 2;
-  inspect();
 }
 $("time").max = events.length - 1;
 $("time").oninput = (e) => show(Number(e.target.value));

@@ -1,0 +1,40 @@
+import "leases.ax";
+
+enum Edit { Stale, Frozen, Reviewed, Allow }
+
+// The host supplies the review dependency set and the saved history position.
+// A failed attempt can leave a receipt even when the node is no longer active.
+pub fn revise(s: Lease, reviewed: Bool, expected: U64, current: U64) -> Edit
+    ensures ((result == Edit::Stale) == (expected != current))
+    ensures ((result == Edit::Frozen) == (expected == current and
+        (s.closed or s.active or s.attempt > 0)))
+    ensures ((result == Edit::Reviewed) == (expected == current and reviewed and
+        not s.closed and not s.active and s.attempt == 0))
+    ensures ((result == Edit::Allow) == (expected == current and not reviewed and
+        not s.closed and not s.active and s.attempt == 0))
+{
+    if (expected != current) { return Edit::Stale; }
+    if (s.closed or s.active or s.attempt > 0) { return Edit::Frozen; }
+    if (reviewed) { return Edit::Reviewed; }
+    return Edit::Allow;
+}
+
+// A worker may have delivered before reporting failure. Even a failed or
+// expired lease must keep the original request for every later claim.
+pub fn preserves_retry(s: Lease, reviewed: Bool, expected: U64, current: U64) -> Bool
+    requires (s.attempt > 0)
+    ensures (result)
+{
+    return revise(s, reviewed, expected, current) != Edit::Allow;
+}
+
+@test
+fn pending_retry() -> Unit {
+    let s = Lease { attempt: 1, active: false, deadline: 12, closed: false };
+    assert(preserves_retry(s, false, 5, 5));
+    assert(revise(s, false, 5, 6) == Edit::Stale);
+    let fresh = Lease { attempt: 0, active: false, deadline: 0, closed: false };
+    assert(revise(fresh, true, 5, 5) == Edit::Reviewed);
+    assert(revise(fresh, false, 5, 5) == Edit::Allow);
+    return ();
+}

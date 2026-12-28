@@ -13,7 +13,9 @@ from runtime import BUILD, HERE, Runtime, encode, require
 
 def receipt(db, job):
     """A separate destination transaction can commit before the worker replies."""
-    payload = encode({"data": job["data"], "inputs": job["inputs"]})
+    payload = encode(
+        {k: job[k] for k in ("data", "inputs", "destination", "payload") if k in job}
+    )
     with db:
         db.execute(
             "CREATE TABLE IF NOT EXISTS deliveries(id TEXT PRIMARY KEY, payload TEXT)"
@@ -56,6 +58,12 @@ def demo(db, decision="approve", flare="X2.1"):
         key = r.start(
             json.loads((HERE / "bulletin.json").read_text()), {"classType": flare}
         )
+        edit = r.preview(
+            key,
+            "publish",
+            {"destination": "bulletins", "payload": {"priority": "high"}},
+        )
+        r.command(key, "edit", "publish", value=edit)
         job = r.command(key, "claim")
         draft = r.command(key, "claim")
         r.command(
@@ -83,6 +91,8 @@ def demo(db, decision="approve", flare="X2.1"):
     now = 20
     with closing(Runtime(db, lambda: now)) as r:
         if first["node"] == "publish":
+            denied = r.preview(key, "publish", {"destination": "other"})
+            require(denied["decision"] == "Frozen", "Changed a claimed destination")
             new = r.command(key, "claim")
             require(new["key"] == first["key"], "Changed request key")
             require(
@@ -145,6 +155,17 @@ def fault_example():
     return dict(original=original, changed=changed, inputs=model, diagnostic=diag["id"])
 
 
+def redirect_history(runtime, key):
+    def probe(run, position):
+        if run["status"] != "open":
+            return "Closed"
+        return runtime.preview_at(run, position, "publish", {"destination": "other"})[
+            "decision"
+        ]
+
+    return runtime.replay(key, probe=probe)
+
+
 def render(run, events, standalone=True, sample=None):
     data = encode(
         dict(
@@ -170,6 +191,13 @@ def main():
     commands = parser.add_subparsers(dest="op", required=True)
     commands.add_parser("demo")
     commands.add_parser("sample").add_argument("--offline", action="store_true")
+    plan = commands.add_parser("preview")
+    plan.add_argument("run")
+    plan.add_argument("node")
+    plan.add_argument("patch", type=json.loads)
+    edit = commands.add_parser("apply")
+    edit.add_argument("run")
+    edit.add_argument("preview", type=Path)
     start = commands.add_parser("start")
     start.add_argument("graph", type=Path)
     start.add_argument("data", type=json.loads)
@@ -202,7 +230,9 @@ def main():
                 require(count == 1, "Expected one delivery")
                 print(
                     render(
-                        *r.replay(key), standalone=args.offline, sample=fault_example()
+                        *redirect_history(r, key),
+                        standalone=args.offline,
+                        sample=fault_example(),
                     )
                 )
         return
@@ -212,6 +242,18 @@ def main():
     with closing(Runtime(args.db)) as runtime:
         if args.op == "start":
             print(runtime.start(json.loads(args.graph.read_text()), args.data))
+        elif args.op == "preview":
+            result = runtime.preview(args.run, args.node, args.patch)
+            print(json.dumps(result, indent=2))
+            if result["decision"] != "Allow":
+                sys.exit(1)
+        elif args.op == "apply":
+            preview = json.loads(args.preview.read_text())
+            print(
+                runtime.command(
+                    args.run, "edit", preview["proposal"]["node"], value=preview
+                )
+            )
         elif args.op == "work":
             run = work(runtime, args.run)
             print(encode(run))
@@ -236,4 +278,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (ValueError, KeyError, TypeError, OSError) as exc:
+        sys.exit(f"Flow: {exc}")

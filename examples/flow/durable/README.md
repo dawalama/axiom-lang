@@ -48,7 +48,7 @@ results. It cannot undo an effect already performed by a worker.
 
 List nodes in dependency order. Each node has a unique `id` and an `activity`.
 Use lowercase letters, digits and underscores, starting with a letter. A graph
-holds up to 100 nodes. The graph and input are frozen at the start of each run.
+holds up to 100 nodes. The run input, node IDs, activities and edges stay fixed.
 
 | Field | Meaning |
 | --- | --- |
@@ -85,6 +85,49 @@ support idempotent requests. A null claim means no work was assigned. Inspect
 Workers can claim independent nodes from separate processes. SQLite serializes
 history writes. Worker code runs outside the transaction.
 
+## Change a running workflow
+
+In **Crash recovery**, use the four buttons under **Redirect publish**. They
+show the same proposed change at different points in the recorded run. Flow
+asks the compiled Axiom policy about each event when it builds the sample.
+The inspector lets you examine the results without changing the run.
+
+To try an actual edit, start a new run. Review the preview file before applying
+it. The destination and payload are JSON metadata for workers. The local
+receiver stores them with the receipt and makes no network request.
+
+```sh
+id=$(python3 -B flowctl.py start bulletin.json '{"classType":"X2.1"}')
+python3 -B flowctl.py preview "$id" publish '{"destination":"news","payload":{"priority":"high"}}' > preview.json
+cat preview.json
+python3 -B flowctl.py apply "$id" preview.json
+python3 -B flowctl.py work "$id"
+python3 -B flowctl.py preview "$id" publish '{"destination":"other"}'
+```
+
+The last command exits 1 with `Reviewed`. Publication now depends on a pending
+decision. The operator must be able to rely on the terms they saw.
+
+| Policy decision | Meaning |
+| --- | --- |
+| `Allow` | The node is unclaimed and outside any pending or completed review. |
+| `Reviewed` | A signal protects the node or a downstream action that consumes its output. |
+| `Frozen` | A worker has claimed the node at least once, or the node has finished or been skipped. |
+| `Stale` | The saved event position differs from the preview. Get a fresh preview. |
+
+A patch can set `destination`, `payload`, `attempts`, `lease` or `backoff` on one
+activity. Signals and closed runs reject edits. While a signal waits or after
+it resolves, Flow protects all downstream actions and all inputs that feed
+them, including parallel branches. This conservative rule includes inactive
+routes. To change protected terms, start a separate run after reconciling any
+receipts. A new run has new delivery keys.
+
+The host replays the history and checks the preview under a SQLite write
+lock. It rejects changed patches, mismatched runs and different policy
+versions. A successful edit appends one event. Workers keep the original run
+and node IDs. Preview files are consistency checks for trusted operators.
+They do not authenticate a reviewer.
+
 ## What the proof covers
 
 [leases.ax](leases.ax) checks eligibility, expiry, matching tickets, retry
@@ -92,7 +135,10 @@ limits and closed leases. Its independent caller requires late replies to
 leave the decision at `Wait`. The issuer must bind each ticket to its run and
 node, advance the attempt on claim and supply an accurate clock. The host
 implements that protocol, graph routing, joins, storage and replay. Tests
-exercise those responsibilities. The Axiom proof covers the decision function.
+exercise those responsibilities. [revision.ax](revision.ax) checks the edit decision, including
+the rule that a previously attempted activity cannot change even during
+backoff. The host computes which graph nodes a review protects, compares the
+preview and preserves the delivery key. Those steps are covered by tests.
 
 The local receiver stores a single receipt per run and node and checks the
 payload on a repeated delivery. External activities can run more than once.

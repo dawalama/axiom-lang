@@ -9,12 +9,18 @@ import subprocess
 import time
 import uuid
 
+from edits import EDITABLE, review_scope
+
 HERE = Path(__file__).resolve().parent
-BUILD = HERE.parents[2] / "target/flow/leases"
+BUILD = HERE.parents[2] / "target/flow/revision"
 
 
 def encode(obj):
     return json.dumps(obj, sort_keys=True, allow_nan=False, separators=(",", ":"))
+
+
+def fingerprint(run, proposal):
+    return hashlib.sha256(encode([run, proposal]).encode()).hexdigest()
 
 
 def require(ok, why):
@@ -36,6 +42,8 @@ def validate(graph):
                 "delay",
                 "when",
                 "choices",
+                "payload",
+                "destination",
                 "attempts",
                 "lease",
                 "backoff",
@@ -56,6 +64,11 @@ def validate(graph):
             and len(set(parents)) == len(parents),
             "Expected unique IDs and earlier dependencies",
         )
+        if "destination" in node:
+            require(
+                isinstance(node["destination"], str) and node["destination"].strip(),
+                "Invalid destination",
+            )
         if "choices" in node:
             require(
                 node["activity"] == "signal"
@@ -84,17 +97,22 @@ class Runtime:
     def __init__(self, database, clock=time.time):
         self.clock = clock
         self.version = hashlib.sha256((HERE / "leases.ax").read_bytes()).hexdigest()
+        self.edit_version = hashlib.sha256(
+            (HERE / "revision.ax").read_bytes()
+        ).hexdigest()
         manifest = json.loads((BUILD / "axiom.manifest.json").read_text())
         proof = manifest["verification"]
         require(
             manifest["profile"] == "verified-release"
             and proof["proved"] > 0
             and proof["failed"] == proof["unknown"] == 0
-            and [s["sha256"] for s in manifest["sources"]] == [self.version],
+            and len(manifest["sources"]) == 2
+            and {Path(s["path"]).name: s["sha256"] for s in manifest["sources"]}
+            == {"leases.ax": self.version, "revision.ax": self.edit_version},
             "Rebuild leases",
         )
         self.worker = subprocess.Popen(
-            [BUILD / "target/debug/leases"],
+            [BUILD / "target/debug/revision"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
@@ -110,20 +128,23 @@ class Runtime:
         self.worker.stdout.close()
         self.db.close()
 
-    def decide(self, s, node, now, ticket=0, success=False):
+    def query(self, op, s, *args):
         print(
+            op,
             s["attempt"],
             int(s["status"] == "running"),
             s["deadline"],
             int(s["status"] in ("done", "failed", "skipped")),
-            node.get("attempts", 3),
-            now,
-            ticket,
-            int(success),
+            *args,
             file=self.worker.stdin,
             flush=True,
         )
-        result = self.worker.stdout.readline().strip()
+        return self.worker.stdout.readline().strip()
+
+    def decide(self, s, node, now, ticket=0, success=False):
+        result = self.query(
+            "lease", s, node.get("attempts", 3), now, ticket, int(success)
+        )
         require(
             result in {"Wait", "Claim", "Commit", "Retry", "Stop"},
             "Missing Axiom decision",
@@ -173,11 +194,80 @@ class Runtime:
         if all(s["status"] in ("done", "skipped") for s in states.values()):
             run["status"] = "done"
 
-    def apply(self, run, cmd):
+    def plan(self, run, position, proposal):
+        require(run["status"] == "open", "Closed run")
+        require(
+            set(proposal) == {"run", "node", "patch", "expected", "policy"}
+            and proposal["run"] == run["id"]
+            and proposal["policy"] == self.edit_version,
+            "Wrong run or edit policy",
+        )
+        node, patch, expected = (
+            proposal["node"],
+            proposal["patch"],
+            proposal["expected"],
+        )
+        require(
+            node in run["nodes"] and type(expected) is int and 0 <= expected < 2**64,
+            "Invalid edit target",
+        )
+        require(
+            isinstance(patch, dict) and patch and patch.keys() <= EDITABLE,
+            "Edit only delivery terms or retry settings",
+        )
+        old = next(n for n in run["graph"] if n["id"] == node)
+        require(old["activity"] != "signal", "Signals are fixed")
+        new = old | patch
+        validate([new if n is old else n for n in run["graph"]])
+        require(encode(old) != encode(new), "Empty edit")
+        locked = node in review_scope(run)
+        result = self.query("edit", run["nodes"][node], int(locked), expected, position)
+        require(
+            result in {"Stale", "Frozen", "Reviewed", "Allow"}, "Missing edit decision"
+        )
+        return result, old, new
+
+    def preview(self, key, node, patch):
+        run, history = self.replay(key)
+        return self.preview_at(run, len(history) - 1, node, patch)
+
+    def preview_at(self, run, position, node, patch):
+        proposal = dict(
+            run=run["id"],
+            node=node,
+            patch=patch,
+            expected=position,
+            policy=self.edit_version,
+        )
+        return self.evaluate(run, position, proposal)
+
+    def evaluate(self, run, position, proposal):
+        result, old, new = self.plan(run, position, proposal)
+        return dict(
+            decision=result,
+            before=old,
+            after=new,
+            proposal=proposal,
+            fingerprint=fingerprint(run, proposal),
+        )
+
+    def apply(self, run, cmd, position):
         now, op = cmd["at"], cmd["op"]
         require(
             run["status"] == "open" and now >= run["at"], "Closed run or reversed clock"
         )
+        if op == "edit":
+            proposal = cmd["value"]["proposal"]
+            require(cmd["node"] == proposal["node"], "Edit node changed")
+            checked = self.evaluate(run, position, proposal)
+            decision = checked["decision"]
+            require(decision == "Allow", f"Edit rejected: {decision}")
+            require(encode(cmd["value"]) == encode(checked), "Preview changed")
+            run["graph"] = [
+                checked["after"] if n["id"] == cmd["node"] else n for n in run["graph"]
+            ]
+            run["at"] = now
+            return "Edited"
         run["at"] = now
         if op == "cancel":
             run["status"] = "cancelled"
@@ -226,7 +316,7 @@ class Runtime:
             self.unlock(run, now)
         return result
 
-    def replay(self, key):
+    def replay(self, key, *, probe=None):
         rows = self.db.execute(
             "SELECT seq,entry FROM history WHERE run=? ORDER BY seq", (key,)
         )
@@ -251,12 +341,14 @@ class Runtime:
         history = [
             dict(op="start", at=start["at"], changes=json.loads(encode(run["nodes"])))
         ]
+        if probe:
+            history[0]["preview"] = probe(run, 0)
         for seq, raw in rows:
             require(seq == len(history), "Missing history event")
             event = json.loads(raw)
             before = json.loads(encode(run["nodes"]))
             require(
-                self.apply(run, event) == event["decision"],
+                self.apply(run, event, seq - 1) == event["decision"],
                 f"Decision changed at {seq}",
             )
             require(
@@ -266,6 +358,8 @@ class Runtime:
             event["changes"] = {
                 k: v.copy() for k, v in run["nodes"].items() if before[k] != v
             }
+            if probe:
+                event["preview"] = probe(run, seq)
             history.append(event)
         return run, history
 
@@ -303,9 +397,9 @@ class Runtime:
                 event["node"] = node
             if op in ("complete", "fail"):
                 event["ticket"] = ticket
-            if op in ("signal", "complete", "fail"):
+            if op in ("signal", "complete", "fail", "edit"):
                 event["value"] = value
-            decision = self.apply(run, event)
+            decision = self.apply(run, event, len(events) - 1)
             if decision == "Wait":
                 event.pop("value", None)
             event.update(
@@ -323,6 +417,7 @@ class Runtime:
                     activity=spec["activity"],
                     deadline=s["deadline"],
                     data=run["data"],
+                    **{k: spec[k] for k in ("destination", "payload") if k in spec},
                     inputs={
                         p: run["nodes"][p]["output"]
                         for p in spec.get("after", [])

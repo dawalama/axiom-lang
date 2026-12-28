@@ -239,6 +239,32 @@
     #good {
       color: #8de8d2;
     }
+    #redirect {
+      border: 1px solid #495868;
+      border-radius: 10px;
+      padding: 12px;
+      margin: 0 0 16px;
+    }
+    #redirect p {
+      font-size: 14px;
+      margin: 6px 0 10px;
+    }
+    #redirect button {
+      font-size: 12px;
+      padding: 4px 7px;
+    }
+    #redirect button[aria-pressed="true"] {
+      color: #8de8d2;
+      border-color: #77e0bc;
+    }
+    #redirect div {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    #verdict {
+      color: #ffcc85;
+    }
   </style>
   <main>
     <header>
@@ -284,10 +310,18 @@
         </div>
       </article>
       <aside>
+        <section id="redirect" hidden>
+          <span class="meta">Redirect publish to “other”?</span>
+          <div><b id="verdict"></b></div>
+          <p id="explanation"></p>
+          <div id="stages"></div>
+        </section>
         <span class="meta">Selected node</span>
         <h2 id="detail"></h2>
         <div class="meta">State at this event</div>
         <pre id="state"></pre>
+        <div class="meta">Settings at this event</div>
+        <pre id="settings"></pre>
         <div class="meta">Workflow input</div>
         <pre id="data"></pre>
       </aside>
