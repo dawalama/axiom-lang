@@ -21,6 +21,7 @@
     <input id="name" aria-label="Workflow name" maxlength="90" />
     <span id="version"></span>
     <div class="spacer"></div>
+    <button id="incoming" hidden>Run with CSV</button>
     <button id="fresh">＋ New</button><button id="save">Save</button
     ><button id="run" class="primary">▶ &nbsp;Run workflow</button>
     <button id="back">Edit workflow</button
@@ -44,6 +45,42 @@
       <button id="close" aria-label="Close">×</button>
     </div>
     <div id="items"></div>
+  </dialog>
+  <dialog id="intake">
+    <form id="submission">
+      <div class="heading">
+        <h2>Run with CSV</h2>
+        <button type="button" id="dismiss" aria-label="Close">×</button>
+      </div>
+      <p id="origin"></p>
+      <label
+        >CSV file<input
+          type="file"
+          id="dataset"
+          required
+          accept=".csv,text/csv"
+      /></label>
+      <label
+        >Event ID<input
+          id="eventId"
+          required
+          maxlength="80"
+          pattern="[a-zA-Z0-9._\-]+"
+      /></label>
+      <p>
+        Keep this ID to retry the same file. A new ID starts a separate run.
+      </p>
+      <button class="primary" id="submitEvent">Start run</button>
+      <p id="problem" class="danger" role="alert"></p>
+      <details>
+        <summary>Trigger from a local script</summary>
+        <p>
+          From the repository root, replace the event ID and file path for each
+          new submission. For a custom database, append <code>--db PATH</code>.
+        </p>
+        <pre id="command"></pre>
+      </details>
+    </form>
   </dialog>
   <script src="/ui.js"></script>
 </html>

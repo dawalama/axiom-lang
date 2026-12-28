@@ -72,6 +72,7 @@ async function api(req) {
 }
 function edit() {
   dirty = true;
+  $("incoming").hidden = true;
   $("version").textContent = "Unsaved changes";
 }
 function openFlow(definition) {
@@ -100,7 +101,7 @@ async function choose(mode) {
     $("items").append(el("p", "Run a workflow to see its history here."));
   for (const item of items) {
     const b = button(
-      item.name,
+      item.event ? item.name + " · " + item.event : item.name,
       () => {
         $("picker").close();
         if (mode === "runs") {
@@ -394,6 +395,12 @@ function panel() {
         "All CSV inputs read this workflow’s local dataset. Up to 1,000 rows.",
       ),
       upload,
+      el(
+        "p",
+        !flow.version || dirty
+          ? "Save the workflow to run it on incoming files without replacing this dataset."
+          : "Choose Run with CSV above to use a file just once or get a local script command.",
+      ),
       el("h3", "CSV data"),
       area,
     );
@@ -460,6 +467,7 @@ function draw(scroll) {
   tools.replaceChildren();
   const active = record?.run.status === "open";
   for (const k of ["save", "run"]) $(k).hidden = !!record;
+  $("incoming").hidden = !!record || dirty || !flow?.version;
   $("back").hidden = !record;
   $("cancel").hidden = $("resume").hidden = !active;
   $("name").disabled = !!record;
@@ -478,6 +486,8 @@ function draw(scroll) {
         : "Draft";
   tools.append(el("div", record ? "Run history" : "Add a step", "eyebrow"));
   if (record) {
+    if (record.run.data.event)
+      tools.append(el("div", "Event · " + record.run.data.event, "event-id"));
     record.events.forEach((e, i) => {
       const b = button(
         "#" + i + "  " + (e.decision || "Start"),
@@ -523,6 +533,7 @@ async function send(op, extra = {}) {
       tell("Workflow saved");
       return;
     }
+    if (op === "submit") $("intake").close();
     record = response;
     dirty = false;
     const r = record.run;
@@ -538,15 +549,55 @@ async function send(op, extra = {}) {
         .at(-1);
     selected = target?.id;
     draw(true);
-    if (record.message) tell(record.message, true);
+    if (record.message) tell(record.message, !record.duplicate);
   } catch (e) {
-    tell(e.message, true);
+    if (op === "submit") $("problem").textContent = e.message;
+    else tell(e.message, true);
   } finally {
     busy = false;
     document.querySelector("main").inert = false;
     $("name").disabled = !!record;
   }
 }
+$("incoming").onclick = () => {
+  if (busy || dirty || record || !flow?.version) return;
+  $("submission").reset();
+  $("origin").textContent =
+    flow.name +
+    " · v" +
+    flow.version +
+    " — This file applies to one run. Your saved data stays unchanged.";
+  $("eventId").value = crypto.randomUUID();
+  $("problem").textContent = "";
+  $("command").textContent = /^[a-f0-9]{32}$/.test(flow.id)
+    ? `python3 -B flow/submit.py ${flow.id} ${flow.version} batch-001 flow/invoices.csv`
+    : "Save a new workflow to get a command.";
+  $("intake").showModal();
+};
+$("dismiss").onclick = () => $("intake").close();
+$("intake").oncancel = (e) => {
+  if ($("submitEvent").disabled) e.preventDefault();
+};
+$("submission").onsubmit = async (e) => {
+  e.preventDefault();
+  const file = $("dataset").files[0],
+    event = $("eventId").value;
+  if (!file.size || file.size > 100000) {
+    $("problem").textContent = "Choose a nonempty CSV up to 100 KB.";
+    return;
+  }
+  $("submitEvent").disabled = $("dismiss").disabled = true;
+  try {
+    const csv = new TextDecoder("utf-8", { fatal: true }).decode(
+      await file.arrayBuffer(),
+    );
+    await send("submit", { id: flow.id, version: flow.version, csv, event });
+  } catch {
+    $("problem").textContent = "Choose a readable UTF-8 file.";
+  } finally {
+    $("submitEvent").disabled = $("dismiss").disabled = false;
+  }
+};
 $("library").onclick = () => choose("flows");
 $("history").onclick = () => choose("runs");
 $("close").onclick = () => $("picker").close();

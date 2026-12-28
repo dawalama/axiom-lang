@@ -1,6 +1,10 @@
 """Exercise the workspace with the compiled planner and persisted event log."""
 
 from contextlib import closing
+import json
+import sqlite3
+import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -90,3 +94,68 @@ class WorkspaceTests(unittest.TestCase):
         reopened = self.w.action(dict(op="open", run=result["run"]["id"]))
         self.assertIn("finite decimal", reopened["events"][-1]["error"])
         self.assertEqual(reopened["run"]["nodes"]["review"]["status"], "blocked")
+
+    def submit_request(self):
+        flow = self.w.action(dict(op="save", flow=self.example))["flow"]
+        return dict(
+            op="submit",
+            id=flow["id"],
+            version=1,
+            event="west-001",
+            csv="Client,Region,Amount,Status\nA,B,1,Open",
+        )
+
+    def test_event_id_survives_restart_and_new_definition(self):
+        req = self.submit_request()
+        run = self.w.action(req)["run"]
+        self.assertEqual(run["nodes"]["clients"]["output"]["rows"], [["A", "1", "1"]])
+        saved = self.w.library()["flows"][0]
+        self.assertEqual(saved["csv"], self.example["csv"])
+        self.w.action(dict(op="save", flow=saved))
+        with closing(Runtime(self.path)) as runtime:
+            w = Workspace(runtime)
+            prior = w.action(req)
+            self.assertTrue(prior["duplicate"])
+            self.assertEqual(prior["run"], run)
+            with self.assertRaisesRegex(ValueError, "different data"):
+                w.action(dict(req, csv=self.example["csv"]))
+            with self.assertRaisesRegex(ValueError, "changed"):
+                w.action(dict(req, event="west-002"))
+            self.assertEqual(len(w.library()["runs"]), 1)
+            new = w.action(dict(req, event="west-002", version=2))
+            self.assertNotEqual(new["run"]["id"], run["id"])
+
+    def test_event_failure_rolls_back_start(self):
+        req = self.submit_request()
+        self.r.db.execute(
+            "CREATE TRIGGER reject BEFORE INSERT ON submissions BEGIN SELECT RAISE(ABORT,'unavailable'); END"
+        )
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "unavailable"):
+            self.w.action(req)
+        self.assertFalse(self.w.library()["runs"])
+        self.r.db.execute("DROP TRIGGER reject")
+        self.assertFalse(self.w.action(req)["duplicate"])
+
+    def test_local_script_and_browser_share_event(self):
+        req = self.submit_request()
+        path = self.path.with_suffix(".csv")
+        path.write_bytes(req["csv"].encode())
+        output = subprocess.check_output(
+            [
+                sys.executable,
+                "-B",
+                str(Path(__file__).with_name("submit.py")),
+                req["id"],
+                "1",
+                req["event"],
+                str(path),
+                "--db",
+                str(self.path),
+            ]
+        )
+        receipt = json.loads(output)
+        self.assertEqual(receipt["waiting"], ["review"])
+        opened = self.w.action(req)
+        self.assertTrue(opened["duplicate"])
+        self.assertEqual(opened["run"]["id"], receipt["run"])
+        self.assertEqual(self.w.library()["runs"][0]["event"], req["event"])

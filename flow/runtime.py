@@ -159,6 +159,11 @@ class Runtime:
         return result
 
     def start(self, graph, data):
+        with self.db:
+            return self.insert_start(graph, data)
+
+    def insert_start(self, graph, data):
+        """Append the initial event in the caller's database transaction."""
         self.check_graph(graph)
         key = uuid.uuid4().hex
         initial = dict(
@@ -169,10 +174,7 @@ class Runtime:
             at=int(self.clock()),
             op="start",
         )
-        with self.db:
-            self.db.execute(
-                "INSERT INTO history VALUES (?,0,?)", (key, encode(initial))
-            )
+        self.db.execute("INSERT INTO history VALUES (?,0,?)", (key, encode(initial)))
         return key
 
     def check_graph(self, graph):

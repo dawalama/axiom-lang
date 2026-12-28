@@ -43,6 +43,27 @@ Flow stores definitions, inputs and results in `target/flow/workspace.db`.
 Use `bash flow/run.sh --db /path/to/workspace.db` to keep data outside
 the build directory. The CLI below uses a separate database by default.
 
+## Run a saved workflow on incoming files
+
+Select **Save**, then **Run with CSV**. Choose a file and enter a stable
+event ID such as `invoices-2026-12-28`. The new run uses the file while the
+saved workflow keeps its original dataset. Find the event under **Runs**.
+
+For local automation, expand **Trigger from a local script** in the dialog.
+The command includes the workflow ID and saved version. Run it from the
+repository root with the same database as the workspace. The script runs
+available steps locally and prints a JSON receipt with the run ID, status,
+duplicate flag and pending approvals. It can run while the browser is closed.
+
+- Repeating an event ID with the same CSV opens the original run, even if
+  the workflow has changed. Use **Resume** to continue interrupted work.
+- Reusing that ID with different CSV text fails. Use a fresh ID for a new batch.
+- A new event requires the current saved version. Refresh the command after
+  editing the workflow.
+
+Event IDs belong to one workflow in one database. SQLite records each ID
+and run together. External workers still need their own delivery safeguards.
+
 ## Inspect a worker crash
 
 A worker publishes a solar bulletin. The destination saves it, but the worker

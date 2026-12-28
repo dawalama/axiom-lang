@@ -4,6 +4,7 @@ import argparse
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
+import re
 import secrets
 import sqlite3
 import uuid
@@ -66,6 +67,61 @@ class Workspace:
             "CREATE TABLE IF NOT EXISTS flows(id TEXT PRIMARY KEY,version INTEGER,definition TEXT)"
         )
 
+        self.db.execute(
+            "CREATE TABLE IF NOT EXISTS submissions(flow TEXT, event TEXT, run TEXT UNIQUE, PRIMARY KEY(flow,event))"
+        )
+
+    def submit(self, req):
+        flow, event, csv = req["id"], req["event"], req["csv"]
+        require(
+            isinstance(event, str) and re.fullmatch(r"[a-zA-Z0-9._-]{1,80}", event),
+            "Use 1–80 letters, digits, dots, hyphens or underscores for the event ID",
+        )
+        require(
+            isinstance(csv, str) and 0 < len(csv.encode()) <= 100000,
+            "Choose a nonempty CSV up to 100 KB",
+        )
+        # Serialize the version check and receipt with run creation. A retry
+        # resolves the original event before looking at today's definition.
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            prior = self.db.execute(
+                "SELECT run FROM submissions WHERE flow=? AND event=?", (flow, event)
+            ).fetchone()
+            if prior:
+                run, _ = self.r.replay(prior[0])
+                require(
+                    run["data"]["csv"] == csv,
+                    "This event ID already has different data. Use a new ID.",
+                )
+                return prior[0], False
+            row = self.db.execute(
+                "SELECT definition FROM flows WHERE id=?", (flow,)
+            ).fetchone()
+            require(row, "Unknown saved workflow")
+            saved = json.loads(row[0])
+            require(
+                type(req["version"]) is int and saved["version"] == req["version"],
+                "Workflow changed. Reopen the saved version before submitting.",
+            )
+            check(self.r, saved["graph"])
+            require(
+                any(n["activity"] == "csv" for n in saved["graph"]),
+                "Connect a CSV input",
+            )
+            key = self.r.insert_start(
+                saved["graph"],
+                dict(
+                    csv=csv,
+                    event=event,
+                    workspace={k: saved[k] for k in ("id", "name", "version")},
+                ),
+            )
+            self.db.execute(
+                "INSERT INTO submissions VALUES (?,?,?)", (flow, event, key)
+            )
+            return key, True
+
     def library(self):
         flows = [
             json.loads(row[0])
@@ -83,6 +139,7 @@ class Workspace:
                     dict(
                         id=key,
                         name=data["workspace"]["name"],
+                        event=data.get("event"),
                         version=data["workspace"]["version"],
                     )
                 )
@@ -100,7 +157,15 @@ class Workspace:
         op = req["op"]
         if op == "list":
             return self.library()
-        if op in ("save", "run"):
+        duplicate = False
+        message = ""
+        if op == "submit":
+            key, created = self.submit(req)
+            if not created:
+                duplicate = True
+                message = "Event already received. Opened its original run."
+                op = "open"
+        elif op in ("save", "run"):
             item = req["flow"]
             check(self.r, item["graph"])
             require(
@@ -155,8 +220,7 @@ class Workspace:
                 self.r.command(key, "cancel")
             else:
                 require(op in ("open", "resume"), "Unknown operation")
-        message = ""
-        if op in ("signal", "run", "resume"):
+        if op in ("signal", "run", "resume", "submit"):
             try:
                 work(self.r, key)
             except (ValueError, TypeError, KeyError) as exc:
@@ -170,6 +234,7 @@ class Workspace:
                 for e in events
             ],
             message=message,
+            duplicate=duplicate,
         )
 
 

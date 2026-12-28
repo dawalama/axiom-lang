@@ -317,6 +317,7 @@ label.option {
   margin: 8px 0;
 }
 #panel input:not([type="checkbox"]),
+#intake input,
 #panel select,
 textarea {
   display: block;
@@ -479,4 +480,21 @@ dialog::backdrop {
   #notice {
     width: 90%;
   }
+}
+
+#intake pre,
+.event-id {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #edf5f2;
+  padding: 12px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+#intake summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+#intake input {
+  margin-bottom: 16px;
 }
