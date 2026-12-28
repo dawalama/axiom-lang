@@ -27,44 +27,61 @@
 
   <main class="guide">
     <h1>Verify your first Axiom function</h1>
-    <p class="lead">You don’t rewrite your whole application in Axiom. Keep HTTP, databases, and UI in your host app, and move the rules that cannot be wrong into a verified library.</p>
+    <p class="lead"><a href="#quickstart">Install Axiom</a> and prove a small function. Then <a href="#governance">review an agent’s edits</a> or <a href="#embedding">call a verified library from Rust</a>.</p>
 
-    <div class="equation" aria-label="Where Axiom fits in an application">
+    <div class="equation" role="group" aria-label="How a rule reaches your application">
       <div class="eq-box llm">
-        <span class="eq-tag">1. Host application</span>
-        <strong>Rust, TypeScript, or Web</strong><br>
-        <span style="color: var(--muted); font-size: 0.9rem;">Owns HTTP, database, auth, and UI. Calls Axiom through <code>_checked</code> or <code>@boundary(json)</code>.</span>
+        <span class="eq-tag">1. Write the rule</span>
+        <strong>In Axiom</strong>
+        <p>Use <code>requires</code> to define valid inputs and <code>ensures</code> to say what the function must return.</p>
       </div>
-      <div class="eq-op">&rarr;</div>
+      <div class="eq-op" aria-hidden="true">&rarr;</div>
       <div class="eq-box verifier">
-        <span class="eq-tag">2. Axiom rule core</span>
-        <strong>Pure functions + contracts</strong><br>
-        <span style="color: var(--muted); font-size: 0.9rem;">Pricing, ledgers, permissions, state machines, parsers. Written with <code>requires</code> / <code>ensures</code>.</span>
+        <span class="eq-tag">2. Check the rule</span>
+        <strong>At build time</strong>
+        <p>The verifier checks the function against its contract. Use <a href="#governance">diff</a> to see if an edit changes the promise.</p>
       </div>
-      <div class="eq-op">&rarr;</div>
+      <div class="eq-op" aria-hidden="true">&rarr;</div>
       <div class="eq-box result">
-        <span class="eq-tag">3. Compiler gate</span>
-        <strong>Z3 proof + diff + unique</strong><br>
-        <span style="color: var(--muted); font-size: 0.9rem;">Proves every allowed input, flags weakened contracts, and catches ambiguous rules before merge.</span>
+        <span class="eq-tag">3. Call the function</span>
+        <strong>At runtime</strong>
+        <p>Your app handles requests and storage. A <a href="#embedding">checked Rust call</a> rejects inputs outside the proven range.</p>
       </div>
     </div>
 
-    <div class="toc-bar" aria-label="On this page">
-      <span style="color: var(--muted); font-size: 0.82rem; font-family: var(--mono); text-transform: uppercase;">First 5 min:</span>
-      <a href="#quickstart">Install</a>
-      <a href="#predicates">Read a rule</a>
-      <a href="#diagnostic-examples">Fix a failure</a>
-      <span style="color: var(--muted); font-size: 0.82rem; font-family: var(--mono); text-transform: uppercase; margin-left: 8px;">With an agent:</span>
-      <a href="#agent-prompt">Starter prompt</a>
-      <a href="#edit">Edit a function</a>
-      <a href="#governance">Review &amp; audit</a>
-      <a href="#visualize">Graph</a>
-      <span style="color: var(--muted); font-size: 0.82rem; font-family: var(--mono); text-transform: uppercase; margin-left: 8px;">In your app:</span>
-      <a href="#embedding">Build a library</a>
-      <a href="#selection">Ranking</a>
-      <a href="#stock">Maps</a>
-      <a href="#reference">Reference</a>
-    </div>
+    <details class="guide-links" open>
+      <summary>Browse the guide</summary>
+      <div class="toc-bar" role="navigation" aria-label="On this page">
+        <div><strong>Get started</strong>
+          <a href="#quickstart">Install</a>
+          <a href="#predicates">Read a rule</a>
+          <a href="#exercise">Run tests</a>
+          <a href="#diagnostic-examples">Fix a failure</a>
+        </div>
+        <div><strong>With an agent</strong>
+          <a href="#agent-prompt">Starter prompt</a>
+          <a href="#edit">Edit a function</a>
+          <a href="#governance">Review changes</a>
+          <a href="#mutation-audit">Audit a rule</a>
+        </div>
+        <div><strong>Integration</strong>
+          <a href="#embedding">Call from Rust</a>
+          <a href="#ci-action">Check pull requests</a>
+          <a href="#visualize">Visualize a program</a>
+        </div>
+        <div><strong>Explore</strong>
+          <a href="#selection">Ranking</a>
+          <a href="#stock">Maps</a>
+          <a href="#examples">Examples</a>
+          <a href="#reference">Reference</a>
+        </div>
+      </div>
+    </details>
+    <script>
+      if (window.matchMedia('(max-width: 820px)').matches) {
+        document.querySelector('.guide-links').open = false;
+      }
+    </script>
 
     <section id="quickstart">
       <h2>1. Build the compiler and run a check</h2>
@@ -167,7 +184,18 @@ printf '%s\n' '[["let item:", "let stock:"], ["id, item);", "id, stock);"]]' |
     <section id="diagnostic-examples">
       <h2>Diagnose a failed check</h2>
       <p>Read the first error and find the condition the compiler could not prove. If you see a counterexample, trace those inputs through the function. Check the intended rule before changing the code.</p>
-      <p>For a function that takes a record, look for <strong>Model inputs</strong>. For example, <code>{"cost":11495,"s":{"balance":65536,"hold":0,"phase":2,"revision":16759,"target":1}}</code> gives the values at function entry. Try the call with those values. If it succeeds, the proof may need a stronger helper guarantee or loop invariant. JSON reports put these arguments in <code>counterexample_inputs</code> when the solver can supply every field of a supported record.</p>
+      <details>
+        <summary>How do I replay a failure with a record input?</summary>
+        <p>Look for <strong>Model inputs</strong>. In this example, pass <code>11495</code> as <code>cost</code> and rebuild the record <code>s</code> with all five fields.</p>
+        <pre><code>{
+  "cost": 11495,
+  "s": {
+    "balance": 65536, "hold": 0, "phase": 2,
+    "revision": 16759, "target": 1
+  }
+}</code></pre>
+        <p>If the call satisfies the rule, check whether the proof needs a stronger helper guarantee or loop invariant. JSON reports include <code>counterexample_inputs</code> when the solver supplies every field of a supported flat record.</p>
+      </details>
       <p>If <code>AX-PROOF-001</code> names a helper, trace its return value first. For example, a caller might need an exact refund amount while the helper promises only an upper bound. If the helper computes the wrong amount, fix the calculation. If it computes the right amount, state the exact relationship in its <code>ensures</code> clause and prove it. Keep the caller’s requirement intact.</p>
       <p>Each example shows a rejected function and a version that passes <code>axiomc check</code> under <code>verified-release</code>. The title and buffer examples change the return type. For an existing API, <code>axiomc diff</code> flags both changes for approval (<code>AX-COMPAT-002</code>).</p>
       <details>
@@ -366,21 +394,36 @@ return winner.index;</code></pre>
     </section>
 
     <section id="embedding">
-      <h2>Build and call a Rust library</h2>
-      <p>Export a function with <code>pub fn</code>. This command builds a safe Rust crate (<code>#![forbid(unsafe_code)]</code>) and records the verification results in <code>axiom.manifest.json</code>.</p>
+      <h2>Call a verified discount function from Rust</h2>
+      <p>The <a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/checkout-evolution/axiom/checkout_v24.ax">checkout library</a> accepts a subtotal of up to 1 billion cents and a discount from 0% to 100%. What happens if a request asks for 101%?</p>
+      <p>From the repository root, build the library. The compiler verifies the Axiom source and writes the proof results to <code>target/guide-checkout/axiom.manifest.json</code>.</p>
       <div class="copy-wrap">
         <button class="copy-btn" data-copy="embed-code">Copy command</button>
-        <pre><code id="embed-code">./target/debug/axiomc build discount.ax --profile=verified-release --target=rust-lib --out-dir target/discount</code></pre>
+        <pre><code id="embed-code">./target/debug/axiomc build benchmarks/checkout-evolution/axiom/checkout_v24.ax \
+  --profile=verified-release --target=rust-lib --out-dir target/guide-checkout</code></pre>
       </div>
-      <p>Your host application adds the generated crate as a path dependency and calls the generated <code>_checked</code> wrapper so untrusted inputs return a <code>Result</code> instead of panicking:</p>
-      <pre><code>use discount::discount_checked;
+      <p>Run both requests through the generated <code>_checked</code> wrapper. This creates a Rust example inside the build directory.</p>
+      <div class="copy-wrap">
+        <button class="copy-btn" data-copy="rust-call">Copy commands</button>
+        <pre><code id="rust-call">mkdir -p target/guide-checkout/examples
+cat &gt; target/guide-checkout/examples/discount.rs &lt;&lt;'RS'
+use checkout_v24::apply_pct_discount_checked;
 
-fn price_endpoint(price_cents: u64, pct: u64) -&gt; Result&lt;u64, String&gt; {
-    // Checks requires(price &lt;= 10000) and requires(pct &lt;= 20) at the boundary.
-    // Once accepted, Z3 already proved the body cannot overflow or violate ensures.
-    discount_checked(price_cents, pct).map_err(|err| err.to_string())
-}</code></pre>
-      <p>In CI, pair the build with <a href="#ci-action">the GitHub Action</a> (<code>fail-on-spec-change: "true"</code>) so any PR that weakens <code>ensures</code> or narrows <code>requires</code> blocks merge for human review. For a larger host integration, see the <a href="https://github.com/dawalama/axiom-lang/tree/main/examples/checkout-app">Rust checkout app</a>.</p>
+fn main() {
+    for pct in [20, 101] {
+        match apply_pct_discount_checked(10_000, pct) {
+            Ok(cents) =&gt; println!("{pct}% → {cents} cents"),
+            Err(_) =&gt; println!("{pct}% → rejected"),
+        }
+    }
+}
+RS
+cargo run --quiet --manifest-path target/guide-checkout/Cargo.toml --example discount</code></pre>
+      </div>
+      <pre><code>20% → 8000 cents
+101% → rejected</code></pre>
+      <p>The proof covers accepted inputs. At runtime the wrapper returns <code>Err(BoundaryErr)</code> for 101%, so your app can reject the request. Calling the plain Rust function directly with that input can panic.</p>
+      <p>See how the <a href="https://github.com/dawalama/axiom-lang/tree/main/examples/checkout-app">Rust checkout app</a> adds the crate as a path dependency, or <a href="#ci-action">check contract changes on pull requests</a>.</p>
     </section>
 
     <section id="auditing">
