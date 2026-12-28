@@ -1,5 +1,7 @@
 import unittest
 
+from refund_replay import FIELDS, caller_inputs, replay
+
 from refund_history import cases, first_difference, histories, transition, with_checks
 
 
@@ -120,3 +122,67 @@ class RefundHistory(unittest.TestCase):
                     self.assertEqual(state[2], original - cost * int(state[0] == 3))
                     self.assertLessEqual(state[3], state[2])
             previous = current
+
+
+class RefundReplay(unittest.TestCase):
+    source = "// reviewed step\n"
+    combined = with_checks(source, 2)
+    state = (2, 7, 65536, 0, 4)
+
+    def report(self, redirect=False):
+        args = {"s": dict(zip(FIELDS, self.state)), "cost": 75}
+        if redirect:
+            args["replacement"] = 8
+        marker = "result.target == replacement" if redirect else "assert(held."
+        line = self.combined.split(marker)[0].count("\n") + 1
+        return {
+            "status": "error",
+            "verification": {"failed": 1, "unknown": 0},
+            "diagnostics": [{
+                "id": "AX-PROOF-001" if redirect else "AX-PROOF-011",
+                "location": {"line": line},
+                "counterexample_inputs": args,
+            }],
+        }
+
+    def test_choose_caller_by_location(self):
+        for redirect in (True, False):
+            args = caller_inputs(self.source, self.combined, self.report(redirect))
+            self.assertEqual(args, (self.state, 75, 8 if redirect else 0))
+
+    def test_reject_unrelated_or_incomplete_evidence(self):
+        report = self.report()
+        with self.assertRaises(ValueError):
+            caller_inputs("other", self.combined, report)
+        report["verification"]["unknown"] = 1
+        with self.assertRaises(ValueError):
+            caller_inputs(self.source, self.combined, report)
+        report = self.report()
+        report["diagnostics"][0]["location"]["line"] = 1
+        with self.assertRaises(ValueError):
+            caller_inputs(self.source, self.combined, report)
+        for value in (False, -1, 2**64, 999998):
+            report = self.report()
+            report["diagnostics"][0]["counterexample_inputs"]["s"]["revision"] = value
+            with self.assertRaises(ValueError):
+                caller_inputs(self.source, self.combined, report)
+        del report["diagnostics"][0]["counterexample_inputs"]["s"]["revision"]
+        with self.assertRaises(ValueError):
+            caller_inputs(self.source, self.combined, report)
+
+    def test_failed_release_reuses_observed_revision(self):
+        result = replay(self.state, 75, 0, lambda _: "2 7 65536 65536 5\n" * 5)
+        self.assertEqual(result["status"], "diverged")
+        self.assertEqual(result["first_difference"]["index"], 3)
+        self.assertEqual([e[2] for e in result["events"]], [4, 5, 5, 4, 5])
+
+    def test_matching_runtime_does_not_confirm_bug(self):
+        result = replay(self.state, 75, 8, lambda _: "0 8 65536 0 5\n" * 2)
+        self.assertEqual(result["status"], "no_divergence")
+        self.assertIsNone(result["first_difference"])
+
+    def test_reject_partial_extra_and_invalid_output(self):
+        row = "0 8 65536 0 5\n"
+        for data in (row, row * 3, row + "1 2", row + f"0 8 {2**64} 0 5"):
+            with self.assertRaises(ValueError):
+                replay(self.state, 75, 8, lambda _: data)

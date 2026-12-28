@@ -60,6 +60,32 @@ Then use `with_checks(source, stage)` on the reviewed source at stage 1 or 2
 and verify the resulting module with `--profile=verified-release`. The callers
 check the new operations independently of the function’s own specification.
 
+### Replay a failed refund caller
+
+For a reviewed, single-file implementation, keep the original as
+`candidate.ax` and the output of `with_checks` as `caller.ax`. Run from
+this directory with Cargo and Z3 installed. The command executes generated code.
+
+```sh
+python3 -B refund_replay.py candidate.ax caller.ax --compiler ../../target/debug/axiomc
+```
+
+Add `--contracts` to replay a failure from `axiomc audit --contracts`.
+This checks what the caller can prove using only the helper’s declared guarantees.
+A regular check can also use the body of a small helper.
+
+The tool rechecks the combined source and builds the original with
+`verified-release`. It replays the first supported caller failure using the
+solver’s inputs and the revisions returned at runtime. Read `first_difference`
+for the earliest event where the implementation differs from the independent
+refund rules. States use `[phase, target, balance, hold, revision]` and events
+use `[op, value, expected_revision]`.
+
+Both `diverged` and `no_divergence` exit 1. The proof remains unresolved.
+If the trace matches, inspect the helper’s guarantees before changing its body.
+Exit 2 means the replay could not run, for example because the caller passed,
+the sources differ or the solver did not supply complete inputs.
+
 Run `python3 -B -m unittest test_refund_history` in this directory.
 
 ## Change a workflow engine
