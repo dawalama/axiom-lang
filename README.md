@@ -78,7 +78,8 @@ user interfaces in the host application.
 | Example | What to look for |
 | --- | --- |
 | [Order lab](examples/flow/README.md#test-a-refund-rule) | Change one comparison and see why preventing overpayment alone can still deny a valid refund. |
-| [Flow studio](examples/flow/README.md) | Run three workflows locally. [Trace a leaked approval](examples/flow/README.md#catch-a-leaked-approval) from a failed proof to a production action. |
+| [Axiom Flow](flow/README.md) | Build a workflow on your CSV, review a report and resume a saved run. |
+| [Workflow examples](examples/flow/README.md) | Run three workflows locally. [Trace a leaked approval](examples/flow/README.md#catch-a-leaked-approval) from a failed proof to a production action. |
 | [Stock catalog](examples/05_stock.ax) | Prove that a lookup returns the exact record you store. |
 | [Delivery quotes](examples/selection.ax) | Use the [ranking library](lib/rank.ax) and prove that price takes precedence over reliability among eligible carriers. |
 | [Dispatch](examples/dispatch/README.md) | Race two workers and [inspect a late reply](https://dawalama.github.io/axiom-lang/dispatch.html#trace) step by step. |

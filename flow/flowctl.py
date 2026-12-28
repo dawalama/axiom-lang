@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 
+from activities import LOCAL
 from runtime import BUILD, HERE, Runtime, encode, require
 
 
@@ -33,6 +34,7 @@ def receipt(db, job):
 def work(runtime, key):
     """Drain the built-in local activities. Unknown activities stay available."""
     handlers = {
+        **LOCAL,
         "contains_c": lambda j: "C" in j["data"]["classType"],
         "compose": lambda j: "Solar activity • " + j["data"]["classType"],
         "notify": lambda j: receipt(runtime.db, j),

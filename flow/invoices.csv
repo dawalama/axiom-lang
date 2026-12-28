@@ -1,0 +1,8 @@
+Client,Region,Amount,Status
+Northwind,West,1250.50,Open
+Evergreen,North,375.00,Paid
+Cobalt,East,820.00,Open
+Northwind,West,250.00,Open
+Cobalt,East,305.00,Paid
+Fieldwork,North,640.00,Open
+Juniper,West,380.25,Open

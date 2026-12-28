@@ -9,10 +9,11 @@ import subprocess
 import time
 import uuid
 
-from edits import EDITABLE, review_scope
+EDITABLE = {"destination", "payload", "lease", "backoff", "attempts"}
+STATES = ("blocked", "ready", "waiting", "done", "skipped", "running", "failed")
 
 HERE = Path(__file__).resolve().parent
-BUILD = HERE.parents[2] / "target/flow/revision"
+BUILD = HERE.parent / "target/flow/graph"
 
 
 def encode(obj):
@@ -60,8 +61,7 @@ def validate(graph):
         require(
             node["id"] not in seen
             and isinstance(parents, list)
-            and all(isinstance(p, str) and p in seen for p in parents)
-            and len(set(parents)) == len(parents),
+            and all(isinstance(p, str) for p in parents),
             "Expected unique IDs and earlier dependencies",
         )
         if "destination" in node:
@@ -79,7 +79,7 @@ def validate(graph):
         if "when" in node:
             cond = node["when"]
             require(
-                isinstance(cond, list) and len(cond) == 2 and cond[0] in parents,
+                isinstance(cond, list) and len(cond) == 2 and isinstance(cond[0], str),
                 "Expected [parent, value]",
             )
         for key, low, high in (
@@ -100,19 +100,26 @@ class Runtime:
         self.edit_version = hashlib.sha256(
             (HERE / "revision.ax").read_bytes()
         ).hexdigest()
+        self.graph_version = hashlib.sha256(
+            (HERE / "graph.ax").read_bytes()
+        ).hexdigest()
         manifest = json.loads((BUILD / "axiom.manifest.json").read_text())
         proof = manifest["verification"]
         require(
             manifest["profile"] == "verified-release"
             and proof["proved"] > 0
             and proof["failed"] == proof["unknown"] == 0
-            and len(manifest["sources"]) == 2
+            and len(manifest["sources"]) == 3
             and {Path(s["path"]).name: s["sha256"] for s in manifest["sources"]}
-            == {"leases.ax": self.version, "revision.ax": self.edit_version},
+            == {
+                "leases.ax": self.version,
+                "revision.ax": self.edit_version,
+                "graph.ax": self.graph_version,
+            },
             "Rebuild leases",
         )
         self.worker = subprocess.Popen(
-            [BUILD / "target/debug/revision"],
+            [BUILD / "target/debug/graph"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
@@ -152,12 +159,13 @@ class Runtime:
         return result
 
     def start(self, graph, data):
-        validate(graph)
+        self.check_graph(graph)
         key = uuid.uuid4().hex
         initial = dict(
             graph=graph,
             data=data,
             version=self.version,
+            planner=self.graph_version,
             at=int(self.clock()),
             op="start",
         )
@@ -167,31 +175,65 @@ class Runtime:
             )
         return key
 
-    @staticmethod
-    def unlock(run, now):
-        states = run["nodes"]
-        for node in run["graph"]:
-            s = states[node["id"]]
-            parents = node.get("after", [])
-            if s["status"] != "blocked" or any(
-                states[p]["status"] not in ("done", "skipped") for p in parents
-            ):
-                continue
-            if "when" in node:
-                parent, value = node["when"]
-                if states[parent]["status"] != "done" or encode(
-                    states[parent]["output"]
-                ) != encode(value):
-                    s.update(status="skipped")
-                    continue
-            if parents and all(states[p]["status"] == "skipped" for p in parents):
-                s.update(status="skipped")
-                continue
-            s.update(
-                status="waiting" if node["activity"] == "signal" else "ready",
-                deadline=now + node.get("delay", 0),
+    def check_graph(self, graph):
+        validate(graph)
+        self.resolve(graph, {})
+
+    def resolve(self, graph, states, target=None):
+        ids = {node["id"]: i for i, node in enumerate(graph)}
+        n = len(graph)
+        vertices = []
+        for node in graph:
+            cond = node.get("when")
+            guard = states.get(cond[0], {}) if cond else {}
+            vertices.append(
+                dict(
+                    parents=sorted(ids.get(p, n) for p in node.get("after", [])),
+                    condition=ids.get(cond[0], n + 1) if cond else n,
+                    matches=bool(
+                        cond
+                        and "output" in guard
+                        and encode(guard["output"]) == encode(cond[1])
+                    ),
+                    report=node["activity"] == "report",
+                    publish=node["activity"] == "publish",
+                    approve=bool(cond and cond[1] == "approve"),
+                    signal=node["activity"] == "signal",
+                    state=STATES.index(
+                        states.get(node["id"], {}).get("status", "blocked")
+                    ),
+                )
             )
-        if all(s["status"] in ("done", "skipped") for s in states.values()):
+        print(
+            "graph",
+            encode(dict(nodes=vertices, target=ids.get(target, n))),
+            file=self.worker.stdin,
+            flush=True,
+        )
+        result = json.loads(self.worker.stdout.readline())
+        require(
+            len(result["states"]) == n
+            and type(result["pinned"]) is bool
+            and all(type(i) is int and 0 <= i < len(STATES) for i in result["states"]),
+            "Invalid dependencies. Connect each input once to an earlier step and include the condition source. Export requires the same report as its approval.",
+        )
+        return [STATES[i] for i in result["states"]], result["pinned"]
+
+    def unlock(self, run, now):
+        states = run["nodes"]
+        plan, _ = self.resolve(run["graph"], states)
+        for node, status in zip(run["graph"], plan, strict=True):
+            s = states[node["id"]]
+            if s["status"] == status:
+                continue
+            require(
+                s["status"] == "blocked" and status in ("waiting", "ready", "skipped"),
+                "Invalid transition",
+            )
+            s["status"] = status
+            if status != "skipped":
+                s["deadline"] = now + node.get("delay", 0)
+        if all(status in ("done", "skipped") for status in plan):
             run["status"] = "done"
 
     def plan(self, run, position, proposal):
@@ -220,7 +262,7 @@ class Runtime:
         new = old | patch
         validate([new if n is old else n for n in run["graph"]])
         require(encode(old) != encode(new), "Empty edit")
-        locked = node in review_scope(run)
+        _, locked = self.resolve(run["graph"], run["nodes"], node)
         result = self.query("edit", run["nodes"][node], int(locked), expected, position)
         require(
             result in {"Stale", "Frozen", "Reviewed", "Allow"}, "Missing edit decision"
@@ -324,7 +366,9 @@ class Runtime:
         require(seq == 0, "Missing start")
         start = json.loads(raw)
         require(
-            start["version"] == self.version and start["op"] == "start",
+            start["version"] == self.version
+            and start["op"] == "start"
+            and start.get("planner", self.graph_version) == self.graph_version,
             "Incompatible history",
         )
         validate(start["graph"])

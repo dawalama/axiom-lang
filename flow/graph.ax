@@ -1,0 +1,164 @@
+import "revision.ax";
+
+// Parents are sorted, zero-based positions. The graph length means no condition.
+// State 0 is blocked, 1 ready, 2 waiting, 3 done, 4 skipped, 5 running, 6 failed.
+@boundary(json)
+struct Vertex { parents: List[U64], condition: U64, matches: Bool, signal: Bool, state: U64, report: Bool, publish: Bool, approve: Bool }
+@boundary(json)
+struct Graph { nodes: List[Vertex], target: U64 }
+@boundary(json)
+struct Plan { states: List[U64], pinned: Bool }
+
+fn route(state: U64, pending: Bool, active: Bool, selected: Bool, signal: Bool) -> U64 =
+    if (state != 0 or pending) { state } else {
+        if (not active or not selected) { 4 } else { if (signal) { 2 } else { 1 } }
+    };
+
+struct Path { active: Bool, pending: Bool, reviewed: Bool, changed: Bool, found: Bool, selected: Bool }
+
+fn begin(v: Vertex, total: U64, index: U64, target: U64) -> Path
+    ensures (result.active == (list_len(v.parents) == 0) and not result.pending)
+    ensures (result.reviewed == (v.signal and (v.state == 2 or v.state == 3)))
+    ensures (result.changed == (index == target))
+    ensures (result.selected == (v.condition == total) and result.found == result.selected)
+{
+    let unconditional = v.condition == total;
+    return Path { active: list_len(v.parents) == 0, pending: false,
+        reviewed: v.signal and (v.state == 2 or v.state == 3),
+        changed: index == target, found: unconditional, selected: unconditional };
+}
+
+fn connect(a: Path, v: Vertex, parent: U64, phase: U64, review: U64, change: U64) -> Path
+    ensures (result.active == (a.active or phase == 3))
+    ensures (result.pending == (a.pending or (phase != 3 and phase != 4)))
+    ensures (result.reviewed == (a.reviewed or review == 1))
+    ensures (result.changed == (a.changed or change == 1))
+    ensures (result.found == (a.found or v.condition == parent))
+    ensures (result.selected == if (v.condition == parent) { phase == 3 and v.matches } else { a.selected })
+{
+    let branch = parent == v.condition;
+    return Path { active: a.active or phase == 3,
+        pending: a.pending or (phase != 3 and phase != 4),
+        reviewed: a.reviewed or review == 1, changed: a.changed or change == 1,
+        found: a.found or branch, selected: if (branch) { phase == 3 and v.matches } else { a.selected } };
+}
+
+fn size_ok(n: U64) -> Bool = n > 0 and n <= 100;
+fn vertex_ok(count: U64, index: U64, state: U64) -> Bool = count <= index and state <= 6;
+fn edge_ok(parent: U64, child: U64, index: U64, previous: U64) -> Bool =
+    parent < child and (index == 0 or previous < parent);
+
+// A publication joins exactly one report and the signal that reviewed it.
+// Parent positions are sorted, so the report must precede its reviewer.
+fn binding(report: U64, reviewer: U64, condition: U64, approved: Bool, source: Vertex, gate: Vertex) -> Bool
+    ensures (result == (approved and condition == reviewer and source.report and gate.signal
+        and list_len(gate.parents) == 1 and list_get(gate.parents, 0) == Some(report)))
+{
+    let inputs = gate.parents;
+    return approved and condition == reviewer and source.report and gate.signal
+        and list_len(inputs) == 1 and inputs[0] == report;
+}
+
+fn authorized(nodes: List[Vertex], v: Vertex) -> Bool
+    ensures (not v.publish or not result or (v.approve and list_len(v.parents) == 2))
+    ensures (v.publish or result)
+{
+    if (not v.publish) { return true; }
+    let parents = v.parents;
+    if (list_len(parents) != 2) { return false; }
+    let report = parents[0];
+    let reviewer = parents[1];
+    match (list_get(nodes, report)) {
+        None => { return false; },
+        Some(source) => {
+            match (list_get(nodes, reviewer)) {
+                None => { return false; },
+                Some(gate) => {
+                    return binding(report, reviewer, v.condition, v.approve, source, gate);
+                }
+            }
+        }
+    }
+}
+
+fn record_path(bits: List[U64], present: Bool) -> List[U64]
+    requires (list_len(bits) < 100)
+    ensures (list_len(result) == list_len(bits) + 1)
+    ensures (list_get(result, list_len(bits)) == Some(if (present) { 1 } else { 0 }))
+{
+    return list_push(bits, if (present) { 1 } else { 0 });
+}
+
+fn invalid() -> Plan
+    ensures (list_len(result.states) == 0 and result.pinned)
+{
+    let empty: List[U64] = list_new();
+    return Plan { states: empty, pinned: true };
+}
+
+// Track two forward paths. An edit affects a review if any node is reachable
+// from both the proposed target and a pending or answered signal.
+pub fn plan(g: Graph) -> Plan
+    ensures (list_len(result.states) == 0 or list_len(result.states) == list_len(g.nodes))
+    ensures (list_len(result.states) > 0 or result.pinned)
+{
+    let nodes = g.nodes;
+    let n = list_len(nodes);
+    if (not size_ok(n)) { return invalid(); }
+    let states: List[U64] = list_new();
+    let reviews: List[U64] = list_new();
+    let changes: List[U64] = list_new();
+    let pinned = false;
+    let i: U64 = 0;
+    while (i < n)
+        invariant (i <= n and n <= 100 and n == list_len(nodes))
+        invariant (i > 0 or not pinned)
+        invariant (list_len(states) == i and list_len(reviews) == i and list_len(changes) == i)
+        decreases (n - i)
+    {
+        assert(is_some(list_get(nodes, i)));
+        match (list_get(nodes, i)) {
+            None => { return invalid(); },
+            Some(v) => {
+                let parents = v.parents;
+                let count = list_len(parents);
+                if (not vertex_ok(count, i, v.state) or not authorized(nodes, v)) { return invalid(); }
+                assert(authorized(nodes, v));
+                let path = begin(v, n, i, g.target);
+                let j: U64 = 0;
+                let prev: U64 = 0;
+                while (j < count)
+                    invariant (j <= count and count <= i and i < n and n <= 100)
+                    invariant (count == list_len(parents))
+                    invariant (list_len(states) == i and list_len(reviews) == i and list_len(changes) == i)
+                    decreases (count - j)
+                {
+                    let p = parents[j];
+                    if (not edge_ok(p, i, j, prev)) { return invalid(); }
+                    prev = p;
+                    path = connect(path, v, p, states[p], reviews[p], changes[p]);
+                    j = j + 1;
+                }
+                if (not path.found) { return invalid(); }
+                assert(path.found);
+                let next = route(v.state, path.pending, path.active, path.selected, v.signal);
+                states = list_push(states, next);
+                reviews = record_path(reviews, path.reviewed);
+                changes = record_path(changes, path.changed);
+                pinned = pinned or (path.reviewed and path.changed);
+            }
+        }
+        i = i + 1;
+    }
+    return Plan { states: states, pinned: pinned };
+}
+
+@test
+fn join_waits_for_active_branch() -> Unit {
+    assert(route(0, true, true, true, false) == 0);
+    assert(route(0, false, false, true, false) == 4);
+    assert(route(0, false, true, true, true) == 2);
+    assert(not edge_ok(2, 2, 0, 0));
+    assert(not edge_ok(1, 2, 1, 1));
+    return ();
+}

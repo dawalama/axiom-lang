@@ -1,4 +1,6 @@
-# Axiom Flow
+# Workflow examples
+
+To build a workflow with your own CSV, open [Axiom Flow](../../flow/README.md).
 
 An AI suggestion says a 640-credit invoice is safe to pay with 98% confidence.
 The workflow pauses. Its owner requires approval at 500 credits, regardless
@@ -12,7 +14,7 @@ graph and run it again.
 Choose **Crash recovery** to inspect a solar bulletin that reaches its
 destination just before the worker loses its connection. Step through the
 replacement attempt and the late reply, then compare the installed rule with
-a proposed edit the compiler rejects. The [durable workflow guide](durable/README.md)
+a proposed edit the compiler rejects. The [durable workflow guide](../../flow/README.md)
 shows how to run your own graph, pause for approval and attach workers.
 
 ## Open the studio

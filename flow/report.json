@@ -1,0 +1,9 @@
+[
+  {"id":"invoices","activity":"csv"},
+  {"id":"outstanding","activity":"filter","after":["invoices"],"payload":{"column":"Status","equals":"Open"}},
+  {"id":"clients","activity":"summary","after":["outstanding"],"payload":{"group":"Client","amount":"Amount"}},
+  {"id":"regions","activity":"summary","after":["outstanding"],"payload":{"group":"Region","amount":"Amount"}},
+  {"id":"brief","activity":"report","after":["clients","regions"],"payload":{"title":"Open invoices"}},
+  {"id":"review","activity":"signal","after":["brief"],"choices":["approve","deny"]},
+  {"id":"export","activity":"publish","after":["brief","review"],"when":["review","approve"]}
+]

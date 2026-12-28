@@ -1,16 +1,61 @@
-# Durable workflows in Axiom Flow
+# Axiom Flow
+
+Build and run a workflow on your own data. The **Open invoices** example
+filters a CSV, calculates totals by client and region, and combines both
+tables into a report. You decide whether to export it.
+
+![The Flow editor shows two summaries feeding one report, with approval required for export.](workspace.png)
+
+## Try it locally
+
+From the repository root with Python 3.10+, Cargo and Z3, run
+
+```sh
+bash flow/run.sh
+```
+
+Open [the workspace](http://127.0.0.1:8192/). The first build compiles the
+Axiom planner and checks its contracts.
+
+1. Select **Run workflow**. Inspect the report at **Approval**. Northwind
+   has two open invoices totaling 1500.50.
+2. Leave the page, then reopen the run under **Runs**. **Approve** enables
+   **Download HTML report**. **Deny** skips export.
+3. Choose **Edit workflow**. Select **CSV input** and paste or upload a
+   dataset. Select a filter or summary to change the column names. A new
+   run keeps its own input and workflow version. Earlier runs keep theirs.
+4. To build your own workflow, select **New** and add **CSV input**.
+   Select an existing step before adding a branch. Change connections
+   under **Step settings**. A report can include several tables. Connect
+   **Approval** to the report and **Export report** to the approval.
+
+**Save** stores a valid workflow. **Run workflow** saves and starts it.
+**Resume** processes available work, including retries whose delay has
+elapsed. The local worker runs one activity at a time. Closing the server
+pauses work. Restart with the same database to continue.
+
+The browser supports six local step types. All CSV inputs in a workflow read
+one UTF-8 dataset of up to 100 KB, 32 columns and 1,000 data rows. The
+workspace is for one trusted operator. Approval controls the export step.
+Anyone with access to the workspace can view the underlying data.
+
+Flow stores definitions, inputs and results in `target/flow/workspace.db`.
+Use `bash flow/run.sh --db /path/to/workspace.db` to keep data outside
+the build directory. The CLI below uses a separate database by default.
+
+## Inspect a worker crash
 
 A worker publishes a solar bulletin. The destination saves it, but the worker
 loses its connection before it can acknowledge delivery. Ten seconds later,
 a second worker can claim the job. What happens if both reply?
 
-Open **Crash recovery** from [Flow](../README.md), or build a standalone
+Open **Crash recovery** from [Flow](../examples/flow/README.md), or build a standalone
 inspector from the repository root with Python 3.10+, Cargo and Z3.
 
 ```sh
-bash examples/flow/durable/build.sh
-cd examples/flow/durable
-python3 -B flowctl.py sample --offline > ../../../target/flow/bulletin.html
+bash flow/build.sh
+cd flow
+python3 -B flowctl.py sample --offline > ../target/flow/bulletin.html
 ```
 
 Open `target/flow/bulletin.html` in a browser. Step back from the rejected
@@ -23,7 +68,7 @@ diagnostic from a separate, deliberately faulty edit.
 The CLI accepts graphs in JSON. Each invocation opens the same SQLite database
 under `target/flow` and replays the run before accepting a command. For storage
 outside the build directory, put `--db /path/to/runs.db` before the command on
-every invocation. The examples below run from `examples/flow/durable`.
+every invocation. The examples below run from `flow`.
 
 ```sh
 id=$(python3 -B flowctl.py start bulletin.json '{"classType":"X2.1"}')
@@ -31,7 +76,7 @@ python3 -B flowctl.py work "$id"
 python3 -B flowctl.py signal "$id" review '"approve"'
 sleep 5
 python3 -B flowctl.py work "$id"
-python3 -B flowctl.py view "$id" > ../../../target/flow/run.html
+python3 -B flowctl.py view "$id" > ../target/flow/run.html
 ```
 
 The first worker classifies the flare and drafts the bulletin. A class
@@ -60,7 +105,7 @@ holds up to 100 nodes. The run input, node IDs, activities and edges stay fixed.
 | `attempts` | Maximum claims including the first. Default 3. |
 | `backoff` | Seconds to wait after a reported failure. Default 1. |
 
-For example, save this as `report.json` and register your own `summarize`
+For example, save this as `readings.json` and register your own `summarize`
 worker by polling for that name.
 
 ```json
@@ -71,7 +116,7 @@ worker by polling for that name.
 ```
 
 ```sh
-id=$(python3 -B flowctl.py start report.json '{"readings":[12,18,15]}')
+id=$(python3 -B flowctl.py start readings.json '{"readings":[12,18,15]}')
 python3 -B flowctl.py claim "$id" --activity summarize
 python3 -B flowctl.py complete "$id" draft 1 '{"mean":15}'
 python3 -B flowctl.py work "$id"
@@ -134,17 +179,25 @@ They do not authenticate a reviewer.
 limits and closed leases. Its independent caller requires late replies to
 leave the decision at `Wait`. The issuer must bind each ticket to its run and
 node, advance the attempt on claim and supply an accurate clock. The host
-implements that protocol, graph routing, joins, storage and replay. Tests
-exercise those responsibilities. [revision.ax](revision.ax) checks the edit decision, including
+implements that protocol, maps IDs and JSON conditions to planner inputs,
+runs data transformations and manages storage and replay.
+
+[graph.ax](graph.ax) decides readiness, skipped branches, joins and which
+steps a review protects. It rejects exports wired to a different report
+from the one under review. Contracts cover local decisions, bounds and
+the shape of the plan. Tests compare review protection against an
+independent traversal. They also exercise restart and export behavior.
+The proofs do not establish end-to-end correctness of the host or CSV totals.
+
+[revision.ax](revision.ax) checks the edit decision, including
 the rule that a previously attempted activity cannot change even during
-backoff. The host computes which graph nodes a review protects, compares the
-preview and preserves the delivery key. Those steps are covered by tests.
+backoff. The host compares the preview and preserves the delivery key. Those steps are covered by tests.
 
 The local receiver stores a single receipt per run and node and checks the
 payload on a repeated delivery. External activities can run more than once.
 Their destinations need equivalent deduplication or reconciliation. History
 replay checks the recorded decisions and resulting state hashes without
-invoking activities. It assumes trusted storage, blocks changed lease sources,
+invoking activities. It assumes trusted storage, checks lease and planner versions on new runs,
 and cannot detect a deleted suffix or authenticate signals. The CLI is for
 trusted local workers. Tickets are counters, not credentials. Exported HTML
 contains workflow data and results.
@@ -164,5 +217,5 @@ contains workflow data and results.
 
 These are local behavioral adaptations. There is no live NASA feed, recurring
 scheduler, agent model, tool execution or hosted workflow service in the tests.
-Run `python3 -B -m unittest test_runtime` after building to check both branches,
+Run `python3 -B -m unittest test_runtime test_graph test_workspace` after building to check both branches,
 restart, stale replies, delay, cancellation and history corruption.

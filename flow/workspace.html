@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="flow-token" content="__TOKEN__" />
+  <title>Axiom Flow</title>
+  <link rel="stylesheet" href="/ui.css" />
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M4 23 15 5h4l10 18h-7L17 14l-6 9z" fill="currentColor" />
+        <circle cx="16.5" cy="24" r="3" fill="#ffd990" /></svg
+      >Axiom <span>Flow</span>
+    </div>
+    <nav>
+      <button id="library">Workflows</button><button id="history">Runs</button>
+    </nav>
+    <div class="local">● &nbsp; Local workspace</div>
+  </header>
+  <div class="bar">
+    <input id="name" aria-label="Workflow name" maxlength="90" />
+    <span id="version"></span>
+    <div class="spacer"></div>
+    <button id="fresh">＋ New</button><button id="save">Save</button
+    ><button id="run" class="primary">▶ &nbsp;Run workflow</button>
+    <button id="back">Edit workflow</button
+    ><button id="cancel">Cancel run</button
+    ><button id="resume" class="primary">Resume</button>
+  </div>
+  <div id="notice" role="status" hidden></div>
+  <main>
+    <aside id="tools"></aside>
+    <section id="canvas" aria-label="Workflow graph">
+      <div id="map">
+        <svg id="lines"></svg>
+        <div id="nodes"></div>
+      </div>
+    </section>
+    <aside id="panel"></aside>
+  </main>
+  <dialog id="picker">
+    <div class="heading">
+      <h2 id="ptitle"></h2>
+      <button id="close" aria-label="Close">×</button>
+    </div>
+    <div id="items"></div>
+  </dialog>
+  <script src="/ui.js"></script>
+</html>

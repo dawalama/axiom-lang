@@ -1,0 +1,584 @@
+"use strict";
+const $ = (id) => document.getElementById(id);
+const kinds = {
+  csv: ["CSV input", "▤", [], {}],
+  filter: [
+    "Filter rows",
+    "≡",
+    ["csv", "filter", "summary"],
+    { column: "Status", equals: "Open" },
+  ],
+  summary: [
+    "Group & total",
+    "Σ",
+    ["csv", "filter", "summary"],
+    { group: "Client", amount: "Amount" },
+  ],
+  report: [
+    "Build report",
+    "▥",
+    ["csv", "filter", "summary"],
+    { title: "My report" },
+  ],
+  signal: ["Approval", "✓", ["report"], {}],
+  publish: ["Export report", "↓", ["signal"], {}],
+};
+const labels = {
+  column: "Column",
+  equals: "Equals",
+  group: "Group by",
+  amount: "Sum column",
+  title: "Report title",
+};
+let library,
+  flow,
+  selected,
+  record,
+  dirty = false,
+  busy = false,
+  notice;
+const graph = () => (record ? record.run.graph : flow.graph);
+const node = (id) => graph().find((n) => n.id === id);
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text != null) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+function button(text, fn, cls) {
+  const b = el("button", text, cls);
+  b.onclick = fn;
+  return b;
+}
+function tell(message, error = false) {
+  clearTimeout(notice);
+  $("notice").hidden = false;
+  $("notice").className = error ? "error" : "";
+  $("notice").textContent = message;
+  notice = setTimeout(() => ($("notice").hidden = true), error ? 6500 : 3000);
+}
+async function api(req) {
+  const result = await fetch("/api", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Flow": document.querySelector("meta[name=flow-token]").content,
+    },
+    body: JSON.stringify(req),
+  });
+  const json = await result.json();
+  if (!result.ok) throw Error(json.error);
+  return json;
+}
+function edit() {
+  dirty = true;
+  $("version").textContent = "Unsaved changes";
+}
+function openFlow(definition) {
+  flow = structuredClone(definition);
+  record = null;
+  selected = flow.graph[0]?.id;
+  dirty = false;
+  draw(true);
+}
+function abandon() {
+  return !busy && (!dirty || confirm("Discard unsaved changes?"));
+}
+async function choose(mode) {
+  if (!abandon()) return;
+  try {
+    library = await api({ op: "list" });
+  } catch (e) {
+    tell(e.message, true);
+    return;
+  }
+  $("ptitle").textContent = mode === "runs" ? "Recent runs" : "Workflows";
+  $("items").replaceChildren();
+  const items =
+    mode === "runs" ? library.runs : [...library.flows, library.example];
+  if (!items.length)
+    $("items").append(el("p", "Run a workflow to see its history here."));
+  for (const item of items) {
+    const b = button(
+      item.name,
+      () => {
+        $("picker").close();
+        if (mode === "runs") {
+          send("open", { run: item.id });
+        } else openFlow(item);
+      },
+      "entry",
+    );
+    b.append(
+      el(
+        "small",
+        mode === "runs"
+          ? "v" + item.version + " · " + item.id.slice(0, 8)
+          : item.version
+            ? "v" + item.version
+            : "Example",
+      ),
+    );
+    $("items").append(b);
+  }
+  $("picker").showModal();
+}
+function parents(n, ids) {
+  if (n.activity === "publish") {
+    const gate = node(ids[0]);
+    n.after = gate ? [...gate.after, gate.id] : [];
+    if (gate) n.when = [gate.id, "approve"];
+    else delete n.when;
+  } else n.after = ids;
+  if (n.activity === "signal")
+    for (const child of graph())
+      if (child.when?.[0] === n.id) parents(child, [n.id]);
+}
+function add(activity) {
+  const k = kinds[activity];
+  let i = 1;
+  while (node(activity + i)) i++;
+  const n = { id: activity + i, activity };
+  if (Object.keys(k[3]).length) n.payload = { ...k[3] };
+  if (activity === "signal") n.choices = ["approve", "deny"];
+  const prev = flow.graph.filter((v) => k[2].includes(v.activity));
+  const best = prev.find((v) => v.id === selected) || prev.at(-1);
+  parents(n, best ? [best.id] : []);
+  flow.graph.push(n);
+  selected = n.id;
+  edit();
+  draw(true);
+}
+function remove(n) {
+  flow.graph = flow.graph.filter((v) => v !== n);
+  for (const v of flow.graph)
+    if (v.after?.includes(n.id)) {
+      if (v.activity === "publish") parents(v, []);
+      else
+        parents(
+          v,
+          v.after.filter((id) => id !== n.id),
+        );
+    }
+  selected = flow.graph.at(-1)?.id;
+  edit();
+  draw(true);
+}
+function icon(kind) {
+  return el("span", kinds[kind][1], "icon " + kind);
+}
+function select(id, scroll = false) {
+  if (!node(id)) return;
+  selected = id;
+  map(scroll);
+  panel();
+}
+function map(scroll) {
+  $("nodes").replaceChildren();
+  $("lines").replaceChildren();
+  const pos = new Map(),
+    levels = [];
+  for (const n of graph()) {
+    const level = Math.max(
+      0,
+      ...(n.after || []).map((p) => pos.get(p).level + 1),
+    );
+    pos.set(n.id, { level });
+    (levels[level] ??= []).push(n);
+  }
+  const width = Math.max(300, ...levels.map((l) => l.length * 252 + 30)),
+    height = levels.length * 104 + 36;
+  $("map").style.cssText = "width:" + width + "px;height:" + height + "px";
+  $("lines").setAttribute("width", width);
+  $("lines").setAttribute("height", height);
+  if (!levels.length)
+    $("nodes").append(el("p", "Add a CSV input to start your workflow."));
+  for (const [level, row] of levels.entries())
+    for (const [i, n] of row.entries()) {
+      const x = width / 2 + (i - (row.length - 1) / 2) * 252,
+        y = level * 104 + 54;
+      Object.assign(pos.get(n.id), { x, y });
+      const b = button("", () => select(n.id), "node " + n.activity + "node");
+      b.setAttribute("aria-pressed", selected === n.id);
+      b.dataset.id = n.id;
+      b.style.left = x - 109 + "px";
+      b.style.top = y - 34 + "px";
+      const state = record?.run.nodes[n.id];
+      b.dataset.state = state?.status || "";
+      const info = el("div");
+      info.append(
+        el("b", kinds[n.activity][0]),
+        el("small", n.id + (state ? " · " + state.status : "")),
+      );
+      b.append(icon(n.activity), info);
+      $("nodes").append(b);
+      for (const p of n.after || []) {
+        const a = pos.get(p),
+          top = a.y + 34,
+          bottom = y - 34;
+        const line = document.createElementNS(
+          "http://www.w3.org/2000/svg",
+          "path",
+        );
+        const side = width - 10;
+        const d =
+          level === a.level + 1
+            ? "M" +
+              a.x +
+              " " +
+              top +
+              " C" +
+              a.x +
+              " " +
+              (top + 20) +
+              " " +
+              x +
+              " " +
+              (bottom - 20) +
+              " " +
+              x +
+              " " +
+              bottom
+            : "M" +
+              a.x +
+              " " +
+              top +
+              " v10 H" +
+              side +
+              " V" +
+              (bottom - 10) +
+              " H" +
+              x +
+              " V" +
+              bottom;
+        line.setAttribute("d", d);
+        line.setAttribute(
+          "stroke",
+          record?.run.nodes[p].status === "done" ? "#22886f" : "#97aaaf",
+        );
+        line.setAttribute("stroke-width", 1.8);
+        line.setAttribute("fill", "none");
+        line.setAttribute("stroke-linejoin", "round");
+        $("lines").append(line);
+      }
+    }
+  const focus = pos.get(selected);
+  if (scroll && focus) {
+    const c = $("canvas");
+    c.scrollTop = focus.y - c.clientHeight / 2;
+    c.scrollLeft = focus.x - c.clientWidth / 2;
+  }
+}
+function table(value) {
+  const box = el("div", null, "table"),
+    t = el("table"),
+    h = t.createTHead().insertRow();
+  value.columns.forEach((c) => h.append(el("th", c)));
+  const body = t.createTBody();
+  for (const row of value.rows) {
+    const tr = body.insertRow();
+    row.forEach((c) => tr.append(el("td", c)));
+  }
+  box.append(t);
+  return box;
+}
+function output(box, out) {
+  if (out?.columns) {
+    box.append(el("h3", out.rows.length + " rows"), table(out));
+  } else if (out?.sections) {
+    box.append(el("h2", out.title));
+    for (const section of out.sections)
+      box.append(el("h3", section.name), table(section));
+  } else if (out !== undefined)
+    box.append(el("pre", JSON.stringify(out, null, 2)));
+}
+function download(report) {
+  const doc = document.implementation.createHTMLDocument(report.title);
+  doc.head.append(el("meta"));
+  doc.head.lastChild.setAttribute("charset", "utf-8");
+  doc.head.append(
+    el(
+      "style",
+      "body{font:16px system-ui;max-width:800px;margin:5% auto;padding:24px}table{width:100%;border-collapse:collapse}td,th{padding:10px;border-bottom:1px solid #ccc;text-align:left}th{background:#def3ec}",
+    ),
+  );
+  output(doc.body, report);
+  const a = el("a");
+  a.href = URL.createObjectURL(
+    new Blob(["<!doctype html>", doc.documentElement.outerHTML], {
+      type: "text/html",
+    }),
+  );
+  a.download = "report.html";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function panel() {
+  const box = $("panel");
+  box.replaceChildren();
+  const n = node(selected);
+  if (!n) {
+    box.append(
+      el("h2", "Build a workflow"),
+      el("p", "Start with CSV input. Add steps and select their inputs here."),
+    );
+    return;
+  }
+  const [name, , accepts, defaults] = kinds[n.activity];
+  box.append(
+    el("div", record ? "Run details" : "Step settings", "eyebrow"),
+    el("h2", name),
+    el("p", n.id),
+  );
+  if (record) {
+    const s = record.run.nodes[n.id];
+    box.append(el("p", s.status + " · " + s.attempt + " attempts"));
+    if (s.status === "waiting") {
+      output(box, record.run.nodes[n.after[0]].output);
+      const actions = el("div", null, "actions");
+      for (const v of ["approve", "deny"])
+        actions.append(
+          button(
+            v === "approve" ? "Approve" : "Deny",
+            () =>
+              send("signal", {
+                node: n.id,
+                value: v,
+                seq: record.events.length - 1,
+              }),
+            v === "approve" ? "primary" : "danger",
+          ),
+        );
+      box.append(actions);
+    } else if (s.output?.artifact) {
+      box.append(
+        button(
+          "Download HTML report",
+          () => download(s.output.artifact),
+          "primary",
+        ),
+      );
+      output(box, s.output.artifact);
+    } else output(box, s.output);
+    const failure = record.events
+      .filter((e) => e.node === n.id && e.op === "fail" && e.error)
+      .at(-1);
+    if (failure)
+      box.append(el("p", "Last failure: " + failure.error, "danger"));
+    return;
+  }
+  if (n.activity === "csv") {
+    const upload = el("input");
+    upload.type = "file";
+    upload.accept = ".csv,text/csv";
+    const area = el("textarea");
+    area.value = flow.csv;
+    area.setAttribute("aria-label", "CSV data");
+    area.oninput = () => {
+      flow.csv = area.value;
+      edit();
+    };
+    upload.onchange = async () => {
+      const f = upload.files[0];
+      if (!f) return;
+      if (f.size > 100000) return tell("CSV must fit in 100 KB", true);
+      const data = await f.text();
+      if (area.isConnected && upload.files[0] === f && !busy) {
+        area.value = data;
+        area.oninput();
+      }
+    };
+    box.append(
+      el(
+        "p",
+        "All CSV inputs read this workflow’s local dataset. Up to 1,000 rows.",
+      ),
+      upload,
+      el("h3", "CSV data"),
+      area,
+    );
+  } else {
+    box.append(el("h3", "Connect inputs"));
+    const candidates = flow.graph
+      .slice(0, flow.graph.indexOf(n))
+      .filter((v) => accepts.includes(v.activity));
+    if (!candidates.length)
+      box.append(el("p", "Add a compatible step earlier in the workflow."));
+    for (const input of candidates) {
+      const label = el("label", null, "option"),
+        choice = el("input");
+      choice.type = n.activity === "report" ? "checkbox" : "radio";
+      choice.name = "parents";
+      choice.checked = n.after.includes(input.id);
+      choice.onchange = () => {
+        const ids =
+          choice.type === "radio"
+            ? [input.id]
+            : choice.checked
+              ? [...n.after, input.id]
+              : n.after.filter((v) => v !== input.id);
+        parents(n, ids);
+        edit();
+        map(false);
+      };
+      label.append(choice, document.createTextNode(input.id));
+      box.append(label);
+    }
+    for (const k of Object.keys(defaults)) {
+      const l = el("label", labels[k]),
+        f = el("input");
+      f.value = n.payload[k];
+      f.oninput = () => {
+        n.payload[k] = f.value;
+        edit();
+      };
+      l.append(f);
+      box.append(l);
+    }
+    if (n.activity === "signal")
+      box.append(
+        el(
+          "p",
+          "This run waits for a person to approve or deny the connected report.",
+        ),
+      );
+    if (n.activity === "publish")
+      box.append(
+        el(
+          "p",
+          "Only the report connected to the approval can be exported. Denial skips this step.",
+        ),
+      );
+  }
+  box.append(
+    el("hr"),
+    button("Remove step", () => remove(n), "danger"),
+  );
+}
+function draw(scroll) {
+  const tools = $("tools");
+  tools.replaceChildren();
+  const active = record?.run.status === "open";
+  for (const k of ["save", "run"]) $(k).hidden = !!record;
+  $("back").hidden = !record;
+  $("cancel").hidden = $("resume").hidden = !active;
+  $("name").disabled = !!record;
+  $("name").value = record?.run.data.workspace.name || flow.name;
+  $("version").textContent = record
+    ? "v" +
+      record.run.data.workspace.version +
+      " · Run " +
+      record.run.id.slice(0, 8) +
+      " · " +
+      record.run.status
+    : dirty
+      ? "Unsaved changes"
+      : flow.version
+        ? "Version " + flow.version
+        : "Draft";
+  tools.append(el("div", record ? "Run history" : "Add a step", "eyebrow"));
+  if (record) {
+    record.events.forEach((e, i) => {
+      const b = button(
+        "#" + i + "  " + (e.decision || "Start"),
+        () => select(e.node, true),
+        "event",
+      );
+      b.append(el("small", e.node || "Workflow"));
+      tools.append(b);
+    });
+  } else {
+    for (const [type, k] of Object.entries(kinds)) {
+      const b = button("", () => add(type), "tool");
+      b.append(icon(type), document.createTextNode(k[0]));
+      tools.append(b);
+    }
+    tools.append(
+      el("hr"),
+      el(
+        "p",
+        "Select a step to configure it. New steps connect to the selected compatible input.",
+      ),
+    );
+  }
+  map(scroll);
+  panel();
+}
+async function send(op, extra = {}) {
+  if (busy) return;
+  busy = true;
+  document.querySelector("main").inert = true;
+  $("name").disabled = true;
+  try {
+    const response = await api({
+      op,
+      run: record?.run.id,
+      flow: op === "save" || op === "run" ? flow : undefined,
+      ...extra,
+    });
+    if (op === "save") {
+      flow = response.flow;
+      dirty = false;
+      draw();
+      tell("Workflow saved");
+      return;
+    }
+    record = response;
+    dirty = false;
+    const r = record.run;
+    const target =
+      graph().find((n) => r.nodes[n.id].status === "waiting") ||
+      graph().find(
+        (n) =>
+          r.nodes[n.id].status === "failed" || r.nodes[n.id].status === "ready",
+      ) ||
+      graph().find((n) => r.nodes[n.id].output?.artifact) ||
+      graph()
+        .filter((n) => r.nodes[n.id].status === "done")
+        .at(-1);
+    selected = target?.id;
+    draw(true);
+    if (record.message) tell(record.message, true);
+  } catch (e) {
+    tell(e.message, true);
+  } finally {
+    busy = false;
+    document.querySelector("main").inert = false;
+    $("name").disabled = !!record;
+  }
+}
+$("library").onclick = () => choose("flows");
+$("history").onclick = () => choose("runs");
+$("close").onclick = () => $("picker").close();
+$("fresh").onclick = () => {
+  if (abandon()) openFlow({ name: "Untitled workflow", csv: "", graph: [] });
+};
+$("name").oninput = (e) => {
+  flow.name = e.target.value;
+  edit();
+};
+$("save").onclick = () => send("save");
+$("run").onclick = () => send("run");
+$("resume").onclick = () => send("resume");
+$("cancel").onclick = () => send("cancel");
+$("back").onclick = async () => {
+  if (busy) return;
+  try {
+    library = await api({ op: "list" });
+    openFlow(library.flows.find((f) => f.id === record.run.data.workspace.id));
+  } catch (e) {
+    tell(e.message, true);
+  }
+};
+window.onbeforeunload = (e) => {
+  if (dirty) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+};
+api({ op: "list" })
+  .then((l) => {
+    library = l;
+    openFlow(l.flows[0] || l.example);
+  })
+  .catch((e) => tell(e.message, true));
