@@ -268,15 +268,11 @@ impl Builder<'_> {
 // unused fields or assign a value outside their source type. Never fill
 // missing fields with defaults or label a partial projection as input.
 impl Builder<'_> {
-    pub(super) fn record_inputs(
+    pub(super) fn model_inputs(
         &self,
         session: &mut Z3Session,
     ) -> Result<Option<serde_json::Value>, String> {
-        if !self
-            .sig
-            .value_params()
-            .any(|(_, ty)| matches!(ty, Type::Named(_)))
-        {
+        if self.sig.params.is_empty() {
             return Ok(None);
         }
         let mut terms = Vec::new();

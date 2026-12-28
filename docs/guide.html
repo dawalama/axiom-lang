@@ -194,7 +194,7 @@ printf '%s\n' '[["let item:", "let stock:"], ["id, item);", "id, stock);"]]' |
     "revision": 16759, "target": 1
   }
 }</code></pre>
-        <p>If the call satisfies the rule, check whether the proof needs a stronger helper guarantee or loop invariant. JSON reports include <code>counterexample_inputs</code> when the solver supplies every field of a supported flat record.</p>
+        <p>If the call satisfies the rule, check whether the proof needs a stronger helper guarantee or loop invariant. JSON reports include <code>counterexample_inputs</code> when the solver supplies every argument. Supported inputs include Boolean and integer values and flat records of those types.</p>
       </details>
       <p>If <code>AX-PROOF-001</code> names a helper, trace its return value first. For example, a caller might need an exact refund amount while the helper promises only an upper bound. If the helper computes the wrong amount, fix the calculation. If it computes the right amount, state the exact relationship in its <code>ensures</code> clause and prove it. Keep the caller’s requirement intact.</p>
       <p>Each example shows a rejected function and a version that passes <code>axiomc check</code> under <code>verified-release</code>. The title and buffer examples change the return type. For an existing API, <code>axiomc diff</code> flags both changes for approval (<code>AX-COMPAT-002</code>).</p>

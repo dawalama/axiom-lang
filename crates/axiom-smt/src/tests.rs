@@ -2953,3 +2953,28 @@ fn unsupported_or_unobserved_fields_never_produce_partial_inputs() {
         assert!(d.solver_counterexample.is_some());
     }
 }
+
+#[test]
+fn model_inputs_retain_scalar_entry_values_and_raw_evidence() {
+    if skip_without_z3() {
+        return;
+    }
+    let result = verify_source(
+        r#"
+        fn retry(original: U64, current: U64, renew: Bool) -> Unit
+            requires (original == 3 and current == 4 and renew)
+        {
+            original = current;
+            assert(not renew or original != current);
+            return ();
+        }
+    "#,
+    );
+    assert_eq!((result.failed, result.unknown), (1, 0));
+    let diag = &result.diagnostics[0];
+    assert_eq!(
+        diag.counterexample_inputs,
+        Some(serde_json::json!({"original":3,"current":4,"renew":true}))
+    );
+    assert!(diag.solver_counterexample.is_some());
+}

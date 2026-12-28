@@ -86,7 +86,7 @@ def proof(compiler, path, contracts):
         != path.read_text().split("    ensures (result.refunded")[0].count("\n") + 1
     ):
         raise ValueError("Failure outside the retry guarantee")
-    model = diag["solver_counterexample"]
+    model = diag["counterexample_inputs"]
     total, amount = model["total"], model["amount"]
     if (
         type(total) is not int

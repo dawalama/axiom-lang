@@ -548,16 +548,8 @@ impl<'a> Builder<'a> {
 
     fn run(&mut self) {
         self.assume_inputs();
-        // Assertions can fail after a parameter was reassigned, even in
-        // functions without a postcondition. Keep the original record handles.
-        if !self.sig.ensures.is_empty()
-            || self
-                .sig
-                .value_params()
-                .any(|(_, ty)| matches!(ty, Type::Named(_)))
-        {
-            self.entry_env = self.env.clone();
-        }
+        // Assertions can fail after reassignment, even without postconditions.
+        self.entry_env = self.env.clone();
         self.entry_assumptions = self.assumptions.clone();
         self.in_spec = false;
 
@@ -2639,7 +2631,7 @@ impl<'a> Builder<'a> {
                         .any(|a| a.contains("(forall ")))
                 .then_some(witness.as_str()),
                 |session| {
-                    inputs = self.record_inputs(session)?;
+                    inputs = self.model_inputs(session)?;
                     Ok(())
                 },
             );
