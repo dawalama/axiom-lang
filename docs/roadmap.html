@@ -16,6 +16,7 @@
       <nav>
         <a href="index.html">Overview</a>
         <a href="guide.html">Developer guide</a>
+        <a href="agents.html">Agents</a>
         <a href="benchmarks.html">Benchmarks</a>
         <a href="audits.html">Audits</a>
         <a href="roadmap.html" class="active">Readiness &amp; limits</a>
@@ -68,14 +69,14 @@
     <section id="responsibilities">
       <h2>What remains my responsibility?</h2>
       <ul class="readiness-list">
-        <li><strong>Specify the intended behavior.</strong> A refund of zero always satisfies a rule that only caps the refund. Specify the amount owed too. Use <a href="guide.html#mutation-audit">mutation testing</a> to find gaps and review changes flagged by <code>spec_approval_required</code>.</li>
+        <li><strong>Specify the intended behavior.</strong> A refund of zero always satisfies a rule that only caps the refund. Specify the amount owed too. Use <code>axiomc audit --contracts --unique=FUNCTION</code> to catch ambiguous contracts, <a href="guide.html#mutation-audit">mutation testing</a> to find gaps, and <code>axiomc diff</code> to review changes flagged by <code>spec_approval_required</code>.</li>
         <li><strong>Handle invalid inputs.</strong> A direct Rust call can panic if an input guard fails. For guarded functions, use the generated <code>_checked</code> wrapper to receive a <code>BoundaryErr</code> when a guard rejects an argument.</li>
         <li><strong>Restrict access.</strong> File capabilities control which operations code can perform. Enforce path restrictions in the host or operating system. The runtime has no built-in network or database operations, async I/O or threads.</li>
         <li><strong>Verify what you ship.</strong> The build manifest (<code>axiom.manifest.json</code>) records source hashes, tool versions and proof results. Hash or sign the final binary separately to verify its integrity.</li>
       </ul>
       <details>
         <summary>Other language and runtime limits</summary>
-        <p>Axiom lacks user-defined generics, traits, closures, tuples, string interpolation and a package registry. Specifications cannot quantify over list elements with <code>forall</code> or <code>exists</code>. Generated Rust can clone region-owned values, so region annotations give no zero-copy guarantee.</p>
+        <p>Axiom lacks user-defined generics, traits, closures, tuples, string interpolation and a package registry. Specifications cannot write general <code>forall</code> or <code>exists</code> quantifiers (use <code>all_indices</code> and <code>list_prefix_lt</code>/<code>list_prefix_le</code> for bounded list properties). Generated Rust can clone region-owned values, so region annotations give no zero-copy guarantee.</p>
       </details>
     </section>
 

@@ -16,6 +16,7 @@
       <nav>
         <a href="index.html">Overview</a>
         <a href="guide.html" class="active">Developer guide</a>
+        <a href="agents.html">Agents</a>
         <a href="benchmarks.html">Benchmarks</a>
         <a href="audits.html">Audits</a>
         <a href="roadmap.html">Readiness &amp; limits</a>
@@ -26,19 +27,43 @@
 
   <main class="guide">
     <h1>Verify your first Axiom function</h1>
-    <p class="lead">Start with a small program, read the rule it promises to follow, then see how to check that the rule survives an edit.</p>
+    <p class="lead">You don’t rewrite your whole application in Axiom. Keep HTTP, databases, and UI in your host app, and move the rules that cannot be wrong into a verified library.</p>
+
+    <div class="equation" aria-label="Where Axiom fits in an application">
+      <div class="eq-box llm">
+        <span class="eq-tag">1. Host application</span>
+        <strong>Rust, TypeScript, or Web</strong><br>
+        <span style="color: var(--muted); font-size: 0.9rem;">Owns HTTP, database, auth, and UI. Calls Axiom through <code>_checked</code> or <code>@boundary(json)</code>.</span>
+      </div>
+      <div class="eq-op">&rarr;</div>
+      <div class="eq-box verifier">
+        <span class="eq-tag">2. Axiom rule core</span>
+        <strong>Pure functions + contracts</strong><br>
+        <span style="color: var(--muted); font-size: 0.9rem;">Pricing, ledgers, permissions, state machines, parsers. Written with <code>requires</code> / <code>ensures</code>.</span>
+      </div>
+      <div class="eq-op">&rarr;</div>
+      <div class="eq-box result">
+        <span class="eq-tag">3. Compiler gate</span>
+        <strong>Z3 proof + diff + unique</strong><br>
+        <span style="color: var(--muted); font-size: 0.9rem;">Proves every allowed input, flags weakened contracts, and catches ambiguous rules before merge.</span>
+      </div>
+    </div>
+
     <div class="toc-bar" aria-label="On this page">
-      <a href="#quickstart">Install and run</a>
-      <a href="#predicates">Read the rule</a>
-      <a href="#agent-prompt">Use an agent</a>
+      <span style="color: var(--muted); font-size: 0.82rem; font-family: var(--mono); text-transform: uppercase;">First 5 min:</span>
+      <a href="#quickstart">Install</a>
+      <a href="#predicates">Read a rule</a>
+      <a href="#diagnostic-examples">Fix a failure</a>
+      <span style="color: var(--muted); font-size: 0.82rem; font-family: var(--mono); text-transform: uppercase; margin-left: 8px;">With an agent:</span>
+      <a href="#agent-prompt">Starter prompt</a>
       <a href="#edit">Edit a function</a>
-      <a href="#diagnostic-examples">Fix a failed check</a>
-      <a href="#governance">Review an edit</a>
-      <a href="#visualize">Explore a graph</a>
-      <a href="#selection">Rank candidates</a>
+      <a href="#governance">Review &amp; audit</a>
+      <a href="#visualize">Graph</a>
+      <span style="color: var(--muted); font-size: 0.82rem; font-family: var(--mono); text-transform: uppercase; margin-left: 8px;">In your app:</span>
       <a href="#embedding">Build a library</a>
+      <a href="#selection">Ranking</a>
+      <a href="#stock">Maps</a>
       <a href="#reference">Reference</a>
-      <a href="#stock">Check a map update</a>
     </div>
 
     <section id="quickstart">
@@ -341,13 +366,21 @@ return winner.index;</code></pre>
     </section>
 
     <section id="embedding">
-      <h2>Build a Rust library</h2>
-      <p>Export a function with <code>pub fn</code>. This command builds a crate containing the median function and records the verification results in <code>axiom.manifest.json</code>.</p>
+      <h2>Build and call a Rust library</h2>
+      <p>Export a function with <code>pub fn</code>. This command builds a safe Rust crate (<code>#![forbid(unsafe_code)]</code>) and records the verification results in <code>axiom.manifest.json</code>.</p>
       <div class="copy-wrap">
         <button class="copy-btn" data-copy="embed-code">Copy command</button>
-        <pre><code id="embed-code">./target/debug/axiomc build examples/04_median.ax --profile=verified-release --target=rust-lib --out-dir target/median</code></pre>
+        <pre><code id="embed-code">./target/debug/axiomc build discount.ax --profile=verified-release --target=rust-lib --out-dir target/discount</code></pre>
       </div>
-      <p>For an example of calling a generated crate, see the <a href="https://github.com/dawalama/axiom-lang/tree/main/examples/checkout-app">Rust checkout app</a>. If a function has input guards, use its generated <code>_checked</code> wrapper to handle rejected arguments.</p>
+      <p>Your host application adds the generated crate as a path dependency and calls the generated <code>_checked</code> wrapper so untrusted inputs return a <code>Result</code> instead of panicking:</p>
+      <pre><code>use discount::discount_checked;
+
+fn price_endpoint(price_cents: u64, pct: u64) -&gt; Result&lt;u64, String&gt; {
+    // Checks requires(price &lt;= 10000) and requires(pct &lt;= 20) at the boundary.
+    // Once accepted, Z3 already proved the body cannot overflow or violate ensures.
+    discount_checked(price_cents, pct).map_err(|err| err.to_string())
+}</code></pre>
+      <p>In CI, pair the build with <a href="#ci-action">the GitHub Action</a> (<code>fail-on-spec-change: "true"</code>) so any PR that weakens <code>ensures</code> or narrows <code>requires</code> blocks merge for human review. For a larger host integration, see the <a href="https://github.com/dawalama/axiom-lang/tree/main/examples/checkout-app">Rust checkout app</a>.</p>
     </section>
 
     <section id="auditing">
