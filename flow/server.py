@@ -11,6 +11,7 @@ import uuid
 
 from runtime import Runtime, HERE, BUILD, encode, require
 from flowctl import work
+from delivery import folder
 
 TYPES = {
     "csv": set(),
@@ -36,6 +37,11 @@ def check(runtime, graph):
             kind == "publish" or "when" not in spec,
             "Only export has an approval condition",
         )
+        if "destination" in spec:
+            require(
+                kind == "publish" and spec["destination"] == "reports",
+                "Select a supported export destination",
+            )
         if kind == "csv":
             continue
         if kind == "report":
@@ -145,6 +151,7 @@ class Workspace:
                 )
         return dict(
             flows=flows,
+            folder=str(folder(self.db)) if folder(self.db) else None,
             runs=runs,
             example=dict(
                 name="Open invoices",
@@ -226,10 +233,23 @@ class Workspace:
             except (ValueError, TypeError, KeyError) as exc:
                 message = str(exc)
         run, events = self.r.replay(key)
+        now = int(self.r.clock())
         return dict(
             run=run,
+            eligibility={
+                n["id"]: self.r.decide(run["nodes"][n["id"]], n, now)
+                for n in run["graph"]
+                if run["status"] == "open"
+                and run["nodes"][n["id"]]["status"] in ("ready", "running")
+            },
             events=[
                 {k: e[k] for k in ("op", "node", "decision", "at") if k in e}
+                | {
+                    "changes": {
+                        key: {k: v for k, v in state.items() if k != "output"}
+                        for key, state in e["changes"].items()
+                    }
+                }
                 | ({"error": e["value"]} if e["op"] == "fail" and "value" in e else {})
                 for e in events
             ],

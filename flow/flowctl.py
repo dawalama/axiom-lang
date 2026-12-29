@@ -9,6 +9,7 @@ import sys
 import tempfile
 
 from activities import LOCAL
+from delivery import deliver
 from runtime import BUILD, HERE, Runtime, encode, require
 
 
@@ -35,6 +36,7 @@ def work(runtime, key):
     """Drain the built-in local activities. Unknown activities stay available."""
     handlers = {
         **LOCAL,
+        "publish": lambda j: deliver(runtime.db, j),
         "contains_c": lambda j: "C" in j["data"]["classType"],
         "compose": lambda j: "Solar activity • " + j["data"]["classType"],
         "notify": lambda j: receipt(runtime.db, j),

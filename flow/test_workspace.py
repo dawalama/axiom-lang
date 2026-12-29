@@ -9,6 +9,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from delivery import deliver, folder
 from runtime import Runtime
 from server import Workspace
 
@@ -159,3 +160,109 @@ class WorkspaceTests(unittest.TestCase):
         self.assertTrue(opened["duplicate"])
         self.assertEqual(opened["run"]["id"], receipt["run"])
         self.assertEqual(self.w.library()["runs"][0]["event"], req["event"])
+
+    def pending_delivery(self):
+        self.example["graph"][-1]["destination"] = "reports"
+        result = self.run_example()
+        self.assertFalse(folder(self.r.db).exists())
+        return result["run"]["id"]
+
+    def test_lost_ack_and_restart(self):
+        now = 100
+        self.r.clock = lambda: now
+        key = self.pending_delivery()
+        self.r.command(key, "signal", "review", value="approve")
+        first = self.r.command(key, "claim")
+        result = deliver(self.r.db, first)
+        path = Path(result["receipt"]["path"])
+        self.assertEqual(json.loads(path.read_bytes()), result["artifact"])
+        original = path.stat().st_ino
+        self.assertFalse(result["receipt"]["reused"])
+        with closing(Runtime(self.path, lambda: now)) as restarted:
+            web = Workspace(restarted)
+            request = dict(op="resume", run=key)
+            waiting = web.action(request)
+            self.assertEqual(waiting["eligibility"]["export"], "Wait")
+            self.assertNotIn("output", waiting["run"]["nodes"]["export"])
+            now = first["deadline"]
+            self.assertEqual(
+                web.action(dict(op="open", run=key))["eligibility"]["export"], "Claim"
+            )
+            self.assertEqual(
+                restarted.command(key, "complete", "export", first["ticket"], result),
+                "Wait",
+            )
+            done = web.action(request)
+            receipt = done["run"]["nodes"]["export"]["output"]["receipt"]
+            self.assertTrue(receipt["reused"])
+            self.assertEqual(receipt["sha256"], result["receipt"]["sha256"])
+            self.assertEqual(path.stat().st_ino, original)
+            self.assertEqual(list(path.parent.iterdir()), [path])
+            self.assertEqual(done["run"]["status"], "done")
+            self.assertEqual(done["run"]["nodes"]["export"]["attempt"], 2)
+            self.assertNotIn("output", done["events"][-1]["changes"]["export"])
+            self.assertEqual(done, web.action(request))
+
+    def test_conflicting_file_then_recovery(self):
+        self.r.clock = lambda: 100
+        key = self.pending_delivery()
+        directory = folder(self.r.db)
+        directory.mkdir()
+        path = directory / (key + "-export.json")
+        path.write_bytes(b"unrelated")
+        events = self.r.replay(key)[1]
+        failed = self.w.action(
+            dict(
+                op="signal",
+                node="review",
+                run=key,
+                value="approve",
+                seq=len(events) - 1,
+            )
+        )
+        self.assertIn("Delivery conflict", failed["message"])
+        self.assertEqual(failed["events"][-1]["decision"], "Retry")
+        self.assertEqual(path.read_bytes(), b"unrelated")
+        path.rename(directory / "original")
+        self.r.clock = lambda: 101
+        done = self.w.action(dict(op="resume", run=key))
+        self.assertEqual(done["run"]["status"], "done")
+        self.assertEqual(
+            json.loads(path.read_bytes()), done["run"]["nodes"]["brief"]["output"]
+        )
+        self.assertEqual((directory / "original").read_bytes(), b"unrelated")
+
+    def test_denial_does_not_write_files(self):
+        key = self.pending_delivery()
+        self.w.action(
+            dict(
+                op="signal",
+                run=key,
+                node="review",
+                value="deny",
+                seq=len(self.r.replay(key)[1]) - 1,
+            )
+        )
+        self.assertFalse(folder(self.r.db).exists())
+
+    def test_no_arbitrary_delivery_paths(self):
+        self.example["graph"][-1]["destination"] = "../other"
+        with self.assertRaisesRegex(ValueError, "destination"):
+            self.run_example()
+        self.assertFalse(self.w.library()["runs"])
+
+    def test_cancel_closes_pending_approval(self):
+        key = self.pending_delivery()
+        cancelled = self.w.action(dict(op="cancel", run=key))
+        self.assertEqual(cancelled["eligibility"], {})
+        with self.assertRaisesRegex(ValueError, "Closed run"):
+            self.w.action(
+                dict(
+                    op="signal",
+                    run=key,
+                    node="review",
+                    value="approve",
+                    seq=len(cancelled["events"]) - 1,
+                )
+            )
+        self.assertFalse(folder(self.r.db).exists())

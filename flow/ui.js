@@ -34,6 +34,7 @@ let library,
   flow,
   selected,
   record,
+  frame,
   dirty = false,
   busy = false,
   notice;
@@ -78,6 +79,7 @@ function edit() {
 function openFlow(definition) {
   flow = structuredClone(definition);
   record = null;
+  frame = null;
   selected = flow.graph[0]?.id;
   dirty = false;
   draw(true);
@@ -174,6 +176,20 @@ function select(id, scroll = false) {
   map(scroll);
   panel();
 }
+// Reconstruct only metadata. A completed node's output is immutable.
+function inspect(index) {
+  const events = record.events.slice(0, index + 1);
+  const nodes = Object.assign({}, ...events.map((e) => e.changes));
+  frame = { index, events, nodes };
+  selected = events.at(-1).node || graph()[0].id;
+  draw(true);
+  $("tools")
+    .querySelector('[aria-current="step"]')
+    .scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+function stateOf(id) {
+  return frame ? frame.nodes[id] : record?.run.nodes[id];
+}
 function map(scroll) {
   $("nodes").replaceChildren();
   $("lines").replaceChildren();
@@ -204,11 +220,14 @@ function map(scroll) {
       b.dataset.id = n.id;
       b.style.left = x - 109 + "px";
       b.style.top = y - 34 + "px";
-      const state = record?.run.nodes[n.id];
+      const state = stateOf(n.id);
       b.dataset.state = state?.status || "";
       const info = el("div");
       info.append(
-        el("b", kinds[n.activity][0]),
+        el(
+          "b",
+          n.destination === "reports" ? "Deliver JSON" : kinds[n.activity][0],
+        ),
         el("small", n.id + (state ? " · " + state.status : "")),
       );
       b.append(icon(n.activity), info);
@@ -255,7 +274,7 @@ function map(scroll) {
         line.setAttribute("d", d);
         line.setAttribute(
           "stroke",
-          record?.run.nodes[p].status === "done" ? "#22886f" : "#97aaaf",
+          stateOf(p)?.status === "done" ? "#22886f" : "#97aaaf",
         );
         line.setAttribute("stroke-width", 1.8);
         line.setAttribute("fill", "none");
@@ -314,6 +333,75 @@ function download(report) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+function eventName(e) {
+  if (e.op === "signal")
+    return record.run.nodes[e.node].output === "approve"
+      ? "Approved"
+      : "Denied";
+  return (
+    {
+      Claim: "Started",
+      Commit: "Completed",
+      Retry: "Retry scheduled",
+      Stop: "Attempts exhausted",
+      Wait: "Late reply ignored",
+      Cancelled: "Cancelled",
+    }[e.decision] ||
+    e.decision ||
+    "Run started"
+  );
+}
+function traceHeader(box) {
+  const e = frame.events.at(-1);
+  const controls = el("div", null, "actions");
+  for (const [step, label] of [
+    [-1, "Previous"],
+    [1, "Next"],
+  ]) {
+    const index = frame.index + step;
+    const b = button(label, () => inspect(index));
+    b.disabled = !record.events[index];
+    controls.append(b);
+  }
+  box.append(
+    el("div", "History · read only", "eyebrow"),
+    el("h2", eventName(e)),
+    el(
+      "p",
+      (e.node || "Workflow") + " · " + new Date(e.at * 1000).toLocaleString(),
+    ),
+    controls,
+    el("hr"),
+  );
+}
+function deliverySettings(box, n) {
+  const option = el("label", null, "option"),
+    check = el("input");
+  check.type = "checkbox";
+  check.id = "deliver";
+  check.checked = n.destination === "reports";
+  check.disabled = !library.folder;
+  check.onchange = () => {
+    if (check.checked) n.destination = "reports";
+    else delete n.destination;
+    edit();
+    map(false);
+    panel();
+  };
+  option.append(
+    check,
+    document.createTextNode("Send JSON to the reports folder"),
+  );
+  box.append(el("h3", "After approval"), option);
+  if (check.checked)
+    box.append(
+      el(
+        "p",
+        "A local process can collect one file per run and export step. Keep the file here for safe retries.",
+      ),
+      el("p", library.folder, "event-id"),
+    );
+}
 function panel() {
   const box = $("panel");
   box.replaceChildren();
@@ -325,6 +413,7 @@ function panel() {
     );
     return;
   }
+  if (frame) traceHeader(box);
   const [name, , accepts, defaults] = kinds[n.activity];
   box.append(
     el("div", record ? "Run details" : "Step settings", "eyebrow"),
@@ -332,10 +421,60 @@ function panel() {
     el("p", n.id),
   );
   if (record) {
-    const s = record.run.nodes[n.id];
-    box.append(el("p", s.status + " · " + s.attempt + " attempts"));
+    const s = stateOf(n.id);
+    const value =
+      s.status === "done" ? record.run.nodes[n.id].output : undefined;
+    const attempts = s.attempt
+      ? " · " + s.attempt + (s.attempt === 1 ? " attempt" : " attempts")
+      : "";
+    box.append(el("p", s.status + attempts));
+    if (["blocked", "skipped"].includes(s.status) && n.after?.length) {
+      box.append(el("h3", "Inputs at this step"));
+      for (const id of n.after) {
+        const input = stateOf(id);
+        const decision =
+          node(id).activity === "signal" && input.status === "done"
+            ? record.run.nodes[id].output
+            : input.status;
+        box.append(
+          button(
+            id + " · " + decision,
+            () => select(id, true),
+            "entry dependency",
+          ),
+        );
+      }
+    }
+    if (!frame && record.eligibility[n.id]) {
+      const action = record.eligibility[n.id];
+      const when = new Date(s.deadline * 1000).toLocaleTimeString();
+      const note =
+        action === "Wait"
+          ? "Resume at " + when + " or later."
+          : action === "Stop"
+            ? "No attempts remain. Resume to close this run."
+            : "Resume to process available work.";
+      box.append(el("p", note, "event-id"));
+    }
     if (s.status === "waiting") {
+      if (!frame && record.run.status !== "open") {
+        box.append(el("p", "This run is closed. Approval is unavailable."));
+        return;
+      }
       output(box, record.run.nodes[n.after[0]].output);
+      const targets = graph().filter(
+        (v) => v.when?.[0] === n.id && v.destination === "reports",
+      );
+      if (targets.length)
+        box.append(
+          el("h3", "This approval delivers JSON"),
+          el(
+            "p",
+            targets.map((t) => t.id).join(", ") + " → " + library.folder,
+            "event-id",
+          ),
+        );
+      if (frame) return;
       const actions = el("div", null, "actions");
       for (const v of ["approve", "deny"])
         actions.append(
@@ -351,21 +490,59 @@ function panel() {
           ),
         );
       box.append(actions);
-    } else if (s.output?.artifact) {
+    } else if (value?.artifact) {
+      if (value.receipt) {
+        const r = value.receipt;
+        const details = el("details");
+        details.append(
+          el("summary", "Delivery receipt"),
+          el("p", "Key · " + r.key, "event-id"),
+          el("p", "SHA-256 · " + r.sha256, "event-id"),
+        );
+        box.append(
+          el("h3", r.reused ? "Existing delivery confirmed" : "JSON delivered"),
+          el("p", r.path, "event-id"),
+          details,
+          el("hr"),
+        );
+      }
       box.append(
         button(
           "Download HTML report",
-          () => download(s.output.artifact),
+          () => download(value.artifact),
           "primary",
         ),
       );
-      output(box, s.output.artifact);
-    } else output(box, s.output);
-    const failure = record.events
+      output(box, value.artifact);
+    } else output(box, value);
+    const failure = (frame?.events || record.events)
       .filter((e) => e.node === n.id && e.op === "fail" && e.error)
       .at(-1);
     if (failure)
-      box.append(el("p", "Last failure: " + failure.error, "danger"));
+      box.append(
+        el(
+          "p",
+          "Last failure: " + failure.error,
+          s.status === "done" ? "hint" : "danger",
+        ),
+      );
+    if (
+      n.destination === "reports" &&
+      s.attempt > 0 &&
+      s.status !== "done" &&
+      !frame
+    )
+      box.append(
+        el(
+          "p",
+          "Check for an existing file before starting another run. A new run creates a different delivery key.",
+        ),
+        el(
+          "p",
+          library.folder + "/" + record.run.id + "-" + n.id + ".json",
+          "event-id",
+        ),
+      );
     return;
   }
   if (n.activity === "csv") {
@@ -449,6 +626,7 @@ function panel() {
           "This run waits for a person to approve or deny the connected report.",
         ),
       );
+    if (n.activity === "publish") deliverySettings(box, n);
     if (n.activity === "publish")
       box.append(
         el(
@@ -465,10 +643,12 @@ function panel() {
 function draw(scroll) {
   const tools = $("tools");
   tools.replaceChildren();
-  const active = record?.run.status === "open";
+  const active = !frame && record?.run.status === "open";
+  $("latest").hidden = !frame;
+  $("back").hidden = !record || !!frame;
   for (const k of ["save", "run"]) $(k).hidden = !!record;
   $("incoming").hidden = !!record || dirty || !flow?.version;
-  $("back").hidden = !record;
+
   $("cancel").hidden = $("resume").hidden = !active;
   $("name").disabled = !!record;
   $("name").value = record?.run.data.workspace.name || flow.name;
@@ -478,7 +658,7 @@ function draw(scroll) {
       " · Run " +
       record.run.id.slice(0, 8) +
       " · " +
-      record.run.status
+      (frame ? "Event " + frame.index : record.run.status)
     : dirty
       ? "Unsaved changes"
       : flow.version
@@ -490,11 +670,19 @@ function draw(scroll) {
       tools.append(el("div", "Event · " + record.run.data.event, "event-id"));
     record.events.forEach((e, i) => {
       const b = button(
-        "#" + i + "  " + (e.decision || "Start"),
-        () => select(e.node, true),
+        "#" + i + "  " + eventName(e),
+        () => inspect(i),
         "event",
       );
-      b.append(el("small", e.node || "Workflow"));
+      if (frame?.index === i) b.setAttribute("aria-current", "step");
+      b.append(
+        el(
+          "small",
+          (e.node || "Workflow") +
+            " · " +
+            new Date(e.at * 1000).toLocaleTimeString(),
+        ),
+      );
       tools.append(b);
     });
   } else {
@@ -535,13 +723,13 @@ async function send(op, extra = {}) {
     }
     if (op === "submit") $("intake").close();
     record = response;
+    frame = null;
     dirty = false;
     const r = record.run;
     const target =
       graph().find((n) => r.nodes[n.id].status === "waiting") ||
-      graph().find(
-        (n) =>
-          r.nodes[n.id].status === "failed" || r.nodes[n.id].status === "ready",
+      graph().find((n) =>
+        ["failed", "ready", "running"].includes(r.nodes[n.id].status),
       ) ||
       graph().find((n) => r.nodes[n.id].output?.artifact) ||
       graph()
@@ -610,6 +798,7 @@ $("name").oninput = (e) => {
 };
 $("save").onclick = () => send("save");
 $("run").onclick = () => send("run");
+$("latest").onclick = () => send("open");
 $("resume").onclick = () => send("resume");
 $("cancel").onclick = () => send("cancel");
 $("back").onclick = async () => {

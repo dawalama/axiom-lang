@@ -498,3 +498,21 @@ dialog::backdrop {
 #intake input {
   margin-bottom: 16px;
 }
+.event[aria-current="step"] {
+  border-color: #88bbad;
+  background: #e0f5ec;
+  color: #126552;
+}
+.node[data-state="running"] {
+  background: #ecf6ff;
+  border-color: #5f97c1;
+}
+.node[data-state="failed"] {
+  background: #fff3ef;
+  border-color: #bf6043;
+}
+#panel details summary {
+  cursor: pointer;
+  color: var(--green);
+  margin-bottom: 8px;
+}

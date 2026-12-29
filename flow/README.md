@@ -64,6 +64,34 @@ duplicate flag and pending approvals. It can run while the browser is closed.
 Event IDs belong to one workflow in one database. SQLite records each ID
 and run together. External workers still need their own delivery safeguards.
 
+## Deliver an approved report to another process
+
+Select **Export report** and enable **Send JSON to the reports folder**.
+Run the workflow. The approval panel shows the destination before you
+decide. Approval writes the reviewed tables as JSON and keeps the HTML
+download available. Denial skips both. The receipt shows the file path,
+delivery key and SHA-256 digest.
+
+A local process can watch `target/flow/workspace.db.reports/` for
+`<run-id>-<step-id>.json`. With a custom database the folder is
+`<database-path>.reports`. Read completed JSON files in place. Ignore
+hidden temporary files and deduplicate processing by filename.
+
+Flow uses a hard link to publish a complete file without replacing an
+existing one. Use a trusted local filesystem that supports hard links.
+If a worker disappears after writing, reopen the run and choose **Resume**
+once the lease expires. A replacement confirms identical bytes. A conflict
+leaves the original untouched and consumes an attempt. Inspect the file
+before retrying. Moving or deleting a report removes its duplicate protection.
+Cancelling a run cannot retract a delivered file.
+
+## Inspect a run
+
+Select an event under **Run history** to see the state after that event.
+Use **Previous** and **Next** to follow the same run through time.
+Select a blocked step to trace its inputs. **Return to run** reloads the
+current state. Inspecting history never runs activities or issues approvals.
+
 ## Inspect a worker crash
 
 A worker publishes a solar bulletin. The destination saves it, but the worker

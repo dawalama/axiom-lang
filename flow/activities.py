@@ -96,5 +96,4 @@ LOCAL = {
     "filter": select_rows,
     "summary": summarize,
     "report": report,
-    "publish": publish,
 }
