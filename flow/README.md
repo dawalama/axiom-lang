@@ -43,6 +43,26 @@ Flow stores definitions, inputs and results in `target/flow/workspace.db`.
 Use `bash flow/run.sh --db /path/to/workspace.db` to keep data outside
 the build directory. The CLI below uses a separate database by default.
 
+## Check units before calculating totals
+
+Open **Workflows → USD invoices** and select **CSV input**. Change the
+second data row from `Paid,USD` to `Paid,cents`. Flow flags row 2 and blocks
+both summaries, even though the filter excludes paid invoices. Restore
+`USD` and open either summary. **Total [USD]** carries the unit through
+approval and export. **Count** counts rows.
+
+To apply this check to your own CSV, select **Add unit check**, choose
+the value column and its companion unit column, then enter the exact
+label you expect. Axiom finds the first mismatch among the labels the
+CSV reader supplies. A missing column, blank label or mismatch stops a
+new run before it claims an event ID. Flow cannot detect a mislabeled
+value or infer a unit from a number. It performs no conversion.
+
+A **Number** filter remembers the unit in effect when you enter its
+value. If you change, add or remove that unit upstream, re-enter the
+threshold in the new unit before running. For example, a minimum of
+`600` USD becomes `60000` cents. This also applies to filters on totals.
+
 ## Explore a table before running
 
 Select **Filter rows** in **Open invoices**. Keep the existing Status
@@ -272,6 +292,10 @@ They do not authenticate a reviewer.
 The editor and worker use the same decisions. Axiom verifies the first
 matching column position and the first missing requirement. The host maps
 names to symbols and propagates each step’s output columns through the graph.
+For unit checks, Axiom proves that the reported position is the first
+unequal symbol or the end of the list if every symbol matches. The host
+reads the labels, assigns symbols, carries units through summaries and
+checks numeric filter thresholds against their input units.
 
 Axiom checks All and Any over a list of predicate
 results and proves the first minimum and maximum positions for a nonempty

@@ -12,7 +12,7 @@ import uuid
 from runtime import Runtime, HERE, BUILD, encode, require
 from flowctl import work
 import tableops
-from activities import read_csv
+from activities import checked_csv, read_csv, unit_rules
 from delivery import folder
 
 TYPES = {
@@ -42,6 +42,7 @@ def step_settings(runtime, spec, by_id):
             "Select a supported export destination",
         )
     if kind == "csv":
+        unit_rules(spec)
         return
     if kind == "report":
         require(parents, "Connect a table to the report")
@@ -68,8 +69,9 @@ def inspect_columns(runtime, graph, csv):
     by_id = {n["id"]: n for n in graph}
     issues = {}
     outputs = {}
+    units = {}
     origins = {}
-    header = None
+    raw = None
     for spec in graph:
         key = spec["id"]
         parents = spec.get("after", [])
@@ -80,15 +82,20 @@ def inspect_columns(runtime, graph, csv):
         try:
             cfg = step_settings(runtime, spec, by_id)
             if spec["activity"] == "csv":
-                if header is None:
-                    header = read_csv(dict(data=dict(csv=csv)))["columns"]
-                outputs[key] = header
+                if raw is None:
+                    raw = read_csv(dict(data=dict(csv=csv)))
+                table = checked_csv(runtime, spec, raw)
+                outputs[key] = table["columns"]
+                units[key] = table.get("units", {})
                 origins[key] = key
             elif cfg is not None:
                 source = parents[0]
                 origins[key] = origins[source] if spec["activity"] == "filter" else key
                 outputs[key], _ = tableops.bind(
                     runtime, spec["activity"], cfg, outputs[source]
+                )
+                units[key] = tableops.output_units(
+                    spec["activity"], spec["payload"], cfg, units[source]
                 )
         except ValueError as exc:
             issues[key] = dict(cause=key, message=str(exc))
@@ -195,7 +202,16 @@ class Workspace:
                         version=data["workspace"]["version"],
                     )
                 )
+        guarded = json.loads((HERE / "report.json").read_text())
+        guarded[0]["payload"] = dict(
+            units=[dict(column="Amount", label="Amount_unit", expected="USD")]
+        )
         return dict(
+            unit_example=dict(
+                name="USD invoices",
+                graph=guarded,
+                csv=(HERE / "unit-invoices.csv").read_text(),
+            ),
             flows=flows,
             operators=tableops.options(self.r),
             controls=tableops.controls(self.r),
@@ -211,6 +227,8 @@ class Workspace:
 
     def action(self, req):
         op = req["op"]
+        if op == "headers":
+            return dict(columns=read_csv(dict(data=req))["columns"])
         if op == "inspect":
             item = req["flow"]
             return dict(issues=inspect_columns(self.r, item["graph"], item["csv"]))

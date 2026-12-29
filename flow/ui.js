@@ -171,7 +171,11 @@ async function choose(mode) {
   $("ptitle").textContent = mode === "runs" ? "Recent runs" : "Workflows";
   $("items").replaceChildren();
   const items =
-    mode === "runs" ? library.runs : [...library.flows, library.example];
+    mode === "runs"
+      ? library.runs
+      : [...library.flows, library.unit_example, library.example].filter(
+          Boolean,
+        );
   if (!items.length)
     $("items").append(el("p", "Run a workflow to see its history here."));
   for (const item of items) {
@@ -364,11 +368,16 @@ function map(scroll) {
     c.scrollLeft = focus.x - c.clientWidth / 2;
   }
 }
+function columnTitle(table, key) {
+  return Object.hasOwn(table.units || {}, key)
+    ? key + " [" + table.units[key] + "]"
+    : key;
+}
 function table(value) {
   const box = el("div", null, "table"),
     t = el("table"),
     h = t.createTHead().insertRow();
-  value.columns.forEach((c) => h.append(el("th", c)));
+  value.columns.forEach((c) => h.append(el("th", columnTitle(value, c))));
   const body = t.createTBody();
   for (const row of value.rows) {
     const tr = body.insertRow();
@@ -642,6 +651,7 @@ function panel() {
     area.setAttribute("aria-label", "CSV data");
     area.oninput = () => {
       flow.csv = area.value;
+      refreshUnits();
       edit();
     };
     upload.onchange = async () => {
@@ -669,6 +679,7 @@ function panel() {
       el("h3", "CSV data"),
       area,
     );
+    const refreshUnits = unitEditor(box, n);
   } else {
     const candidates = flow.graph
       .slice(0, flow.graph.indexOf(n))

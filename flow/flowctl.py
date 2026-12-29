@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-from activities import LOCAL, table
+from activities import LOCAL, checked_csv, table
 from tableops import transform
 from delivery import deliver
 from runtime import BUILD, HERE, Runtime, encode, require
@@ -37,6 +37,7 @@ def work(runtime, key):
     """Drain the built-in local activities. Unknown activities stay available."""
     handlers = {
         **LOCAL,
+        "csv": lambda job: checked_csv(runtime, job),
         **{
             kind: lambda j: transform(runtime, j["activity"], j["payload"], table(j))
             for kind in ("filter", "summary")

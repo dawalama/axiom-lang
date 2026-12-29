@@ -90,6 +90,14 @@ def settings(runtime, kind, c):
             col, op, value = rule.get("column"), rule["op"], rule.get("value", "")
             require(isinstance(col, str) and col.strip(), "Choose a column")
             comparison = rule_type(rule)
+            if "unit" in rule:
+                require(
+                    comparison == "number"
+                    and isinstance(rule["unit"], str)
+                    and rule["unit"].strip()
+                    and len(rule["unit"]) <= 32,
+                    "Invalid numeric filter unit",
+                )
             fields = runtime.table_query("controls", [comparison, op])
             require(
                 fields["allowed"], f"Unsupported {comparison} comparison for “{col}”"
@@ -191,10 +199,34 @@ def bind(runtime, kind, cfg, columns):
     return output, positions
 
 
+def output_units(kind, payload, cfg, inherited):
+    """Apply the same unit requirements during graph inspection and execution."""
+    if kind == "filter":
+        for rule in payload.get("rules", []):
+            if rule_type(rule) != "number" or rule["op"] in ("empty", "filled"):
+                continue
+            name = rule["column"]
+            actual = inherited.get(name)
+            expected = rule.get("unit")
+            if expected != actual:
+                old = f"“{expected}”" if expected else "no unit"
+                new = f"“{actual}”" if actual else "no unit"
+                raise ValueError(
+                    f"“{name}” filter uses {old}, but its input has {new}. Re-enter the filter value."
+                )
+        return inherited
+    groups, metrics, amount, _, _ = cfg
+    units = {name: inherited[name] for name in groups if name in inherited}
+    if metrics != ["Count"] and amount in inherited:
+        units.update({m: inherited[amount] for m in metrics if m != "Count"})
+    return units
+
+
 def transform(runtime, kind, c, source):
     columns, rows = source["columns"], source["rows"]
     cfg = settings(runtime, kind, c)
     output_columns, positions = bind(runtime, kind, cfg, columns)
+    units = output_units(kind, c, cfg, source.get("units", {}))
     if kind == "filter":
         mode, rules = cfg
         tests = [
@@ -214,7 +246,7 @@ def transform(runtime, kind, c, source):
             flags.append(bits)
         decisions = runtime.table_batch(mode, flags)
         kept = [row for row, keep in zip(rows, decisions, strict=True) if keep]
-        return dict(columns=output_columns, rows=kept)
+        return dict(source, rows=kept)
 
     groups, metrics, _, sort, desc = cfg
     keys = positions[: len(groups)]
@@ -263,7 +295,10 @@ def transform(runtime, kind, c, source):
         output.sort(key=lambda r: Decimal(r[pos]), reverse=desc)
     elif desc:
         output.reverse()
-    return dict(columns=output_columns, rows=output)
+    result = dict(columns=output_columns, rows=output)
+    if units:
+        result["units"] = units
+    return result
 
 
 def profile(rows, i):
@@ -290,7 +325,7 @@ def profile(rows, i):
 
 def preview(runtime, flow, target, cursor=0):
     require(type(cursor) is int and 0 <= cursor <= 1000, "Invalid preview position")
-    from activities import read_csv
+    from activities import checked_csv
 
     graph = flow["graph"]
     require(isinstance(graph, list) and 0 < len(graph) <= 100, "Invalid workflow")
@@ -306,7 +341,7 @@ def preview(runtime, flow, target, cursor=0):
         )
         chain.append(node)
         node = by_id[node["after"][0]]
-    source = read_csv(dict(data=flow))
+    source = checked_csv(runtime, dict(node, data=flow))
     for node in reversed(chain[1:]):
         source = transform(runtime, node["activity"], node["payload"], source)
     profiles = [profile(source["rows"], i) for i in range(len(source["columns"]))]
@@ -314,6 +349,7 @@ def preview(runtime, flow, target, cursor=0):
         columns=source["columns"],
         total=len(source["rows"]),
         profiles=profiles,
+        units=source.get("units", {}),
         dates=[
             col for col, p in zip(source["columns"], profiles) if p["kind"] == "date"
         ],
@@ -335,7 +371,7 @@ def preview(runtime, flow, target, cursor=0):
             page=page,
             count=len(output["rows"]),
             sample=dict(
-                columns=output["columns"],
+                output,
                 rows=output["rows"][page["first"] : page["end"]],
             ),
         )

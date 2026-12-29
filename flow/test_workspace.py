@@ -54,6 +54,62 @@ class WorkspaceTests(unittest.TestCase):
             )
             self.assertEqual(approved["data"]["workspace"]["version"], 1)
 
+    def test_guarded_input_and_report(self):
+        flow = self.w.library()["unit_example"]
+        preview = self.w.action(dict(op="preview", flow=flow, node="clients"))
+        self.assertEqual(preview["units"], {"Amount": "USD"})
+        self.assertEqual(preview["sample"]["units"], {"Total": "USD"})
+        saved = self.w.action(dict(op="save", flow=flow))["flow"]
+        req = dict(
+            op="submit", id=saved["id"], version=1, event="test-unit", csv=saved["csv"]
+        )
+        for before, after, msg in [
+            ("Amount_unit", "Currency", "Missing column"),
+            ("Paid,USD", "Paid,cents", "Data row 2.*cents"),
+            ("Open,USD", "Open,", "blank"),
+        ]:
+            csv = saved["csv"].replace(before, after)
+            draft = dict(flow, csv=csv)
+            issues = self.w.action(dict(op="inspect", flow=draft))["issues"]
+            self.assertEqual(issues["export"]["cause"], "invoices")
+            for action in [
+                dict(req, csv=csv),
+                dict(op="preview", flow=draft, node="clients"),
+                dict(op="run", flow=draft),
+            ]:
+                with self.assertRaisesRegex(ValueError, msg):
+                    self.w.action(action)
+        self.assertFalse(self.w.library()["runs"])
+        result = self.w.action(req)
+        run = result["run"]
+        approved = self.w.action(
+            dict(
+                op="signal",
+                run=run["id"],
+                node="review",
+                value="approve",
+                seq=len(result["events"]) - 1,
+            )
+        )["run"]
+        sections = approved["nodes"]["export"]["output"]["artifact"]["sections"]
+        self.assertEqual(sections[0], dict(name="clients", **preview["sample"]))
+        self.assertEqual(sections[1]["units"], {"Total": "USD"})
+
+    def test_invalid_unit_checks(self):
+        f = self.w.library()["unit_example"]
+        payload = f["graph"][0]["payload"]
+        rule = payload["units"][0]
+        for rules in [
+            None,
+            [rule, rule],
+            [dict(rule, label="Amount")],
+            [dict(rule, expected=" ")],
+            [{}],
+        ]:
+            payload["units"] = rules
+            with self.assertRaises(ValueError):
+                self.w.action(dict(op="save", flow=f))
+
     def test_denial(self):
         result = self.run_example()
         denied = self.w.action(

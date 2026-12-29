@@ -37,6 +37,12 @@ fn main() {
         }
         let mut parts = line.split_whitespace();
         let op = parts.next().unwrap();
+        if op == "difference" {
+            let mut ids = parts.map(|v| v.parse::<u64>().unwrap());
+            let expected = ids.next().unwrap();
+            println!("{}", tables::first_difference(ids.collect(), expected));
+            continue;
+        }
         if op == "bind" {
             let width = parts.next().unwrap().parse::<usize>().unwrap();
             let mut ids = parts.map(|v| v.parse::<u64>().unwrap());

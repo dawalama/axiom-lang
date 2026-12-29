@@ -48,6 +48,12 @@ function describeStep(n) {
 function picker(title, choices, current, change) {
   const select = el("select");
   select.setAttribute("aria-label", title);
+  fillPicker(select, choices, current);
+  select.onchange = () => change(select.value);
+  return select;
+}
+function fillPicker(select, choices, current) {
+  select.replaceChildren();
   for (const [key, name] of choices) select.add(new Option(name, key));
   if (!choices.some(([k]) => k === current))
     select.add(
@@ -57,8 +63,6 @@ function picker(title, choices, current, change) {
       ),
     );
   select.value = current || "";
-  select.onchange = () => change(select.value);
-  return select;
 }
 function field(name, control) {
   const l = el("label", name);
@@ -164,7 +168,7 @@ function tableEditor(box, n, candidates) {
   }
   function render() {
     controls.replaceChildren();
-    const columns = schema.columns.map((k) => [k, k]);
+    const columns = schema.columns.map((k) => [k, columnTitle(schema, k)]);
     if (filtering) {
       const mode = el("div", null, "match-mode");
       mode.append(el("strong", "Match"));
@@ -188,6 +192,7 @@ function tableEditor(box, n, candidates) {
         );
         function setType(kind) {
           rule.type = kind;
+          delete rule.unit;
           rule.value = "";
           if (!library.controls[kind][rule.op].allowed) rule.op = "eq";
           changed();
@@ -227,7 +232,10 @@ function tableEditor(box, n, candidates) {
           }),
           picker("Operator", operators, rule.op, (v) => {
             rule.op = v;
-            if (!policy[v].value) rule.value = "";
+            if (!policy[v].value) {
+              rule.value = "";
+              delete rule.unit;
+            }
             changed();
           }),
         );
@@ -252,7 +260,15 @@ function tableEditor(box, n, candidates) {
           ] || [])
             list.append(new Option(sample, sample));
           value.setAttribute("list", list.id);
+          const unit =
+            rule.type === "number" &&
+            Object.hasOwn(schema.units || {}, rule.column)
+              ? schema.units[rule.column]
+              : null;
+          if (unit) value.placeholder = "Enter a value in " + unit;
           value.oninput = () => {
+            if (unit) rule.unit = unit;
+            else delete rule.unit;
             rule.value = value.value;
             changed(false, 160);
           };
@@ -407,4 +423,105 @@ function tableEditor(box, n, candidates) {
     controls.append(el("h3", "Sort by"), sort);
   }
   refresh(0);
+}
+
+function unitEditor(box, node) {
+  const panel = el("div", null, "table-settings");
+  box.append(panel);
+  const rules = node.payload?.units || [];
+  let columns = [],
+    request = 0,
+    timer;
+  function changed() {
+    if (rules.length) (node.payload ??= {}).units = rules;
+    else if (node.payload) {
+      delete node.payload.units;
+      if (!Object.keys(node.payload).length) delete node.payload;
+    }
+    edit();
+  }
+  function render() {
+    panel.replaceChildren();
+    if (rules.length)
+      panel.append(
+        el("h3", "Unit checks"),
+        el(
+          "p",
+          "Every row must carry the exact label, even rows filtered out later. Flow never converts values.",
+        ),
+      );
+    for (const r of rules) {
+      const card = el("div", null, "condition");
+      for (const [key, title] of [
+        ["column", "Value column"],
+        ["label", "Unit column"],
+      ]) {
+        card.append(
+          field(
+            title,
+            picker(title, columns, r[key], (v) => {
+              r[key] = v;
+              changed();
+            }),
+          ),
+        );
+      }
+      const expected = el("input");
+      expected.value = r.expected;
+      expected.placeholder = "e.g. USD";
+      expected.maxLength = 32;
+      expected.oninput = () => {
+        r.expected = expected.value;
+        changed();
+      };
+      card.append(
+        field("Expected unit", expected),
+        button(
+          "Remove check",
+          () => {
+            rules.splice(rules.indexOf(r), 1);
+            changed();
+            render();
+          },
+          "danger",
+        ),
+      );
+      panel.append(card);
+    }
+    panel.append(
+      button(
+        "+ Add unit check",
+        () => {
+          rules.push({ column: "", label: "", expected: "" });
+          changed();
+          render();
+          refresh();
+          panel.querySelector(".condition:last-of-type select")?.focus();
+        },
+        "plus",
+      ),
+    );
+  }
+  function refresh() {
+    clearTimeout(timer);
+    const id = ++request;
+    if (!rules.length) return;
+    timer = setTimeout(async () => {
+      if (!panel.isConnected) return;
+      let choices = [];
+      try {
+        const result = await api({ op: "headers", csv: flow.csv });
+        choices = result.columns.map((k) => [k, k]);
+      } catch {
+        /* Draft inspection reports malformed input. */
+      }
+      if (id !== request || !panel.isConnected) return;
+      columns = choices;
+      for (const select of panel.querySelectorAll("select"))
+        fillPicker(select, columns, select.value);
+    }, 120);
+  }
+  render();
+  refresh();
+  return refresh;
 }

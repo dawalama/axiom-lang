@@ -13,6 +13,47 @@ class Tables(unittest.TestCase):
         self.addCleanup(self.r.close)
         self.w = Workspace(self.r)
 
+    def test_first_difference(self):
+        for n in range(6):
+            for values in product(range(3), repeat=n):
+                first = next((i for i, v in enumerate(values) if v != 1), n)
+                self.assertEqual(self.r.table_query("difference", [1, *values]), first)
+
+    def test_threshold_units_across_summary_and_filter(self):
+        flow = self.w.library()["unit_example"]
+        graph = flow["graph"]
+        rule = dict(column="Total", op="gte", type="number", value="600", unit="USD")
+        graph.insert(
+            4,
+            dict(
+                id="large",
+                activity="filter",
+                after=["clients"],
+                payload=dict(rules=[rule]),
+            ),
+        )
+        graph[5]["after"][0] = "large"
+        inspect = dict(op="inspect", flow=flow)
+        preview = dict(op="preview", flow=flow, node="large")
+        self.assertEqual(self.w.action(preview)["count"], 3)
+        flow["csv"] = flow["csv"].replace("USD", "cents")
+        graph[0]["payload"]["units"][0]["expected"] = "cents"
+        for unit in ["cents", None]:
+            if not unit:
+                del graph[0]["payload"]
+            issues = self.w.action(inspect)["issues"]
+            self.assertEqual(issues["brief"]["cause"], "large")
+            self.assertNotIn("regions", issues)
+            self.assertIn("Re-enter", self.w.action(preview)["problem"])
+            with self.assertRaisesRegex(ValueError, "Re-enter"):
+                self.w.action(dict(op="run", flow=flow))
+            if unit:
+                rule["unit"] = unit
+            else:
+                del rule["unit"]
+            self.assertEqual(self.w.action(inspect)["issues"], {})
+            self.assertEqual(self.w.action(preview)["count"], 3)
+
     def test_rule_modes_and_first_extrema(self):
         for n in range(1, 6):
             for flags in product(range(2), repeat=n):

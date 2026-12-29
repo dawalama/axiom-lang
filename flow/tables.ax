@@ -189,3 +189,32 @@ fn absent_column() -> Unit {
     assert(column(input, 2) == list_len(input));
     return ();
 }
+
+// Return the first row whose declared unit differs from the expected symbol.
+pub fn first_difference(values: List[U64], expected: U64) -> U64
+    ensures (result <= list_len(values))
+    ensures (all_indices(result, j, values[j] == expected))
+    ensures (result == list_len(values) or values[result] != expected)
+{
+    let i: U64 = 0;
+    while (i < list_len(values))
+        invariant (i <= list_len(values))
+        invariant (all_indices(i, j, values[j] == expected))
+        decreases (list_len(values) - i)
+    {
+        if (values[i] != expected) { return i; }
+        i = i + 1;
+    }
+    return i;
+}
+
+@test
+fn mixed_units() -> Unit {
+    let values: List[U64] = list_new();
+    values = list_push(values, 3);
+    assert(first_difference(values, 3) == 1);
+    values = list_push(values, 4);
+    values = list_push(values, 3);
+    assert(first_difference(values, 3) == 1);
+    return ();
+}
