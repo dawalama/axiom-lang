@@ -516,3 +516,134 @@ dialog::backdrop {
   color: var(--green);
   margin-bottom: 8px;
 }
+@media (min-width: 1051px) {
+  main.configuring {
+    grid-template-columns: 210px minmax(0, 1fr) clamp(380px, 31vw, 490px);
+  }
+}
+.table-settings {
+  margin-top: 20px;
+}
+.match-mode,
+.group-field,
+.measures {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.match-mode,
+.measures {
+  flex-wrap: wrap;
+}
+.match-mode strong {
+  font-size: 13px;
+  margin-right: auto;
+}
+.table-settings button {
+  font-size: 12px;
+  padding: 7px 9px;
+}
+.table-settings button[aria-pressed="true"] {
+  background: #ddf3eb;
+  border-color: #79b6a3;
+  color: #0b5948;
+  opacity: 1;
+}
+.table-settings button[aria-pressed="true"]:before {
+  content: "✓ ";
+  font-weight: bold;
+}
+.group-field select {
+  flex: 1;
+}
+.condition {
+  padding: 12px 14px;
+  background: #f6f9f8;
+  border: 1px solid #dfe8e5;
+  border-radius: 12px;
+  margin: 10px 0;
+}
+.condition strong {
+  font-size: 12px;
+  color: var(--green);
+}
+.condition .option {
+  margin-bottom: 0;
+  font-weight: 400;
+}
+.table-settings .plus {
+  margin-top: 8px;
+  width: 100%;
+  border: 1px dashed #99beb2;
+  color: var(--green);
+}
+.table-settings .danger {
+  border: none;
+  background: none;
+}
+.sample {
+  margin: 20px 0;
+  border-top: 1px solid var(--border);
+  padding-top: 18px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.sample h3 {
+  font-size: 15px;
+  margin: 6px 0 12px;
+  color: #143c38;
+}
+.sample .eyebrow {
+  margin-bottom: 4px;
+  color: var(--green);
+}
+.sample td {
+  color: #1c3342;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.sample tr:nth-child(even) {
+  background: #f8faf9;
+}
+.configuring #panel {
+  padding-top: 16px;
+}
+.configuring #panel h2 {
+  margin-bottom: 2px;
+}
+.configuring #panel .eyebrow {
+  margin-bottom: 6px;
+}
+.configuring #panel h3 {
+  margin: 12px 0 4px;
+}
+.configuring #panel .group-field select {
+  margin-top: 0;
+}
+.configuring #panel .table-settings {
+  margin-top: 12px;
+}
+.configuring #panel .sample {
+  margin-top: 14px;
+  padding-top: 12px;
+}
+.configuring #panel .sample h3 {
+  margin: 0 0 10px;
+}
+@media (min-width: 1051px) {
+  .condition {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 6px;
+  }
+  .condition .heading,
+  .condition input,
+  .condition label {
+    grid-column: 1/-1;
+  }
+  .condition select {
+    min-width: 0;
+  }
+}

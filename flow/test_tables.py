@@ -1,0 +1,121 @@
+"""Check table decisions against independent examples, through the real worker."""
+
+from itertools import product
+import unittest
+from runtime import Runtime
+from server import Workspace
+from tableops import transform
+
+
+class Tables(unittest.TestCase):
+    def setUp(self):
+        self.r = Runtime(":memory:")
+        self.addCleanup(self.r.close)
+        self.w = Workspace(self.r)
+
+    def test_rule_modes_and_first_extrema(self):
+        for n in range(1, 6):
+            for flags in product(range(2), repeat=n):
+                self.assertIs(self.r.table_query("all", flags), all(flags))
+                self.assertIs(self.r.table_query("any", flags), any(flags))
+            for values in product(range(3), repeat=n):
+                self.assertEqual(
+                    self.r.table_query("bounds", values),
+                    dict(
+                        low=values.index(min(values)),
+                        high=values.index(max(values)),
+                        count=n,
+                    ),
+                )
+        for op, values in [("all", []), ("any", [2]), ("bounds", [])]:
+            with self.assertRaises(ValueError):
+                self.r.table_query(op, values)
+
+    def test_operators(self):
+        for op, expected in {
+            "eq": [1],
+            "ne": [0, 2, 3],
+            "contains": [1, 2],
+            "missing": [0, 3],
+            "starts": [1, 2],
+            "ends": [1],
+            "empty": [3],
+            "filled": [0, 1, 2],
+            "gt": [2],
+            "gte": [1, 2],
+            "lt": [0],
+            "lte": [0, 1],
+        }.items():
+            with self.subTest(op=op):
+                source = dict(columns=["x"], rows=[["-1"], ["2"], ["20"], [" "]])
+                rule = dict(column="x", op=op, value="2")
+                rows = transform(self.r, "filter", dict(rules=[rule]), source)["rows"]
+                self.assertEqual(rows, [source["rows"][i] for i in expected])
+        fields = self.w.library()["operators"]
+        self.assertFalse(fields["empty"]["value"])
+        self.assertTrue(fields["lt"]["number"])
+        self.assertFalse(fields["gt"]["case_option"])
+        self.assertTrue(fields["eq"]["case_option"])
+
+    def test_draft_matches_run(self):
+        f = self.w.library()["example"]
+        f["graph"][1]["payload"] = dict(
+            mode="all",
+            rules=[
+                dict(column="Status", op="eq", value="open", match=False),
+                dict(column="Amount", op="gte", value="600"),
+            ],
+        )
+        f["graph"][2]["payload"] = dict(
+            groups=["Region", "Client"],
+            metrics=["Count", "Total", "Average", "Minimum", "Maximum"],
+            amount="Amount",
+            sort="Total",
+            desc=True,
+        )
+        preview = self.w.action(dict(op="preview", flow=f, node="clients"))
+        self.assertEqual((preview["total"], preview["count"]), (3, 3))
+        self.assertEqual(
+            preview["sample"]["rows"][0],
+            ["West", "Northwind", "1", "1250.50", "1250.50", "1250.50", "1250.50"],
+        )
+        self.assertFalse(self.w.library()["runs"])
+        self.assertFalse(self.w.library()["flows"])
+        run = self.w.action(dict(op="run", flow=f))["run"]
+        self.assertEqual(run["nodes"]["clients"]["output"], preview["sample"])
+        self.assertEqual(run["nodes"]["review"]["status"], "waiting")
+
+    def test_decimal_ties_and_count_only(self):
+        source = dict(
+            columns=["name", "x"], rows=[["a", "10.00"], ["a", "10"], ["a", "-1.01"]]
+        )
+        config = dict(
+            groups=["name"],
+            metrics=["Minimum", "Maximum", "Total", "Average"],
+            amount="x",
+        )
+        self.assertEqual(
+            transform(self.r, "summary", config, source)["rows"],
+            [["a", "-1.01", "10.00", "18.99", "6.33"]],
+        )
+        source["rows"].append(["a", "invalid"])
+        with self.assertRaises(ValueError):
+            transform(self.r, "summary", config, source)
+        self.assertEqual(
+            transform(
+                self.r, "summary", dict(groups=["name"], metrics=["Count"]), source
+            )["rows"],
+            [["a", "4"]],
+        )
+
+    def test_invalid_settings(self):
+        f = self.w.library()["example"]
+        for cfg in [
+            dict(rules=[]),
+            dict(rules=[dict(column="Status", op="unknown")]),
+            dict(column="Status", equals="Open", mode="invalid"),
+        ]:
+            f["graph"][1]["payload"] = cfg
+            with self.assertRaises(ValueError):
+                self.w.action(dict(op="run", flow=f))
+        self.assertFalse(self.w.library()["runs"])

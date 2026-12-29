@@ -15,7 +15,7 @@ cargo build --quiet --offline --target-dir "$orders/target" --manifest-path "$or
 export PYTHONDONTWRITEBYTECODE=1
 if [[ ${1:-} != --json && ${1:-} != --replay ]]; then
     bash flow/build.sh >&2
-    python3 -B flow/flowctl.py sample >target/flow/graph/inspect.html
+    python3 -B flow/flowctl.py sample >target/flow/tables/inspect.html
 fi
 case ${1:-} in
     test)
@@ -30,10 +30,10 @@ case ${1:-} in
         ../../target/debug/axiomc audit --contracts studio.ax
         ../../target/debug/axiomc test studio.ax --profile=verified-release
         ../../target/debug/axiomc audit --mutations studio.ax --profile=verified-release --limit=1000 --fail-on-survivors
-        ../../target/debug/axiomc audit --contracts ../../flow/graph.ax
-        ../../target/debug/axiomc test ../../flow/graph.ax --profile=verified-release
-        ../../target/debug/axiomc audit --mutations ../../flow/graph.ax --profile=verified-release --limit=1000 --fail-on-survivors
-        (cd ../../flow && python3 -m unittest -v test_runtime test_graph test_workspace)
+        ../../target/debug/axiomc audit --contracts ../../flow/tables.ax
+        ../../target/debug/axiomc test ../../flow/tables.ax --profile=verified-release
+        ../../target/debug/axiomc audit --mutations ../../flow/tables.ax --profile=verified-release --limit=1000 --fail-on-survivors
+        (cd ../../flow && python3 -m unittest -v test_runtime test_graph test_workspace test_tables)
         exec python3 -m unittest -v test_flow test_board test_orders ;;
     *) exec python3 examples/flow/app.py "$@" ;;
 esac

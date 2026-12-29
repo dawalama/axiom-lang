@@ -11,6 +11,7 @@ import uuid
 
 from runtime import Runtime, HERE, BUILD, encode, require
 from flowctl import work
+import tableops
 from delivery import folder
 
 TYPES = {
@@ -52,10 +53,10 @@ def check(runtime, graph):
             require(
                 spec.get("choices") == ["approve", "deny"], "Invalid review choices"
             )
+        if kind in ("filter", "summary"):
+            tableops.settings(runtime, kind, spec.get("payload"))
         for field in {
             "report": ["title"],
-            "filter": ["column", "equals"],
-            "summary": ["group", "amount"],
         }.get(kind, []):
             require(
                 isinstance(spec.get("payload"), dict)
@@ -151,6 +152,8 @@ class Workspace:
                 )
         return dict(
             flows=flows,
+            operators=tableops.options(self.r),
+            metrics=tableops.METRICS,
             folder=str(folder(self.db)) if folder(self.db) else None,
             runs=runs,
             example=dict(
@@ -162,6 +165,8 @@ class Workspace:
 
     def action(self, req):
         op = req["op"]
+        if op == "preview":
+            return tableops.preview(self.r, req["flow"], req["node"])
         if op == "list":
             return self.library()
         duplicate = False
@@ -275,6 +280,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         assets = {
             "/": ("workspace.html", "text/html"),
+            "/editor.js": ("editor.js", "text/javascript"),
             "/ui.js": ("ui.js", "text/javascript"),
             "/ui.css": ("ui.css", "text/css"),
         }

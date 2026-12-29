@@ -43,6 +43,25 @@ Flow stores definitions, inputs and results in `target/flow/workspace.db`.
 Use `bash flow/run.sh --db /path/to/workspace.db` to keep data outside
 the build directory. The CLI below uses a separate database by default.
 
+## Explore a table before running
+
+Select **Filter rows** in **Open invoices**. Keep the existing Status
+condition, select **Add condition**, then choose **Amount**, **At least**
+and enter `600`. **All conditions** keeps three of the seven rows.
+**Any condition** keeps five. The preview uses the current input table
+and shows up to eight rows. It never saves, asks for approval or delivers files.
+
+- Combine up to eight conditions. Text comparisons match case by default.
+  Empty checks treat whitespace as blank. Numeric comparisons skip blank
+  cells and report invalid numbers.
+- Select **Group rows** to group by up to three columns. Count rows alone
+  or add Total, Average, Minimum and Maximum for one numeric column.
+  Average rounds to two decimal places with ties to even. Equal extrema
+  use the first matching row. Sort by group name or any selected measure.
+- Changing the input can leave a column missing. Select a replacement
+  before running. The saved workflow still needs matching columns when
+  you submit another CSV.
+
 ## Run a saved workflow on incoming files
 
 Select **Save**, then **Run with CSV**. Choose a file and enter a stable
@@ -224,6 +243,13 @@ They do not authenticate a reviewer.
 
 ## What the proof covers
 
+[tables.ax](tables.ax) determines which operator fields the editor shows
+and the worker requires. It checks All and Any over a list of predicate
+results and proves the first minimum and maximum positions for a nonempty
+list of ranks. The host evaluates individual cell comparisons, assigns
+decimal ranks, groups rows and calculates totals and averages. Preview and
+execution use the same [table operations](tableops.py).
+
 [leases.ax](leases.ax) checks eligibility, expiry, matching tickets, retry
 limits and closed leases. Its independent caller requires late replies to
 leave the decision at `Wait`. The issuer must bind each ticket to its run and
@@ -266,5 +292,5 @@ contains workflow data and results.
 
 These are local behavioral adaptations. There is no live NASA feed, recurring
 scheduler, agent model, tool execution or hosted workflow service in the tests.
-Run `python3 -B -m unittest test_runtime test_graph test_workspace` after building to check both branches,
+Run `python3 -B -m unittest test_runtime test_graph test_workspace test_tables` after building to check both branches,
 restart, stale replies, delay, cancellation and history corruption.

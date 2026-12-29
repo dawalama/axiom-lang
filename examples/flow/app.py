@@ -87,7 +87,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         paths = {
             "/": ("studio.html", "text/html"),
-            "/durable": (BUILD / "graph/inspect.html", "text/html"),
+            "/durable": (BUILD / "tables/inspect.html", "text/html"),
             "/durable.js": (HERE.parents[1] / "flow/inspect.js", "text/javascript"),
             "/orders": ("orders.html", "text/html"),
             "/orders.js": ("orders.js", "text/javascript"),

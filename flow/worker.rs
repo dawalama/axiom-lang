@@ -1,5 +1,5 @@
-use graph::{decide_checked, plan_checked, revise, Graph, Lease};
 use std::io::{self, BufRead};
+use tables::{decide_checked, plan_checked, revise, Graph, Lease};
 
 fn main() {
     for line in io::stdin().lock().lines() {
@@ -11,6 +11,20 @@ fn main() {
         }
         let mut parts = line.split_whitespace();
         let op = parts.next().unwrap();
+        if op == "fields" {
+            println!("{}", tables::fields(parts.next().unwrap().into()).to_json());
+            continue;
+        }
+        if matches!(op, "all" | "any" | "bounds") {
+            let values = parts.map(|v| v.parse::<u64>().unwrap()).collect();
+            let result = if op == "bounds" {
+                tables::bounds_checked(values).map(|v| v.to_json())
+            } else {
+                tables::accepts_checked(values, op == "all").map(|v| v.to_string())
+            };
+            println!("{}", result.unwrap_or_else(|_| "null".into()));
+            continue;
+        }
         let mut args = parts.map(|v| v.parse::<u64>().unwrap());
         let mut next = || args.next().unwrap();
         let state = Lease {

@@ -13,7 +13,7 @@ EDITABLE = {"destination", "payload", "lease", "backoff", "attempts"}
 STATES = ("blocked", "ready", "waiting", "done", "skipped", "running", "failed")
 
 HERE = Path(__file__).resolve().parent
-BUILD = HERE.parent / "target/flow/graph"
+BUILD = HERE.parent / "target/flow/tables"
 
 
 def encode(obj):
@@ -109,17 +109,20 @@ class Runtime:
             manifest["profile"] == "verified-release"
             and proof["proved"] > 0
             and proof["failed"] == proof["unknown"] == 0
-            and len(manifest["sources"]) == 3
+            and len(manifest["sources"]) == 4
             and {Path(s["path"]).name: s["sha256"] for s in manifest["sources"]}
             == {
                 "leases.ax": self.version,
                 "revision.ax": self.edit_version,
                 "graph.ax": self.graph_version,
+                "tables.ax": hashlib.sha256(
+                    (HERE / "tables.ax").read_bytes()
+                ).hexdigest(),
             },
-            "Rebuild leases",
+            "Rebuild Flow",
         )
         self.worker = subprocess.Popen(
-            [BUILD / "target/debug/graph"],
+            [BUILD / "target/debug/tables"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
@@ -134,6 +137,12 @@ class Runtime:
         self.worker.wait()
         self.worker.stdout.close()
         self.db.close()
+
+    def table_query(self, op, values):
+        print(op, *values, file=self.worker.stdin, flush=True)
+        result = json.loads(self.worker.stdout.readline())
+        require(result is not None, "Invalid table decision")
+        return result
 
     def query(self, op, s, *args):
         print(

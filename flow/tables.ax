@@ -1,0 +1,83 @@
+import "graph.ax";
+
+// The adapter evaluates each cell predicate as 0 or 1.
+pub fn accepts(flags: List[U64], every: Bool) -> Bool
+    requires (list_len(flags) > 0 and list_prefix_le(flags, list_len(flags), 1))
+    ensures (not every or (result == all_indices(list_len(flags), j, flags[j] == 1)))
+    ensures (every or (result == not all_indices(list_len(flags), j, flags[j] == 0)))
+{
+    let i: U64 = 0;
+    while (i < list_len(flags))
+        invariant (i <= list_len(flags))
+        invariant (all_indices(i, j, flags[j] == if (every) { 1 } else { 0 }))
+        decreases (list_len(flags) - i)
+    {
+        if (flags[i] != if (every) { 1 } else { 0 }) { return not every; }
+        i = i + 1;
+    }
+    return every;
+}
+
+fn improves(candidate: U64, incumbent: U64) -> Bool
+    ensures (result == (candidate < incumbent))
+{
+    return candidate < incumbent;
+}
+
+// Decimal values are represented by order-preserving ranks. Return positions
+// so both extrema are drawn from rows of this group.
+@boundary(json)
+struct Bounds { low: U64, high: U64, count: U64 }
+
+pub fn bounds(xs: List[U64]) -> Bounds
+    requires (list_len(xs) > 0)
+    ensures (result.count == list_len(xs))
+    ensures (result.low < list_len(xs) and result.high < list_len(xs))
+    ensures (all_indices(result.low, j, xs[result.low] < xs[j]))
+    ensures (all_indices(result.high, j, xs[j] < xs[result.high]))
+    ensures (all_indices(list_len(xs), j, xs[result.low] <= xs[j]))
+    ensures (all_indices(list_len(xs), j, xs[j] <= xs[result.high]))
+{
+    let low: U64 = 0;
+    let high: U64 = 0;
+    let i: U64 = 1;
+    while (i < list_len(xs))
+        invariant (i <= list_len(xs) and low < i and high < i)
+        invariant (all_indices(low, j, xs[low] < xs[j]))
+        invariant (all_indices(high, j, xs[j] < xs[high]))
+        invariant (all_indices(i, j, xs[low] <= xs[j]))
+        invariant (all_indices(i, j, xs[j] <= xs[high]))
+        decreases (list_len(xs) - i)
+    {
+        if (improves(xs[i], xs[low])) { low = i; }
+        if (improves(xs[high], xs[i])) { high = i; }
+        i = i + 1;
+    }
+    return Bounds { low: low, high: high, count: i };
+}
+
+@test
+fn table_rules() -> Unit {
+    let bits: List[U64] = list_new();
+    bits = list_push(bits, 1);
+    bits = list_push(bits, 0);
+    assert(accepts(bits, false));
+    assert(not accepts(bits, true));
+    let b = bounds(bits);
+    assert(b.low == 1 and b.high == 0 and b.count == 2);
+    return ();
+}
+
+// The editor and executor share the same field requirements.
+@boundary(json)
+struct Fields { value: Bool, number: Bool, case_option: Bool }
+
+pub fn fields(op: Str) -> Fields
+    ensures (result.value == (op != "empty" and op != "filled"))
+    ensures (result.number == (op == "gt" or op == "gte" or op == "lt" or op == "lte"))
+    ensures (result.case_option == (result.value and not result.number))
+{
+    let needs = op != "empty" and op != "filled";
+    let numeric = op == "gt" or op == "gte" or op == "lt" or op == "lte";
+    return Fields { value: needs, number: numeric, case_option: needs and not numeric };
+}

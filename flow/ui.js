@@ -6,13 +6,13 @@ const kinds = {
     "Filter rows",
     "≡",
     ["csv", "filter", "summary"],
-    { column: "Status", equals: "Open" },
+    { mode: "all", rules: [{ column: "", op: "eq", value: "" }] },
   ],
   summary: [
-    "Group & total",
+    "Group rows",
     "Σ",
     ["csv", "filter", "summary"],
-    { group: "Client", amount: "Amount" },
+    { groups: [""], metrics: ["Count"] },
   ],
   report: [
     "Build report",
@@ -24,10 +24,6 @@ const kinds = {
   publish: ["Export report", "↓", ["signal"], {}],
 };
 const labels = {
-  column: "Column",
-  equals: "Equals",
-  group: "Group by",
-  amount: "Sum column",
   title: "Report title",
 };
 let library,
@@ -142,7 +138,7 @@ function add(activity) {
   let i = 1;
   while (node(activity + i)) i++;
   const n = { id: activity + i, activity };
-  if (Object.keys(k[3]).length) n.payload = { ...k[3] };
+  if (Object.keys(k[3]).length) n.payload = structuredClone(k[3]);
   if (activity === "signal") n.choices = ["approve", "deny"];
   const prev = flow.graph.filter((v) => k[2].includes(v.activity));
   const best = prev.find((v) => v.id === selected) || prev.at(-1);
@@ -228,8 +224,9 @@ function map(scroll) {
           "b",
           n.destination === "reports" ? "Deliver JSON" : kinds[n.activity][0],
         ),
-        el("small", n.id + (state ? " · " + state.status : "")),
+        el("small", state ? n.id + " · " + state.status : describeStep(n)),
       );
+      b.title = n.id + " · " + describeStep(n);
       b.append(icon(n.activity), info);
       $("nodes").append(b);
       for (const p of n.after || []) {
@@ -406,6 +403,12 @@ function panel() {
   const box = $("panel");
   box.replaceChildren();
   const n = node(selected);
+  document
+    .querySelector("main")
+    .classList.toggle(
+      "configuring",
+      !!n && !record && ["filter", "summary"].includes(n.activity),
+    );
   if (!n) {
     box.append(
       el("h2", "Build a workflow"),
@@ -582,42 +585,46 @@ function panel() {
       area,
     );
   } else {
-    box.append(el("h3", "Connect inputs"));
     const candidates = flow.graph
       .slice(0, flow.graph.indexOf(n))
       .filter((v) => accepts.includes(v.activity));
-    if (!candidates.length)
-      box.append(el("p", "Add a compatible step earlier in the workflow."));
-    for (const input of candidates) {
-      const label = el("label", null, "option"),
-        choice = el("input");
-      choice.type = n.activity === "report" ? "checkbox" : "radio";
-      choice.name = "parents";
-      choice.checked = n.after.includes(input.id);
-      choice.onchange = () => {
-        const ids =
-          choice.type === "radio"
-            ? [input.id]
-            : choice.checked
-              ? [...n.after, input.id]
-              : n.after.filter((v) => v !== input.id);
-        parents(n, ids);
-        edit();
-        map(false);
-      };
-      label.append(choice, document.createTextNode(input.id));
-      box.append(label);
-    }
-    for (const k of Object.keys(defaults)) {
-      const l = el("label", labels[k]),
-        f = el("input");
-      f.value = n.payload[k];
-      f.oninput = () => {
-        n.payload[k] = f.value;
-        edit();
-      };
-      l.append(f);
-      box.append(l);
+    if (n.activity === "filter" || n.activity === "summary") {
+      tableEditor(box, n, candidates);
+    } else {
+      box.append(el("h3", "Connect inputs"));
+      if (!candidates.length)
+        box.append(el("p", "Add a compatible step earlier in the workflow."));
+      for (const input of candidates) {
+        const label = el("label", null, "option"),
+          choice = el("input");
+        choice.type = n.activity === "report" ? "checkbox" : "radio";
+        choice.name = "parents";
+        choice.checked = n.after.includes(input.id);
+        choice.onchange = () => {
+          const ids =
+            choice.type === "radio"
+              ? [input.id]
+              : choice.checked
+                ? [...n.after, input.id]
+                : n.after.filter((v) => v !== input.id);
+          parents(n, ids);
+          edit();
+          map(false);
+        };
+        label.append(choice, document.createTextNode(input.id));
+        box.append(label);
+      }
+      for (const k of Object.keys(defaults)) {
+        const l = el("label", labels[k]),
+          f = el("input");
+        f.value = n.payload[k];
+        f.oninput = () => {
+          n.payload[k] = f.value;
+          edit();
+        };
+        l.append(f);
+        box.append(l);
+      }
     }
     if (n.activity === "signal")
       box.append(

@@ -1,7 +1,6 @@
 """Local data activities. All inputs are values, never executable expressions."""
 
 import csv
-from decimal import Decimal, InvalidOperation, localcontext
 import io
 from runtime import require
 
@@ -38,41 +37,6 @@ def table(job):
     return tables[0]
 
 
-def select_rows(job):
-    source = table(job)
-    config = job["payload"]
-    index = source["columns"].index(config["column"])
-    rows = [r for r in source["rows"] if r[index] == config["equals"]]
-    return dict(columns=source["columns"], rows=rows)
-
-
-def summarize(job):
-    source = table(job)
-    config = job["payload"]
-    group = source["columns"].index(config["group"])
-    amount = source["columns"].index(config["amount"])
-    totals = {}
-    with localcontext() as ctx:
-        ctx.prec = 50
-        for row in source["rows"]:
-            try:
-                value = Decimal(row[amount])
-            except InvalidOperation as exc:
-                raise ValueError("Expected a decimal in the amount column") from exc
-            require(
-                value.is_finite()
-                and value.as_tuple().exponent >= -10
-                and value.adjusted() <= 25,
-                "Expected a finite decimal with at most 10 fractional digits",
-            )
-            count, total = totals.get(row[group], (0, Decimal(0)))
-            totals[row[group]] = count + 1, total + value
-    return dict(
-        columns=[config["group"], "Count", "Total"],
-        rows=[[k, str(n), format(v, "f")] for k, (n, v) in sorted(totals.items())],
-    )
-
-
 def report(job):
     sections = [
         dict(name=k, **v)
@@ -93,7 +57,5 @@ def publish(job):
 
 LOCAL = {
     "csv": read_csv,
-    "filter": select_rows,
-    "summary": summarize,
     "report": report,
 }

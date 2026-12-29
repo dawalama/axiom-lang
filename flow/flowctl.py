@@ -8,7 +8,8 @@ import subprocess
 import sys
 import tempfile
 
-from activities import LOCAL
+from activities import LOCAL, table
+from tableops import transform
 from delivery import deliver
 from runtime import BUILD, HERE, Runtime, encode, require
 
@@ -36,6 +37,10 @@ def work(runtime, key):
     """Drain the built-in local activities. Unknown activities stay available."""
     handlers = {
         **LOCAL,
+        **{
+            kind: lambda j: transform(runtime, j["activity"], j["payload"], table(j))
+            for kind in ("filter", "summary")
+        },
         "publish": lambda j: deliver(runtime.db, j),
         "contains_c": lambda j: "C" in j["data"]["classType"],
         "compose": lambda j: "Solar activity • " + j["data"]["classType"],
