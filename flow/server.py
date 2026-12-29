@@ -153,6 +153,7 @@ class Workspace:
         return dict(
             flows=flows,
             operators=tableops.options(self.r),
+            controls=tableops.controls(self.r),
             metrics=tableops.METRICS,
             folder=str(folder(self.db)) if folder(self.db) else None,
             runs=runs,

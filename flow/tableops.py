@@ -15,6 +15,7 @@ TEXT = {
     "ends": str.endswith,
 }
 ORDERED = {"gt": operator.gt, "gte": operator.ge, "lt": operator.lt, "lte": operator.le}
+TYPES = ("text", "number", "date")
 OPS = [*TEXT, "empty", "filled", *ORDERED]
 METRICS = ["Count", "Total", "Average", "Minimum", "Maximum"]
 
@@ -31,10 +32,24 @@ def calendar_day(text):
     raise ValueError("Expected a valid date in YYYY-MM-DD format")
 
 
-def threshold(value):
-    if re.match(r"^[0-9]{4}-", value.strip()):
-        return calendar_day(value)
-    return decimal(value)
+def rule_type(rule):
+    if "type" in rule:
+        require(rule["type"] in TYPES, "Choose Text, Number or Date")
+        return rule["type"]
+    # Untyped workflows use text equality, even for numeric-looking identifiers.
+    if rule["op"] in ORDERED:
+        value = rule.get("value", "")
+        if isinstance(value, str) and re.match(r"^[0-9]{4}-", value.strip()):
+            return "date"
+        return "number"
+    return "text"
+
+
+def controls(runtime):
+    return {
+        kind: {op: runtime.table_query("controls", [kind, op]) for op in OPS}
+        for kind in TYPES
+    }
 
 
 def decimal(text):
@@ -74,15 +89,21 @@ def settings(runtime, kind, c):
             )
             col, op, value = rule.get("column"), rule["op"], rule.get("value", "")
             require(isinstance(col, str) and col.strip(), "Choose a column")
-            fields = runtime.table_query("fields", [op])
+            comparison = rule_type(rule)
+            fields = runtime.table_query("controls", [comparison, op])
+            require(
+                fields["allowed"], f"Unsupported {comparison} comparison for “{col}”"
+            )
             require(
                 isinstance(value, str) and (not fields["value"] or value != ""),
                 "Enter a value or choose Is empty",
             )
             match = rule.get("match", True)
             require(type(match) is bool, "Invalid case option")
-            if fields["number"]:
-                value = threshold(value)
+            if fields["value"] and comparison == "date":
+                value = calendar_day(value)
+            elif fields["value"] and comparison == "number":
+                value = decimal(value)
             elif fields["case_option"] and not match:
                 value = value.casefold()
             parsed.append((col, op, value, match))
@@ -126,9 +147,10 @@ def compare(raw, op, value, match):
         return not raw.strip()
     if op == "filled":
         return bool(raw.strip())
-    if op in ORDERED:
+    if isinstance(value, (Decimal, date)):
         parse = calendar_day if isinstance(value, date) else decimal
-        return bool(raw.strip()) and ORDERED[op](parse(raw), value)
+        compare_values = ORDERED[op] if op in ORDERED else TEXT[op]
+        return bool(raw.strip()) and compare_values(parse(raw), value)
     return TEXT[op](raw if match else raw.casefold(), value)
 
 
@@ -162,11 +184,13 @@ def transform(runtime, kind, c, source):
     keys = [index(g) for g in groups]
     field = None if metrics == ["Count"] else index(amount)
     buckets = {}
-    for row in rows:
+    for pos, row in enumerate(rows, 1):
         group = tuple(row[i] for i in keys)
-        buckets.setdefault(group, []).append(
-            decimal(row[field]) if field is not None else Decimal(0)
-        )
+        try:
+            value = decimal(row[field]) if field is not None else Decimal(0)
+        except ValueError as exc:
+            raise ValueError(f"Input row {pos}, column “{amount}”. {exc}") from exc
+        buckets.setdefault(group, []).append(value)
     ordered = sorted(buckets.items())
     inputs = []
     for _, values in ordered:
@@ -204,13 +228,26 @@ def transform(runtime, kind, c, source):
     return dict(columns=groups + metrics, rows=output)
 
 
-def numeric_column(rows, i):
-    try:
-        for row in rows:
-            decimal(row[i])
-        return True
-    except ValueError:
-        return False
+def profile(rows, i):
+    values = [row[i].strip() for row in rows if row[i].strip()]
+    blanks = len(rows) - len(values)
+    kind = "text"
+    numeric = False
+    if values:
+        try:
+            if ISO_DATE.fullmatch(values[0]):
+                for v in values:
+                    calendar_day(v)
+                kind = "date"
+            else:
+                for v in values:
+                    decimal(v)
+                numeric = True
+                if not any(re.fullmatch(r"0[0-9]+", v) for v in values):
+                    kind = "number"
+        except ValueError:
+            pass
+    return dict(kind=kind, blanks=blanks, aggregate=numeric and blanks == 0)
 
 
 def preview(runtime, flow, target, cursor=0):
@@ -234,25 +271,25 @@ def preview(runtime, flow, target, cursor=0):
     source = read_csv(dict(data=flow))
     for node in reversed(chain[1:]):
         source = transform(runtime, node["activity"], node["payload"], source)
+    profiles = [profile(source["rows"], i) for i in range(len(source["columns"]))]
     info = dict(
         columns=source["columns"],
         total=len(source["rows"]),
+        profiles=profiles,
         dates=[
-            col
-            for i, col in enumerate(source["columns"])
-            if any(ISO_DATE.fullmatch(row[i].strip()) for row in source["rows"])
+            col for col, p in zip(source["columns"], profiles) if p["kind"] == "date"
         ],
-        numeric=[
-            col
-            for i, col in enumerate(source["columns"])
-            if numeric_column(source["rows"], i)
-        ],
+        numeric=[col for col, p in zip(source["columns"], profiles) if p["aggregate"]],
         examples=[
             list(dict.fromkeys(r[i] for r in source["rows"] if r[i]))[:30]
             for i in range(len(source["columns"]))
         ],
     )
     require(chain, "Select a filter or summary")
+    if chain[0]["activity"] == "filter":
+        info["rule_types"] = [
+            rule_type(r) for r in chain[0]["payload"].get("rules", [{"op": "eq"}])
+        ]
     try:
         output = transform(runtime, chain[0]["activity"], chain[0]["payload"], source)
         page = runtime.table_query("window", [len(output["rows"]), cursor, 8])

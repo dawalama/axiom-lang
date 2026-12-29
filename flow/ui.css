@@ -681,3 +681,19 @@ dialog::backdrop {
   font-size: 12px;
   padding: 6px 10px;
 }
+.condition .heading strong {
+  margin-right: auto;
+}
+#panel .condition .heading select {
+  width: 108px;
+  height: 32px;
+  font-size: 13px;
+  padding-block: 4px;
+  margin: 0;
+  color: var(--green);
+}
+.condition small {
+  grid-column: 1/-1;
+  display: block;
+  margin-top: 8px;
+}

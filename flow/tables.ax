@@ -110,3 +110,40 @@ fn shortened_table() -> Unit {
     assert(reset.first == 0 and reset.end == 3 and reset.previous == 0);
     return ();
 }
+
+// A saved condition has one interpretation across input files.
+// Empty checks are independent of the comparison type.
+@boundary(json)
+struct Controls { allowed: Bool, value: Bool, case_option: Bool }
+
+pub fn controls(kind: Str, op: Str) -> Controls
+    ensures (result.allowed == (
+        ((kind == "text" or kind == "number" or kind == "date")
+            and (op == "eq" or op == "ne" or op == "empty" or op == "filled"))
+        or ((kind == "date" or kind == "number")
+            and (op == "lt" or op == "lte" or op == "gt" or op == "gte"))
+        or (kind == "text" and (op == "contains" or op == "missing" or op == "starts" or op == "ends"))))
+    ensures (result.value == (result.allowed and op != "empty" and op != "filled"))
+    ensures (result.case_option == (result.value and kind == "text"))
+{
+    let check_blank = op == "empty" or op == "filled";
+    let shared = check_blank or op == "eq" or op == "ne";
+    let ordered = op == "gt" or op == "gte" or op == "lt" or op == "lte";
+    let pattern = op == "starts" or op == "ends" or op == "contains" or op == "missing";
+    let text = kind == "text";
+    let ok = (text and (shared or pattern))
+        or ((kind == "number" or kind == "date") and (shared or ordered));
+    let needs = ok and not check_blank;
+    return Controls { allowed: ok, value: needs, case_option: text and needs };
+}
+
+@test
+fn typed_conditions() -> Unit {
+    let before = controls("date", "lt");
+    assert(before.allowed and before.value and not before.case_option);
+    let invalid = controls("number", "starts");
+    assert(not invalid.allowed and not invalid.value);
+    let unknown = controls("other", "eq");
+    assert(not unknown.allowed);
+    return ();
+}

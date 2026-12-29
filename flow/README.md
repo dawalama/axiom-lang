@@ -54,8 +54,14 @@ the results. Editing a condition or measure returns to the first page.
 Previewing never saves, requests approval or delivers files.
 
 - Combine up to eight conditions. Text comparisons match case by default.
-  Empty checks treat whitespace as blank. Numeric comparisons skip blank
-  cells and report invalid numbers.
+  Select a column and check the **Text**, **Number** or **Date** selector
+  in the condition. Flow suggests a type from the nonblank cells. Mixed
+  values and integer codes with leading zeros default to Text. Override
+  the suggestion before entering a value. Changing type clears the value.
+- Text keeps `001` distinct from `1`. Number treats them as equal. The
+  comparison type stays with the condition across incoming files. A bad
+  number or date reports the input row and column. Number and Date skip
+  blanks even for **Does not equal**. Use **Is empty** to find blanks.
 - For dates such as `2026-10-22`, choose **Before**, **On or before**,
   **After** or **On or after**. Use `YYYY-MM-DD` for both the cutoff and
   column values. Blank dates do not match. If a date is invalid, Flow
@@ -249,8 +255,8 @@ They do not authenticate a reviewer.
 
 ## What the proof covers
 
-[tables.ax](tables.ax) determines which operator fields the editor shows
-and the worker requires. It checks All and Any over a list of predicate
+[tables.ax](tables.ax) checks which operators and fields each comparison type permits.
+The editor and worker use the same decisions. It checks All and Any over a list of predicate
 results and proves the first minimum and maximum positions for a nonempty
 list of ranks. It also bounds the preview window and determines whether
 another page exists. The host evaluates individual cell comparisons, assigns

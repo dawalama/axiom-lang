@@ -13,6 +13,7 @@ const operatorLabels = {
   lt: "Less than",
   lte: "At most",
 };
+const typeNames = { text: "Text", number: "Number", date: "Date" };
 const calendarLabels = {
   lt: "Before",
   lte: "On or before",
@@ -121,6 +122,10 @@ function tableEditor(box, n, candidates) {
         if (request !== seq || !preview.isConnected) return;
         if (!schema) {
           schema = data;
+          if (filtering)
+            model.rules.forEach((r, i) => {
+              r.type ??= data.rule_types[i];
+            });
           render();
         }
         const title = el("div", "Preview", "eyebrow");
@@ -181,6 +186,20 @@ function tableEditor(box, n, candidates) {
         head.append(
           el("strong", i ? (model.mode === "all" ? "AND" : "OR") : "Where"),
         );
+        function setType(kind) {
+          rule.type = kind;
+          rule.value = "";
+          if (!library.controls[kind][rule.op].allowed) rule.op = "eq";
+          changed();
+        }
+        const type = picker(
+          "Compare as",
+          Object.entries(typeNames),
+          rule.type,
+          setType,
+        );
+        type.title = "Compare as";
+        head.append(type);
         if (model.rules.length > 1)
           head.append(
             button(
@@ -192,42 +211,40 @@ function tableEditor(box, n, candidates) {
               "danger",
             ),
           );
-        const dates = schema.dates?.includes(rule.column);
+        const dates = rule.type === "date";
+        const policy = library.controls[rule.type];
         const labels = dates
           ? { ...operatorLabels, ...calendarLabels }
           : operatorLabels;
+        const operators = Object.entries(labels).filter(
+          ([op]) => policy[op].allowed,
+        );
         card.append(
           head,
           picker("Column", columns, rule.column, (v) => {
             rule.column = v;
-            rule.value = "";
-            changed();
+            setType(schema.profiles[schema.columns.indexOf(v)].kind);
           }),
-          picker("Operator", Object.entries(labels), rule.op, (v) => {
+          picker("Operator", operators, rule.op, (v) => {
             rule.op = v;
-            if (
-              !library.operators[v].value ||
-              (dates &&
-                library.operators[v].number &&
-                !/^\d{4}-\d{2}-\d{2}$/.test(rule.value))
-            )
-              rule.value = "";
+            if (!policy[v].value) rule.value = "";
             changed();
           }),
         );
-        const options = library.operators[rule.op];
+        const options = policy[rule.op];
         if (options.value) {
           const value = el("input");
           value.setAttribute("aria-label", "Value");
           value.value = rule.value || "";
-          value.placeholder = options.number
-            ? "Enter a number"
-            : "Choose or type a value";
-          if (options.number && dates) {
+          value.placeholder =
+            rule.type === "number"
+              ? "Enter a number"
+              : "Choose or type a value";
+          if (dates) {
             value.type = "date";
             value.max = "9999-12-31";
             value.min = "0001-01-01";
-          } else if (options.number) value.inputMode = "decimal";
+          } else if (rule.type === "number") value.inputMode = "decimal";
           const list = el("datalist");
           list.id = "values-" + i;
           for (const sample of schema.examples[
@@ -253,6 +270,17 @@ function tableEditor(box, n, candidates) {
           l.append(check, "Match case");
           card.append(l);
         }
+        const profile = schema.profiles[schema.columns.indexOf(rule.column)];
+        if (profile?.blanks && rule.type !== "text" && options.value)
+          card.append(
+            el(
+              "small",
+              profile.blanks +
+                " blank " +
+                (profile.blanks === 1 ? "cell is" : "cells are") +
+                " excluded.",
+            ),
+          );
         controls.append(card);
       });
       if (model.rules.length < 8)
@@ -262,6 +290,7 @@ function tableEditor(box, n, candidates) {
             () => {
               model.rules.push({
                 column: schema.columns[0],
+                type: schema.profiles[0].kind,
                 op: "eq",
                 value: "",
               });

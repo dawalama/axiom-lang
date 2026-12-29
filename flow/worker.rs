@@ -50,6 +50,12 @@ fn main() {
             );
             continue;
         }
+        if op == "controls" {
+            let kind = parts.next().unwrap().into();
+            let operator = parts.next().unwrap().into();
+            println!("{}", tables::controls(kind, operator).to_json());
+            continue;
+        }
         if op == "fields" {
             println!("{}", tables::fields(parts.next().unwrap().into()).to_json());
             continue;

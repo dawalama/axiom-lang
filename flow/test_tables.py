@@ -197,3 +197,95 @@ class Tables(unittest.TestCase):
         f["graph"][1]["payload"]["rules"][0]["value"] = "2026-13-01"
         with self.assertRaisesRegex(ValueError, "valid date"):
             self.w.action(dict(op="run", flow=f))
+
+    def test_explicit_types_preserve_identifier_and_number_semantics(self):
+        source = dict(columns=["code"], rows=[["001"], ["1"], ["1.0"], [""]])
+        for kind, expected in [
+            (None, ["1"]),
+            ("text", ["1"]),
+            ("number", ["001", "1", "1.0"]),
+        ]:
+            rule = dict(column="code", op="eq", value="1")
+            if kind:
+                rule["type"] = kind
+            result = transform(self.r, "filter", dict(rules=[rule]), source)
+            self.assertEqual([row[0] for row in result["rows"]], expected)
+        rule["op"] = "ne"
+        self.assertFalse(
+            transform(self.r, "filter", dict(rules=[rule]), source)["rows"]
+        )
+
+    def test_controls_match_worker_validation(self):
+        for kind, controls in self.w.library()["controls"].items():
+            for op, options in controls.items():
+                with self.subTest(kind=kind, op=op):
+                    shared = op in ("eq", "ne", "filled", "empty")
+                    ordered = op in ("lt", "lte", "gt", "gte")
+                    allowed = shared or (ordered == (kind != "text"))
+                    self.assertEqual(options["allowed"], allowed)
+                    self.assertEqual(
+                        options["case_option"],
+                        allowed and kind == "text" and op not in ("empty", "filled"),
+                    )
+                    rule = dict(
+                        type=kind,
+                        column="id",
+                        op=op,
+                        value="2026-10-22" if kind == "date" else "12",
+                    )
+                    args = (
+                        self.r,
+                        "filter",
+                        dict(rules=[rule]),
+                        dict(columns=["id"], rows=[]),
+                    )
+                    if allowed:
+                        transform(*args)
+                    else:
+                        with self.assertRaises(ValueError):
+                            transform(*args)
+
+    def test_saved_date_does_not_become_number_on_new_file(self):
+        f = dict(
+            name="Dates",
+            csv="id,last_active\n001,2026-10-21\n2,\n",
+            graph=[
+                dict(id="input", activity="csv"),
+                dict(
+                    id="recent",
+                    activity="filter",
+                    after=["input"],
+                    payload=dict(
+                        rules=[
+                            dict(
+                                column="last_active",
+                                type="date",
+                                op="eq",
+                                value="2026-10-21",
+                            )
+                        ]
+                    ),
+                ),
+            ],
+        )
+        preview = self.w.action(dict(op="preview", flow=f, node="recent"))
+        self.assertEqual([p["kind"] for p in preview["profiles"]], ["text", "date"])
+        self.assertEqual(preview["profiles"][1]["blanks"], 1)
+        self.assertEqual(preview["sample"]["rows"], [["001", "2026-10-21"]])
+        saved = self.w.action(dict(op="save", flow=f))["flow"]
+        result = self.w.action(
+            dict(
+                op="submit",
+                id=saved["id"],
+                version=1,
+                event="new-file",
+                csv="id,last_active\n001,20261021\n",
+            )
+        )
+        self.assertIn("Input row 1, column “last_active”", result["message"])
+        self.assertNotIn("output", result["run"]["nodes"]["recent"])
+        f["csv"] += "3,2026-02-29\n"
+        preview = self.w.action(dict(op="preview", flow=f, node="recent"))
+        self.assertEqual(preview["profiles"][1]["kind"], "text")
+        self.assertEqual(preview["rule_types"], ["date"])
+        self.assertIn("Input row 3", preview["problem"])
