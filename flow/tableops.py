@@ -178,7 +178,7 @@ def bind(runtime, kind, cfg, source):
         output = groups + metrics
     # Intern names in one namespace. Only integers cross the line protocol.
     symbols = {}
-    ids = [symbols.setdefault(name, len(symbols)) for name in columns + needed]
+    ids = [symbols.setdefault(name, len(symbols) + 1) for name in columns + needed]
     width = len(columns)
     first, positions = runtime.table_query("bind", [width, *ids])
     require(
@@ -197,14 +197,14 @@ def bind(runtime, kind, cfg, source):
         ),
         "Invalid column mapping",
     )
-    units = project(runtime, kind, cfg, source, positions, output)
+    units = project(runtime, kind, cfg, source, positions, output, symbols)
     schema = dict(columns=output)
     if units:
         schema["units"] = units
     return schema, positions
 
 
-def project(runtime, kind, cfg, source, positions, output):
+def project(runtime, kind, cfg, source, positions, output, names):
     columns = source["columns"]
     width = len(columns)
     inherited = source.get("units", {})
@@ -214,14 +214,19 @@ def project(runtime, kind, cfg, source, positions, output):
         return symbols.setdefault(label, len(symbols))
 
     ids = [symbol(inherited.get(name)) for name in columns]
+    # Encode the declared names independently of the worker’s position plan.
+    header = [names[name] for name in columns]
     if kind == "filter":
         checks = [
-            (pos, unit)
-            for pos, (_, _, value, _, unit) in zip(positions, cfg[1], strict=True)
+            (pos, name, unit)
+            for pos, (name, _, value, _, unit) in zip(positions, cfg[1], strict=True)
             if isinstance(value, Decimal)
         ]
-        pairs = [v for pos, label in checks for v in (pos, symbol(label))]
-        decision = runtime.table_query("thresholds", [width, *ids, *pairs])
+        pairs = [v for pos, _, label in checks for v in (pos, symbol(label))]
+        requested = [names[name] for _, name, _ in checks]
+        decision = runtime.table_query(
+            "thresholds", [width, *ids, *pairs, "|", *header, *requested]
+        )
         require(isinstance(decision, dict), "Invalid threshold decision")
         first = decision.get("first")
         require(
@@ -229,8 +234,7 @@ def project(runtime, kind, cfg, source, positions, output):
             "Invalid threshold decision",
         )
         if first < len(checks):
-            pos, expected = checks[first]
-            name = columns[pos]
+            _, name, expected = checks[first]
             actual = inherited.get(name)
             old = f"“{expected}”" if expected else "no unit"
             new = f"“{actual}”" if actual else "no unit"
@@ -238,18 +242,35 @@ def project(runtime, kind, cfg, source, positions, output):
                 f"“{name}” filter uses {old}, but its input has {new}. Re-enter the filter value."
             )
         projected = decision.get("units")
+        origins = columns
     else:
-        groups, metrics, _, _, _ = cfg
+        groups, metrics, amount, _, _ = cfg
+        origins = groups + [None if m == "Count" else amount for m in metrics]
+        requested = [names[name] if name is not None else 0 for name in origins]
         keys = positions[: len(groups)]
         amount_pos = positions[-1] if len(positions) > len(groups) else width
         projected = runtime.table_query(
-            "project", [width, *ids, amount_pos, len(keys), *keys, *metrics]
+            "project",
+            [
+                width,
+                *ids,
+                amount_pos,
+                len(keys),
+                *keys,
+                *metrics,
+                "|",
+                *header,
+                *requested,
+            ],
         )
     labels = list(symbols)
     require(
         isinstance(projected, list)
         and len(projected) == len(output)
-        and all(type(v) is int and 0 <= v < len(labels) for v in projected),
+        and all(
+            type(v) is int and 0 <= v < len(labels) and labels[v] == inherited.get(name)
+            for name, v in zip(origins, projected, strict=True)
+        ),
         "Invalid unit projection",
     )
     return {name: labels[v] for name, v in zip(output, projected, strict=True) if v}

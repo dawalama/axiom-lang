@@ -1,6 +1,6 @@
 """Check table decisions against independent examples, through the real worker."""
 
-from itertools import product
+from itertools import permutations, product
 import unittest
 from unittest.mock import patch
 from runtime import Runtime
@@ -42,6 +42,119 @@ class Tables(unittest.TestCase):
         self.assertEqual(counts["units"], {"distance": "km"})
         self.assertEqual(counts["rows"], [["4", "2"]])
 
+    def test_named_schema_across_column_orders(self):
+        # The oracle reads records by name, independent of positional binding.
+        records = [
+            dict(price="2", distance="4", route="A"),
+            dict(price="5", distance="4", route="A"),
+        ]
+        labels = {"price": "USD", "distance": "km"}
+        for columns in permutations(records[0]):
+            source = dict(
+                columns=list(columns),
+                units=labels,
+                rows=[[r[c] for c in columns] for r in records],
+            )
+            for measure, group in permutations(labels):
+                total = sum(int(r[measure]) for r in records)
+                for metrics in permutations(["Total", "Count", "Maximum"]):
+                    stats = {
+                        "Total": str(total),
+                        "Count": "2",
+                        "Maximum": str(max(int(r[measure]) for r in records)),
+                    }
+                    summary = transform(
+                        self.r,
+                        "summary",
+                        dict(groups=["route"], amount=measure, metrics=list(metrics)),
+                        source,
+                    )
+                    self.assertEqual(summary["columns"], ["route", *metrics])
+                    self.assertEqual(
+                        summary["rows"], [["A", *(stats[k] for k in metrics)]]
+                    )
+                    self.assertEqual(
+                        summary["units"],
+                        dict(Total=labels[measure], Maximum=labels[measure]),
+                    )
+                    rule = dict(
+                        column="Total",
+                        type="number",
+                        unit=labels[measure],
+                        op="gte",
+                        value=str(total),
+                    )
+                    out = transform(
+                        self.r,
+                        "filter",
+                        dict(rules=[rule, dict(rule, op="lte")]),
+                        summary,
+                    )
+                    self.assertEqual(out, summary)
+                    with self.assertRaisesRegex(ValueError, "Re-enter"):
+                        transform(
+                            self.r,
+                            "filter",
+                            dict(rules=[rule, dict(rule, unit=labels[group])]),
+                            summary,
+                        )
+
+    def test_redirected_position_is_rejected_even_with_equal_units(self):
+        query = self.r.table_query
+
+        def redirect(op, values):
+            if op in ("project", "thresholds"):
+                values = values.copy()
+                values[values[0] + 1] = 1
+            return query(op, values)
+
+        for unit in ["km", "USD"]:
+            source = dict(
+                columns=["price", "distance", "route"],
+                units={"price": "USD", "distance": unit},
+                rows=[["2", "4", "A"], ["5", "4", "A"]],
+            )
+            with patch.object(self.r, "table_query", side_effect=redirect):
+                for kind, config in [
+                    ("summary", dict(group="route", amount="price")),
+                    (
+                        "filter",
+                        dict(
+                            rules=[
+                                dict(
+                                    column="price",
+                                    type="number",
+                                    op="gte",
+                                    unit="USD",
+                                    value="2",
+                                )
+                            ]
+                        ),
+                    ),
+                ]:
+                    with self.assertRaisesRegex(ValueError, "Invalid table decision"):
+                        transform(self.r, kind, config, source)
+
+    def test_valid_symbol_for_wrong_unit_is_rejected(self):
+        source = dict(
+            columns=["price", "distance", "route"],
+            units={"price": "USD", "distance": "km"},
+            rows=[["2", "4", "A"]],
+        )
+        query = self.r.table_query
+
+        def wrong_label(op, values):
+            reply = query(op, values)
+            if op == "project":
+                reply[-1] = 2
+            return reply
+
+        with patch.object(self.r, "table_query", side_effect=wrong_label):
+            with self.assertRaisesRegex(ValueError, "Invalid unit projection"):
+                transform(
+                    self.r, "summary", dict(group="route", amount="price"), source
+                )
+
     def test_schema_worker_rejects_invalid_requests(self):
         for op, values in [
             ("project", [1, 2, 1, 1, 0, "Total"]),
@@ -52,9 +165,16 @@ class Tables(unittest.TestCase):
             ("thresholds", [1, 2, 1, 2]),
         ]:
             with self.assertRaisesRegex(ValueError, "Invalid table decision"):
-                self.r.table_query(op, values)
+                self.r.table_query(
+                    op,
+                    [*values, "|", 1, 1, 1]
+                    if op == "project"
+                    else [*values, "|", 1, 1],
+                )
         self.assertEqual(
-            self.r.table_query("project", [1, 2, 0, 1, 0, "Count", "Average"]),
+            self.r.table_query(
+                "project", [1, 2, 0, 1, 0, "Count", "Average", "|", 1, 1, 0, 1]
+            ),
             [2, 0, 2],
         )
 
@@ -86,7 +206,9 @@ class Tables(unittest.TestCase):
                 )
                 pairs = [v for pair in checks for v in pair]
                 self.assertEqual(
-                    self.r.table_query("thresholds", [3, *labels, *pairs]),
+                    self.r.table_query(
+                        "thresholds", [3, *labels, *pairs, "|", 1, 2, 3, 3, 1, 3]
+                    ),
                     dict(first=first, units=list(labels) if first == 3 else []),
                 )
 

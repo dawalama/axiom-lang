@@ -28,7 +28,10 @@ fn batch(op: &str, raw: &str) -> Option<String> {
 }
 
 // Labels stay in the host. Only symbol IDs, positions and metric names cross here.
-fn schema(op: &str, mut parts: std::str::SplitWhitespace<'_>) -> Option<String> {
+fn schema(line: &str) -> Option<String> {
+    let (plan, names) = line.split_once(" | ")?;
+    let mut parts = plan.split_whitespace();
+    let op = parts.next()?;
     let width = parts.next()?.parse::<usize>().ok()?;
     let units = parts
         .by_ref()
@@ -39,6 +42,25 @@ fn schema(op: &str, mut parts: std::str::SplitWhitespace<'_>) -> Option<String> 
     if units.len() != width {
         return None;
     }
+    // Check the actual positions against the original named requirements
+    // after expanding the metric sources, before projecting any units.
+    let mut columns = names
+        .split_whitespace()
+        .map(str::parse::<u64>)
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
+    if columns.len() < width {
+        return None;
+    }
+    let requested = columns.split_off(width);
+    if columns.contains(&0) {
+        return None;
+    }
+    let check = |sources: &[u64]| {
+        tables::aligned_checked(columns, requested, sources.to_vec())
+            .ok()?
+            .then_some(())
+    };
     if op == "thresholds" {
         let mut positions = Vec::new();
         let mut expected = Vec::new();
@@ -46,6 +68,7 @@ fn schema(op: &str, mut parts: std::str::SplitWhitespace<'_>) -> Option<String> 
             positions.push(index.parse().ok()?);
             expected.push(parts.next()?.parse().ok()?);
         }
+        check(&positions)?;
         return Some(
             tables::filter_schema_checked(units, positions, expected)
                 .ok()?
@@ -69,6 +92,7 @@ fn schema(op: &str, mut parts: std::str::SplitWhitespace<'_>) -> Option<String> 
     if sources.len() == keys {
         return None;
     }
+    check(&sources)?;
     let result = tables::project_units_checked(units, sources).ok()?;
     Some(format!("{result:?}"))
 }
@@ -84,7 +108,7 @@ fn main() {
         let mut parts = line.split_whitespace();
         let op = parts.next().unwrap();
         if matches!(op, "thresholds" | "project") {
-            println!("{}", schema(op, parts).as_deref().unwrap_or("null"));
+            println!("{}", schema(&line).as_deref().unwrap_or("null"));
             continue;
         }
         if op == "difference" {

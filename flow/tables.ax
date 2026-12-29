@@ -299,3 +299,33 @@ fn summary_threshold() -> Unit {
     assert(bad.first == 1 and list_len(bad.units) == 0);
     return ();
 }
+
+// Names are positive symbols. Zero means a derived output without a source
+// (Count), whose position must be the input width.
+pub fn aligned(columns: List[U64], requested: List[U64], positions: List[U64]) -> Bool
+    requires (list_len(requested) == list_len(positions))
+    ensures (result == all_indices(list_len(requested), j,
+        if (requested[j] == 0) { positions[j] == list_len(columns) }
+        else { positions[j] < list_len(columns) and columns[positions[j]] == requested[j] }))
+{
+    return all_indices(list_len(requested), j,
+        if (requested[j] == 0) { positions[j] == list_len(columns) }
+        else { positions[j] < list_len(columns) and columns[positions[j]] == requested[j] });
+}
+
+@test
+fn swapped_source() -> Unit {
+    let columns: List[U64] = list_new();
+    columns = list_push(columns, 11);
+    columns = list_push(columns, 12);
+    let requested: List[U64] = list_new();
+    requested = list_push(requested, 0);
+    requested = list_push(requested, 11);
+    let sources: List[U64] = list_new();
+    sources = list_push(sources, 2);
+    let good = list_push(sources, 0);
+    let bad = list_push(sources, 1);
+    assert(aligned(columns, requested, good));
+    assert(not aligned(columns, requested, bad));
+    return ();
+}

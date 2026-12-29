@@ -293,6 +293,11 @@ The editor and worker use the same decisions. Axiom verifies the first
 matching column position and the first missing requirement. The host maps
 names to symbols and propagates each step’s output columns through the graph.
 
+Flow sends both the requested column names as symbols and the positions
+the worker plans to use. Axiom checks that each position resolves to the
+requested name. This catches a swapped source even when both columns
+have the same unit. Count has no source column.
+
 For unit checks, Axiom finds the first conflicting label. It proves that
 a summary preserves units on grouping keys, totals, averages and extrema,
 and leaves counts unitless. A filter returns the same units in the same
