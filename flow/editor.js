@@ -13,6 +13,12 @@ const operatorLabels = {
   lt: "Less than",
   lte: "At most",
 };
+const calendarLabels = {
+  lt: "Before",
+  lte: "On or before",
+  gt: "After",
+  gte: "On or after",
+};
 function describeStep(n) {
   const p = n.payload;
   if (n.activity === "filter") {
@@ -24,8 +30,11 @@ function describeStep(n) {
         rules.length +
         " conditions"
       );
+    const label =
+      (/^\d{4}-\d{2}-\d{2}$/.test(r.value) && calendarLabels[r.op]) ||
+      operatorLabels[r.op];
     return r.column
-      ? [r.column, operatorLabels[r.op].toLowerCase(), r.value].join(" ")
+      ? [r.column, label.toLowerCase(), r.value].join(" ")
       : "Choose a column";
   }
   if (n.activity === "summary")
@@ -183,6 +192,10 @@ function tableEditor(box, n, candidates) {
               "danger",
             ),
           );
+        const dates = schema.dates?.includes(rule.column);
+        const labels = dates
+          ? { ...operatorLabels, ...calendarLabels }
+          : operatorLabels;
         card.append(
           head,
           picker("Column", columns, rule.column, (v) => {
@@ -190,16 +203,17 @@ function tableEditor(box, n, candidates) {
             rule.value = "";
             changed();
           }),
-          picker(
-            "Operator",
-            Object.keys(operatorLabels).map((k) => [k, operatorLabels[k]]),
-            rule.op,
-            (v) => {
-              rule.op = v;
-              if (!library.operators[v].value) rule.value = "";
-              changed();
-            },
-          ),
+          picker("Operator", Object.entries(labels), rule.op, (v) => {
+            rule.op = v;
+            if (
+              !library.operators[v].value ||
+              (dates &&
+                library.operators[v].number &&
+                !/^\d{4}-\d{2}-\d{2}$/.test(rule.value))
+            )
+              rule.value = "";
+            changed();
+          }),
         );
         const options = library.operators[rule.op];
         if (options.value) {
@@ -209,7 +223,11 @@ function tableEditor(box, n, candidates) {
           value.placeholder = options.number
             ? "Enter a number"
             : "Choose or type a value";
-          if (options.number) value.inputMode = "decimal";
+          if (options.number && dates) {
+            value.type = "date";
+            value.max = "9999-12-31";
+            value.min = "0001-01-01";
+          } else if (options.number) value.inputMode = "decimal";
           const list = el("datalist");
           list.id = "values-" + i;
           for (const sample of schema.examples[

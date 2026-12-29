@@ -56,6 +56,10 @@ Previewing never saves, requests approval or delivers files.
 - Combine up to eight conditions. Text comparisons match case by default.
   Empty checks treat whitespace as blank. Numeric comparisons skip blank
   cells and report invalid numbers.
+- For dates such as `2026-10-22`, choose **Before**, **On or before**,
+  **After** or **On or after**. Use `YYYY-MM-DD` for both the cutoff and
+  column values. Blank dates do not match. If a date is invalid, Flow
+  identifies the input row and column. Row numbers exclude the header.
 - Select **Group rows** to group by up to three columns. Count rows alone
   or add Total, Average, Minimum and Maximum for one numeric column.
   Average rounds to two decimal places with ties to even. Equal extrema

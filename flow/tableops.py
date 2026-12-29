@@ -1,5 +1,7 @@
 """Table activities shared by the draft preview and the durable worker."""
 
+from datetime import date
+import re
 from decimal import Decimal, InvalidOperation, localcontext
 import operator
 from runtime import require
@@ -12,9 +14,27 @@ TEXT = {
     "starts": str.startswith,
     "ends": str.endswith,
 }
-NUMBERS = {"gt": operator.gt, "gte": operator.ge, "lt": operator.lt, "lte": operator.le}
-OPS = [*TEXT, "empty", "filled", *NUMBERS]
+ORDERED = {"gt": operator.gt, "gte": operator.ge, "lt": operator.lt, "lte": operator.le}
+OPS = [*TEXT, "empty", "filled", *ORDERED]
 METRICS = ["Count", "Total", "Average", "Minimum", "Maximum"]
+
+
+ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+def calendar_day(text):
+    try:
+        if ISO_DATE.fullmatch(text.strip()):
+            return date.fromisoformat(text.strip())
+    except ValueError:
+        pass
+    raise ValueError("Expected a valid date in YYYY-MM-DD format")
+
+
+def threshold(value):
+    if re.match(r"^[0-9]{4}-", value.strip()):
+        return calendar_day(value)
+    return decimal(value)
 
 
 def decimal(text):
@@ -62,7 +82,7 @@ def settings(runtime, kind, c):
             match = rule.get("match", True)
             require(type(match) is bool, "Invalid case option")
             if fields["number"]:
-                value = decimal(value)
+                value = threshold(value)
             elif fields["case_option"] and not match:
                 value = value.casefold()
             parsed.append((col, op, value, match))
@@ -106,8 +126,9 @@ def compare(raw, op, value, match):
         return not raw.strip()
     if op == "filled":
         return bool(raw.strip())
-    if op in NUMBERS:
-        return bool(raw.strip()) and NUMBERS[op](decimal(raw), value)
+    if op in ORDERED:
+        parse = calendar_day if isinstance(value, date) else decimal
+        return bool(raw.strip()) and ORDERED[op](parse(raw), value)
     return TEXT[op](raw if match else raw.casefold(), value)
 
 
@@ -123,8 +144,15 @@ def transform(runtime, kind, c, source):
         mode, rules = cfg
         tests = [(index(name), op, val, match) for name, op, val, match in rules]
         flags = []
-        for row in rows:
-            bits = [int(compare(row[i], op, val, match)) for i, op, val, match in tests]
+        for pos, row in enumerate(rows, 1):
+            bits = []
+            for i, op, val, match in tests:
+                try:
+                    bits.append(int(compare(row[i], op, val, match)))
+                except ValueError as exc:
+                    raise ValueError(
+                        f"Input row {pos}, column “{columns[i]}”. {exc}"
+                    ) from exc
             flags.append(bits)
         decisions = runtime.table_batch(mode, flags)
         kept = [row for row, keep in zip(rows, decisions, strict=True) if keep]
@@ -209,6 +237,11 @@ def preview(runtime, flow, target, cursor=0):
     info = dict(
         columns=source["columns"],
         total=len(source["rows"]),
+        dates=[
+            col
+            for i, col in enumerate(source["columns"])
+            if any(ISO_DATE.fullmatch(row[i].strip()) for row in source["rows"])
+        ],
         numeric=[
             col
             for i, col in enumerate(source["columns"])

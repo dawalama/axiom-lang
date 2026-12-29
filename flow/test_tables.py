@@ -163,3 +163,37 @@ class Tables(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.r.table_batch(operation, [[1], bad, [0]])
             self.assertEqual(self.r.table_batch("any", [[1], [0]]), [True, False])
+
+    def test_calendar_cutoff_preview_and_execution(self):
+        f = dict(
+            name="Activity",
+            csv='id,last_active\n1,"2026-10-21"\n2,"2026-10-22"\n3,"2026-12-09"\n4,""\n5,"2024-02-29"\n',
+            graph=[
+                dict(id="csv1", activity="csv"),
+                dict(id="filter1", activity="filter", after=["csv1"]),
+            ],
+        )
+        for op, expected in [
+            ("lt", ["1", "5"]),
+            ("lte", ["1", "2", "5"]),
+            ("gt", ["3"]),
+            ("gte", ["2", "3"]),
+        ]:
+            with self.subTest(op=op):
+                f["graph"][1]["payload"] = dict(
+                    mode="all",
+                    rules=[dict(column="last_active", op=op, value="2026-10-22")],
+                )
+                preview = self.w.action(dict(op="preview", flow=f, node="filter1"))
+                self.assertEqual(preview["dates"], ["last_active"])
+                self.assertEqual(
+                    [row[0] for row in preview["sample"]["rows"]], expected
+                )
+                run = self.w.action(dict(op="run", flow=f))["run"]
+                self.assertEqual(run["nodes"]["filter1"]["output"], preview["sample"])
+        f["csv"] += '6,"2026-02-29"\n'
+        error = self.w.action(dict(op="preview", flow=f, node="filter1"))
+        self.assertIn("Input row 6, column “last_active”", error["problem"])
+        f["graph"][1]["payload"]["rules"][0]["value"] = "2026-13-01"
+        with self.assertRaisesRegex(ValueError, "valid date"):
+            self.w.action(dict(op="run", flow=f))
