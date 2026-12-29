@@ -27,6 +27,52 @@ fn batch(op: &str, raw: &str) -> Option<String> {
     Some(output)
 }
 
+// Labels stay in the host. Only symbol IDs, positions and metric names cross here.
+fn schema(op: &str, mut parts: std::str::SplitWhitespace<'_>) -> Option<String> {
+    let width = parts.next()?.parse::<usize>().ok()?;
+    let units = parts
+        .by_ref()
+        .take(width)
+        .map(str::parse::<u64>)
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
+    if units.len() != width {
+        return None;
+    }
+    if op == "thresholds" {
+        let mut positions = Vec::new();
+        let mut expected = Vec::new();
+        while let Some(index) = parts.next() {
+            positions.push(index.parse().ok()?);
+            expected.push(parts.next()?.parse().ok()?);
+        }
+        return Some(
+            tables::filter_schema_checked(units, positions, expected)
+                .ok()?
+                .to_json(),
+        );
+    }
+    let amount = parts.next()?.parse().ok()?;
+    let keys = parts.next()?.parse::<usize>().ok()?;
+    let mut sources = parts
+        .by_ref()
+        .take(keys)
+        .map(str::parse::<u64>)
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
+    if sources.len() != keys || sources.iter().any(|&k| k >= width as u64) {
+        return None;
+    }
+    for metric in parts {
+        sources.push(tables::metric_source_checked(metric.into(), amount, width as u64).ok()?);
+    }
+    if sources.len() == keys {
+        return None;
+    }
+    let result = tables::project_units_checked(units, sources).ok()?;
+    Some(format!("{result:?}"))
+}
+
 fn main() {
     for line in io::stdin().lock().lines() {
         let line = line.unwrap();
@@ -37,6 +83,10 @@ fn main() {
         }
         let mut parts = line.split_whitespace();
         let op = parts.next().unwrap();
+        if matches!(op, "thresholds" | "project") {
+            println!("{}", schema(op, parts).as_deref().unwrap_or("null"));
+            continue;
+        }
         if op == "difference" {
             let mut ids = parts.map(|v| v.parse::<u64>().unwrap());
             let expected = ids.next().unwrap();

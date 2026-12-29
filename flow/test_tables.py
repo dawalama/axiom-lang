@@ -2,6 +2,7 @@
 
 from itertools import product
 import unittest
+from unittest.mock import patch
 from runtime import Runtime
 from server import Workspace
 from tableops import transform
@@ -12,6 +13,82 @@ class Tables(unittest.TestCase):
         self.r = Runtime(":memory:")
         self.addCleanup(self.r.close)
         self.w = Workspace(self.r)
+
+    def test_unit_projection(self):
+        source = dict(
+            columns=["price", "distance", "route"],
+            units={"price": "USD", "distance": "km"},
+            rows=[["2", "4", "A"], ["5", "4", "A"]],
+        )
+        cfg = dict(
+            groups=["route", "distance"],
+            amount="price",
+            metrics=["Maximum", "Count", "Minimum", "Average", "Total"],
+        )
+        output = transform(self.r, "summary", cfg, source)
+        self.assertEqual(
+            output["units"],
+            dict(
+                distance="km", Maximum="USD", Minimum="USD", Average="USD", Total="USD"
+            ),
+        )
+        again = transform(
+            self.r, "summary", dict(group="route", amount="Total"), output
+        )
+        self.assertEqual(again["units"], {"Total": "USD"})
+        counts = transform(
+            self.r, "summary", dict(groups=["distance"], metrics=["Count"]), source
+        )
+        self.assertEqual(counts["units"], {"distance": "km"})
+        self.assertEqual(counts["rows"], [["4", "2"]])
+
+    def test_schema_worker_rejects_invalid_requests(self):
+        for op, values in [
+            ("project", [1, 2, 1, 1, 0, "Total"]),
+            ("project", [1, 2, 0, 1, 1, "Count"]),
+            ("project", [1, 2, 0, 1, 0, "Unknown"]),
+            ("project", [1, 2, 0, 1, 0]),
+            ("thresholds", [1, 2, 0]),
+            ("thresholds", [1, 2, 1, 2]),
+        ]:
+            with self.assertRaisesRegex(ValueError, "Invalid table decision"):
+                self.r.table_query(op, values)
+        self.assertEqual(
+            self.r.table_query("project", [1, 2, 0, 1, 0, "Count", "Average"]),
+            [2, 0, 2],
+        )
+
+    def test_missing_schema_evidence_blocks_inspection_and_run(self):
+        flow = self.w.library()["unit_example"]
+        query = self.r.table_query
+        for target, broken in [
+            ("thresholds", {"first": 0}),
+            ("project", [0, 0]),
+            ("project", [0, 0, 99]),
+        ]:
+
+            def reply(op, values):
+                return broken if op == target else query(op, values)
+
+            with patch.object(self.r, "table_query", side_effect=reply):
+                with self.assertRaisesRegex(ValueError, "Invalid unit projection"):
+                    self.w.action(dict(op="run", flow=flow))
+                issues = self.w.action(dict(op="inspect", flow=flow))["issues"]
+                self.assertIn("export", issues)
+                self.assertFalse(self.w.library()["runs"])
+
+    def test_repeated_threshold_positions(self):
+        for labels in product(range(3), repeat=3):
+            for expected in product(range(3), repeat=3):
+                checks = list(zip([2, 0, 2], expected))
+                first = next(
+                    (i for i, (p, v) in enumerate(checks) if labels[p] != v), 3
+                )
+                pairs = [v for pair in checks for v in pair]
+                self.assertEqual(
+                    self.r.table_query("thresholds", [3, *labels, *pairs]),
+                    dict(first=first, units=list(labels) if first == 3 else []),
+                )
 
     def test_first_difference(self):
         for n in range(6):

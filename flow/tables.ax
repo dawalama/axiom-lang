@@ -49,9 +49,11 @@ pub fn bounds(xs: List[U64]) -> Bounds
         invariant (all_indices(i, j, xs[j] <= xs[high]))
         decreases (list_len(xs) - i)
     {
+        let next = i + 1;
+        assert(next <= list_len(xs));
         if (improves(xs[i], xs[low])) { low = i; }
         if (improves(xs[high], xs[i])) { high = i; }
-        i = i + 1;
+        i = next;
     }
     return Bounds { low: low, high: high, count: i };
 }
@@ -216,5 +218,84 @@ fn mixed_units() -> Unit {
     values = list_push(values, 4);
     values = list_push(values, 3);
     assert(first_difference(values, 3) == 1);
+    return ();
+}
+
+// Unit zero means unlabelled. A source equal to the input width denotes
+// a derived, unitless column. Repeated sources and reordering are allowed.
+pub fn project_units(units: List[U64], sources: List[U64]) -> List[U64]
+    requires (list_prefix_le(sources, list_len(sources), list_len(units)))
+    ensures (list_len(result) == list_len(sources))
+    ensures (all_indices(list_len(sources), j, result[j] == if (sources[j] == list_len(units)) { 0 } else { units[sources[j]] }))
+{
+    let out: List[U64] = list_new();
+    let i: U64 = 0;
+    while (i < list_len(sources))
+        invariant (i <= list_len(sources) and list_len(out) == i)
+        invariant (all_indices(i, j, out[j] == if (sources[j] == list_len(units)) { 0 } else { units[sources[j]] }))
+        decreases (list_len(sources) - i)
+    {
+        let source = sources[i];
+        out = list_push(out, if (source == list_len(units)) { 0 } else { units[source] });
+        i = i + 1;
+    }
+    return out;
+}
+
+pub fn metric_source(metric: Str, amount: U64, width: U64) -> U64
+    requires (metric == "Count" or metric == "Total" or metric == "Average" or metric == "Minimum" or metric == "Maximum")
+    requires (metric == "Count" or amount < width)
+    ensures (result == if (metric == "Count") { width } else { amount })
+{
+    if (metric == "Count") { return width; }
+    return amount;
+}
+
+// A filter may read a column more than once with different thresholds.
+// Return the first incompatible requirement, or the number of requirements.
+@boundary(json)
+struct FilterSchema { first: U64, units: List[U64] }
+
+pub fn filter_schema(units: List[U64], positions: List[U64], expected: List[U64]) -> FilterSchema
+    requires (list_len(positions) == list_len(expected))
+    requires (list_prefix_lt(positions, list_len(positions), list_len(units)))
+    ensures (result.first <= list_len(expected))
+    ensures (all_indices(result.first, j, units[positions[j]] == expected[j]))
+    ensures (result.first == list_len(expected) or units[positions[result.first]] != expected[result.first])
+    ensures (result.first != list_len(expected) or result.units == units)
+    ensures (result.first == list_len(expected) or list_len(result.units) == 0)
+{
+    let i: U64 = 0;
+    while (i < list_len(expected))
+        invariant (i <= list_len(expected))
+        invariant (all_indices(i, j, units[positions[j]] == expected[j]))
+        decreases (list_len(expected) - i)
+    {
+        if (units[positions[i]] != expected[i]) {
+            let empty: List[U64] = list_new();
+            return FilterSchema { first: i, units: empty };
+        }
+        i = i + 1;
+    }
+    return FilterSchema { first: i, units: units };
+}
+
+@test
+fn summary_threshold() -> Unit {
+    let units: List[U64] = list_new();
+    units = list_push(units, 7);
+    let sources: List[U64] = list_new();
+    sources = list_push(sources, metric_source("Count", 0, 1));
+    sources = list_push(sources, metric_source("Total", 0, 1));
+    let summary = project_units(units, sources);
+    assert(summary[0] == 0 and summary[1] == 7);
+    let columns: List[U64] = list_new();
+    columns = list_push(columns, 1);
+    let ok = filter_schema(summary, columns, units);
+    assert(ok.first == 1 and ok.units == summary);
+    columns = list_push(columns, 0);
+    units = list_push(units, 7);
+    let bad = filter_schema(summary, columns, units);
+    assert(bad.first == 1 and list_len(bad.units) == 0);
     return ();
 }

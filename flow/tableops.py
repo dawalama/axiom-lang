@@ -114,7 +114,7 @@ def settings(runtime, kind, c):
                 value = decimal(value)
             elif fields["case_option"] and not match:
                 value = value.casefold()
-            parsed.append((col, op, value, match))
+            parsed.append((col, op, value, match, rule.get("unit")))
         return mode, parsed
     groups = c.get("groups", [c.get("group")])
     metrics = c.get("metrics", ["Count", "Total"])
@@ -166,10 +166,11 @@ class MissingColumn(ValueError):
     pass
 
 
-def bind(runtime, kind, cfg, columns):
-    """Return output column names and input positions without evaluating rows."""
+def bind(runtime, kind, cfg, source):
+    """Return the output schema and input positions without evaluating rows."""
+    columns = source["columns"]
     if kind == "filter":
-        needed = [name for name, _, _, _ in cfg[1]]
+        needed = [name for name, *_ in cfg[1]]
         output = columns
     else:
         groups, metrics, amount, _, _ = cfg
@@ -196,42 +197,73 @@ def bind(runtime, kind, cfg, columns):
         ),
         "Invalid column mapping",
     )
-    return output, positions
+    units = project(runtime, kind, cfg, source, positions, output)
+    schema = dict(columns=output)
+    if units:
+        schema["units"] = units
+    return schema, positions
 
 
-def output_units(kind, payload, cfg, inherited):
-    """Apply the same unit requirements during graph inspection and execution."""
+def project(runtime, kind, cfg, source, positions, output):
+    columns = source["columns"]
+    width = len(columns)
+    inherited = source.get("units", {})
+    symbols = {None: 0}
+
+    def symbol(label):
+        return symbols.setdefault(label, len(symbols))
+
+    ids = [symbol(inherited.get(name)) for name in columns]
     if kind == "filter":
-        for rule in payload.get("rules", []):
-            if rule_type(rule) != "number" or rule["op"] in ("empty", "filled"):
-                continue
-            name = rule["column"]
+        checks = [
+            (pos, unit)
+            for pos, (_, _, value, _, unit) in zip(positions, cfg[1], strict=True)
+            if isinstance(value, Decimal)
+        ]
+        pairs = [v for pos, label in checks for v in (pos, symbol(label))]
+        decision = runtime.table_query("thresholds", [width, *ids, *pairs])
+        require(isinstance(decision, dict), "Invalid threshold decision")
+        first = decision.get("first")
+        require(
+            type(first) is int and 0 <= first <= len(checks),
+            "Invalid threshold decision",
+        )
+        if first < len(checks):
+            pos, expected = checks[first]
+            name = columns[pos]
             actual = inherited.get(name)
-            expected = rule.get("unit")
-            if expected != actual:
-                old = f"“{expected}”" if expected else "no unit"
-                new = f"“{actual}”" if actual else "no unit"
-                raise ValueError(
-                    f"“{name}” filter uses {old}, but its input has {new}. Re-enter the filter value."
-                )
-        return inherited
-    groups, metrics, amount, _, _ = cfg
-    units = {name: inherited[name] for name in groups if name in inherited}
-    if metrics != ["Count"] and amount in inherited:
-        units.update({m: inherited[amount] for m in metrics if m != "Count"})
-    return units
+            old = f"“{expected}”" if expected else "no unit"
+            new = f"“{actual}”" if actual else "no unit"
+            raise ValueError(
+                f"“{name}” filter uses {old}, but its input has {new}. Re-enter the filter value."
+            )
+        projected = decision.get("units")
+    else:
+        groups, metrics, _, _, _ = cfg
+        keys = positions[: len(groups)]
+        amount_pos = positions[-1] if len(positions) > len(groups) else width
+        projected = runtime.table_query(
+            "project", [width, *ids, amount_pos, len(keys), *keys, *metrics]
+        )
+    labels = list(symbols)
+    require(
+        isinstance(projected, list)
+        and len(projected) == len(output)
+        and all(type(v) is int and 0 <= v < len(labels) for v in projected),
+        "Invalid unit projection",
+    )
+    return {name: labels[v] for name, v in zip(output, projected, strict=True) if v}
 
 
 def transform(runtime, kind, c, source):
     columns, rows = source["columns"], source["rows"]
     cfg = settings(runtime, kind, c)
-    output_columns, positions = bind(runtime, kind, cfg, columns)
-    units = output_units(kind, c, cfg, source.get("units", {}))
+    schema, positions = bind(runtime, kind, cfg, source)
     if kind == "filter":
         mode, rules = cfg
         tests = [
             (i, op, val, match)
-            for i, (_, op, val, match) in zip(positions, rules, strict=True)
+            for i, (_, op, val, match, _) in zip(positions, rules, strict=True)
         ]
         flags = []
         for pos, row in enumerate(rows, 1):
@@ -246,7 +278,7 @@ def transform(runtime, kind, c, source):
             flags.append(bits)
         decisions = runtime.table_batch(mode, flags)
         kept = [row for row, keep in zip(rows, decisions, strict=True) if keep]
-        return dict(source, rows=kept)
+        return dict(schema, rows=kept)
 
     groups, metrics, _, sort, desc = cfg
     keys = positions[: len(groups)]
@@ -295,10 +327,7 @@ def transform(runtime, kind, c, source):
         output.sort(key=lambda r: Decimal(r[pos]), reverse=desc)
     elif desc:
         output.reverse()
-    result = dict(columns=output_columns, rows=output)
-    if units:
-        result["units"] = units
-    return result
+    return dict(schema, rows=output)
 
 
 def profile(rows, i):

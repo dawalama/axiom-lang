@@ -69,7 +69,6 @@ def inspect_columns(runtime, graph, csv):
     by_id = {n["id"]: n for n in graph}
     issues = {}
     outputs = {}
-    units = {}
     origins = {}
     raw = None
     for spec in graph:
@@ -84,18 +83,13 @@ def inspect_columns(runtime, graph, csv):
             if spec["activity"] == "csv":
                 if raw is None:
                     raw = read_csv(dict(data=dict(csv=csv)))
-                table = checked_csv(runtime, spec, raw)
-                outputs[key] = table["columns"]
-                units[key] = table.get("units", {})
+                outputs[key] = checked_csv(runtime, spec, raw)
                 origins[key] = key
             elif cfg is not None:
                 source = parents[0]
                 origins[key] = origins[source] if spec["activity"] == "filter" else key
                 outputs[key], _ = tableops.bind(
                     runtime, spec["activity"], cfg, outputs[source]
-                )
-                units[key] = tableops.output_units(
-                    spec["activity"], spec["payload"], cfg, units[source]
                 )
         except ValueError as exc:
             issues[key] = dict(cause=key, message=str(exc))

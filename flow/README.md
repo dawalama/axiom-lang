@@ -292,10 +292,14 @@ They do not authenticate a reviewer.
 The editor and worker use the same decisions. Axiom verifies the first
 matching column position and the first missing requirement. The host maps
 names to symbols and propagates each step’s output columns through the graph.
-For unit checks, Axiom proves that the reported position is the first
-unequal symbol or the end of the list if every symbol matches. The host
-reads the labels, assigns symbols, carries units through summaries and
-checks numeric filter thresholds against their input units.
+
+For unit checks, Axiom finds the first conflicting label. It proves that
+a summary preserves units on grouping keys, totals, averages and extrema,
+and leaves counts unitless. A filter returns the same units in the same
+order when every numeric threshold matches. Otherwise it identifies the
+first conflict and returns no units. The host reads labels, assigns symbols,
+supplies column positions and metric names, and connects the steps.
+These guarantees depend on those inputs being accurate.
 
 Axiom checks All and Any over a list of predicate
 results and proves the first minimum and maximum positions for a nonempty
