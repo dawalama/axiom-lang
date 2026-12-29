@@ -49,7 +49,9 @@ Select **Filter rows** in **Open invoices**. Keep the existing Status
 condition, select **Add condition**, then choose **Amount**, **At least**
 and enter `600`. **All conditions** keeps three of the seven rows.
 **Any condition** keeps five. The preview uses the current input table
-and shows up to eight rows. It never saves, asks for approval or delivers files.
+and shows eight rows per page. Use **Previous** and **Next** to browse
+the results. Editing a condition or measure returns to the first page.
+Previewing never saves, requests approval or delivers files.
 
 - Combine up to eight conditions. Text comparisons match case by default.
   Empty checks treat whitespace as blank. Numeric comparisons skip blank
@@ -246,7 +248,8 @@ They do not authenticate a reviewer.
 [tables.ax](tables.ax) determines which operator fields the editor shows
 and the worker requires. It checks All and Any over a list of predicate
 results and proves the first minimum and maximum positions for a nonempty
-list of ranks. The host evaluates individual cell comparisons, assigns
+list of ranks. It also bounds the preview window and determines whether
+another page exists. The host evaluates individual cell comparisons, assigns
 decimal ranks, groups rows and calculates totals and averages. Preview and
 execution use the same [table operations](tableops.py).
 

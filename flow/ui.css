@@ -326,6 +326,33 @@ textarea {
   margin-top: 6px;
   font-weight: 400;
 }
+#panel select,
+#panel input[type="text"],
+#panel .condition input[list] {
+  height: 38px;
+  padding-inline: 12px;
+}
+#panel select {
+  appearance: none;
+  padding-right: 34px;
+  text-overflow: ellipsis;
+  background:
+    linear-gradient(45deg, transparent 45%, #526669 46% 65%, transparent 66%)
+      right 17px center / 6px 6px no-repeat,
+    linear-gradient(-45deg, transparent 45%, #526669 46% 65%, transparent 66%)
+      right 12px center / 6px 6px no-repeat,
+    white;
+}
+#panel select:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 1px;
+}
+@media (forced-colors: active) {
+  #panel select {
+    appearance: auto;
+    background: Canvas;
+  }
+}
 textarea {
   font:
     12px/1.65 ui-monospace,
@@ -646,4 +673,11 @@ dialog::backdrop {
   .condition select {
     min-width: 0;
   }
+}
+.paging {
+  margin-top: 10px;
+}
+.paging button {
+  font-size: 12px;
+  padding: 6px 10px;
 }

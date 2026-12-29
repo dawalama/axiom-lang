@@ -1,6 +1,32 @@
 use std::io::{self, BufRead};
 use tables::{decide_checked, plan_checked, revise, Graph, Lease};
 
+// One reply per request. If any checked call fails, discard the entire batch.
+fn batch(op: &str, raw: &str) -> Option<String> {
+    let mut output = String::from("[");
+    for (i, group) in raw.split(';').enumerate() {
+        let values = group
+            .split_whitespace()
+            .map(str::parse::<u64>)
+            .collect::<Result<Vec<_>, _>>()
+            .ok()?;
+        if i > 0 {
+            output.push(',');
+        }
+        if op == "bounds" {
+            output.push_str(&tables::bounds_checked(values).ok()?.to_json());
+        } else {
+            output.push_str(if tables::accepts_checked(values, op == "all").ok()? {
+                "true"
+            } else {
+                "false"
+            });
+        }
+    }
+    output.push(']');
+    Some(output)
+}
+
 fn main() {
     for line in io::stdin().lock().lines() {
         let line = line.unwrap();
@@ -11,18 +37,26 @@ fn main() {
         }
         let mut parts = line.split_whitespace();
         let op = parts.next().unwrap();
+        if op == "window" {
+            let mut args = parts.map(|v| v.parse::<u64>().unwrap());
+            let page = tables::window_checked(
+                args.next().unwrap(),
+                args.next().unwrap(),
+                args.next().unwrap(),
+            );
+            println!(
+                "{}",
+                page.map(|v| v.to_json()).unwrap_or_else(|_| "null".into())
+            );
+            continue;
+        }
         if op == "fields" {
             println!("{}", tables::fields(parts.next().unwrap().into()).to_json());
             continue;
         }
         if matches!(op, "all" | "any" | "bounds") {
-            let values = parts.map(|v| v.parse::<u64>().unwrap()).collect();
-            let result = if op == "bounds" {
-                tables::bounds_checked(values).map(|v| v.to_json())
-            } else {
-                tables::accepts_checked(values, op == "all").map(|v| v.to_string())
-            };
-            println!("{}", result.unwrap_or_else(|_| "null".into()));
+            let result = batch(op, &line[op.len()..]);
+            println!("{}", result.as_deref().unwrap_or("null"));
             continue;
         }
         let mut args = parts.map(|v| v.parse::<u64>().unwrap());

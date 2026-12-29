@@ -119,3 +119,47 @@ class Tables(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.w.action(dict(op="run", flow=f))
         self.assertFalse(self.w.library()["runs"])
+
+    def test_preview_pages_and_changed_query(self):
+        f = self.w.library()["example"]
+        f["csv"] = "Client,Region,Amount,Status\n" + "".join(
+            f"C{i},East,{i},Open\n" for i in range(1000)
+        )
+        for node in ("outstanding", "clients"):
+            req = dict(op="preview", flow=f, node=node)
+            cursor = 0
+            seen = []
+            for i in range(125):
+                page = self.w.action(dict(req, cursor=cursor))
+                self.assertEqual(
+                    page["page"],
+                    dict(
+                        first=cursor,
+                        end=cursor + 8,
+                        previous=max(0, cursor - 8),
+                        more=i < 124,
+                    ),
+                )
+                seen.extend(row[0] for row in page["sample"]["rows"])
+                cursor = page["page"]["end"]
+            keys = [f"C{i}" for i in range(1000)]
+            self.assertEqual(seen, keys if node == "outstanding" else sorted(keys))
+        f["graph"][1]["payload"] = dict(
+            rules=[dict(column="Amount", op="lt", value="9")]
+        )
+        end = self.w.action(dict(req, cursor=8))
+        self.assertEqual(len(end["sample"]["rows"]), 1)
+        self.assertFalse(end["page"]["more"])
+        f["graph"][1]["payload"]["rules"][0]["value"] = "0"
+        empty = self.w.action(dict(req, cursor=8))
+        self.assertEqual(empty["page"], dict(first=0, end=0, previous=0, more=False))
+        for cursor in [-1, True, "0", 1001]:
+            with self.assertRaises(ValueError):
+                self.w.action(dict(req, cursor=cursor))
+        self.assertFalse(self.w.library()["runs"])
+
+    def test_bad_batch_is_rejected_atomically(self):
+        for operation, bad in [("all", [2]), ("any", []), ("bounds", [])]:
+            with self.assertRaises(ValueError):
+                self.r.table_batch(operation, [[1], bad, [0]])
+            self.assertEqual(self.r.table_batch("any", [[1], [0]]), [True, False])

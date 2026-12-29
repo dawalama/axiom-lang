@@ -122,11 +122,12 @@ def transform(runtime, kind, c, source):
     if kind == "filter":
         mode, rules = cfg
         tests = [(index(name), op, val, match) for name, op, val, match in rules]
-        kept = []
+        flags = []
         for row in rows:
             bits = [int(compare(row[i], op, val, match)) for i, op, val, match in tests]
-            if runtime.table_query(mode, bits):
-                kept.append(row)
+            flags.append(bits)
+        decisions = runtime.table_batch(mode, flags)
+        kept = [row for row, keep in zip(rows, decisions, strict=True) if keep]
         return dict(columns=columns, rows=kept)
 
     groups, metrics, amount, sort, desc = cfg
@@ -138,12 +139,16 @@ def transform(runtime, kind, c, source):
         buckets.setdefault(group, []).append(
             decimal(row[field]) if field is not None else Decimal(0)
         )
+    ordered = sorted(buckets.items())
+    inputs = []
+    for _, values in ordered:
+        ranks = {v: i for i, v in enumerate(sorted(set(values)))}
+        inputs.append([ranks[v] for v in values])
+    bounds = runtime.table_batch("bounds", inputs)
     output = []
     with localcontext() as ctx:
         ctx.prec = 50
-        for key, values in sorted(buckets.items()):
-            ranks = {v: i for i, v in enumerate(sorted(set(values)))}
-            b = runtime.table_query("bounds", [ranks[v] for v in values])
+        for (key, values), b in zip(ordered, bounds, strict=True):
             total = sum(values, Decimal(0))
             count = b["count"]
             stats = {
@@ -180,7 +185,8 @@ def numeric_column(rows, i):
         return False
 
 
-def preview(runtime, flow, target):
+def preview(runtime, flow, target, cursor=0):
+    require(type(cursor) is int and 0 <= cursor <= 1000, "Invalid preview position")
     from activities import read_csv
 
     graph = flow["graph"]
@@ -216,9 +222,14 @@ def preview(runtime, flow, target):
     require(chain, "Select a filter or summary")
     try:
         output = transform(runtime, chain[0]["activity"], chain[0]["payload"], source)
+        page = runtime.table_query("window", [len(output["rows"]), cursor, 8])
         info.update(
+            page=page,
             count=len(output["rows"]),
-            sample=dict(columns=output["columns"], rows=output["rows"][:8]),
+            sample=dict(
+                columns=output["columns"],
+                rows=output["rows"][page["first"] : page["end"]],
+            ),
         )
     except ValueError as exc:
         info.update(problem=str(exc))

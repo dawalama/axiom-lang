@@ -166,7 +166,9 @@ class Workspace:
     def action(self, req):
         op = req["op"]
         if op == "preview":
-            return tableops.preview(self.r, req["flow"], req["node"])
+            return tableops.preview(
+                self.r, req["flow"], req["node"], req.get("cursor", 0)
+            )
         if op == "list":
             return self.library()
         duplicate = False

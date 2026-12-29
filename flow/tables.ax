@@ -81,3 +81,32 @@ pub fn fields(op: Str) -> Fields
     let numeric = op == "gt" or op == "gte" or op == "lt" or op == "lte";
     return Fields { value: needs, number: numeric, case_option: needs and not numeric };
 }
+
+// A changed query can invalidate a cursor. Start again at the first row.
+@boundary(json)
+struct Window { first: U64, end: U64, previous: U64, more: Bool }
+
+pub fn window(total: U64, cursor: U64, size: U64) -> Window
+    requires (size > 0)
+    ensures (result.first == if (cursor < total and cursor >= size) { cursor } else { 0 })
+    ensures (result.first <= result.end and result.end <= total)
+    ensures (result.end - result.first <= size)
+    ensures (result.end == total or result.end - result.first == size)
+    ensures (result.more == (result.end < total))
+    ensures (result.previous == if (result.first >= size) { result.first - size } else { 0 })
+{
+    let first = if (cursor < total and cursor >= size) { cursor } else { 0 };
+    let more = total - first > size;
+    let end = if (more) { first + size } else { total };
+    let previous = if (first == 0) { 0 } else { first - size };
+    return Window { first: first, end: end, previous: previous, more: more };
+}
+
+@test
+fn shortened_table() -> Unit {
+    let page = window(9, 8, 8);
+    assert(page.first == 8 and page.end == 9 and not page.more);
+    let reset = window(3, 8, 8);
+    assert(reset.first == 0 and reset.end == 3 and reset.previous == 0);
+    return ();
+}

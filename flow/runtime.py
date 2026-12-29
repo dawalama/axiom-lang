@@ -138,7 +138,36 @@ class Runtime:
         self.worker.stdout.close()
         self.db.close()
 
+    def table_batch(self, op, groups):
+        require(op in ("all", "any", "bounds"), "Unknown table operation")
+        if not groups:
+            return []
+        raw = ";".join(" ".join(map(str, row)) for row in groups)
+        print(op, raw, file=self.worker.stdin, flush=True)
+        results = json.loads(self.worker.stdout.readline())
+        require(
+            isinstance(results, list) and len(results) == len(groups),
+            "Invalid table batch",
+        )
+        for group, result in zip(groups, results, strict=True):
+            if op == "bounds":
+                require(
+                    isinstance(result, dict)
+                    and type(result.get("count")) is int
+                    and result["count"] == len(group)
+                    and all(
+                        type(result.get(k)) is int and 0 <= result[k] < len(group)
+                        for k in ("low", "high")
+                    ),
+                    "Invalid group bounds",
+                )
+            else:
+                require(type(result) is bool, "Invalid row decision")
+        return results
+
     def table_query(self, op, values):
+        if op not in ("fields", "window"):
+            return self.table_batch(op, [values])[0]
         print(op, *values, file=self.worker.stdin, flush=True)
         result = json.loads(self.worker.stdout.readline())
         require(result is not None, "Invalid table decision")

@@ -94,21 +94,21 @@ function tableEditor(box, n, candidates) {
   let seq = 0,
     timer,
     schema;
-  function changed(redraw = true) {
+  function changed(redraw = true, delay = 0) {
     n.payload = model;
     edit();
     map(false);
     if (redraw) render();
-    refresh(160);
+    refresh(delay);
   }
-  function refresh(delay) {
+  function refresh(delay, cursor = 0) {
     const request = ++seq;
     clearTimeout(timer);
     preview.textContent = "Updating preview…";
     timer = setTimeout(async () => {
       if (!preview.isConnected) return;
       try {
-        const data = await api({ op: "preview", flow, node: n.id });
+        const data = await api({ op: "preview", flow, node: n.id, cursor });
         if (request !== seq || !preview.isConnected) return;
         if (!schema) {
           schema = data;
@@ -128,7 +128,20 @@ function tableEditor(box, n, candidates) {
             " rows";
         preview.append(el("h3", count));
         if (data.count) preview.append(table(data.sample));
-        if (data.count > 8) preview.append(el("small", "First 8 shown"));
+        const page = data.page;
+        if (page && (page.more || page.first)) {
+          const nav = el("div", null, "heading paging");
+          const back = button("Previous", () => refresh(0, page.previous));
+          const next = button("Next", () => refresh(0, page.end));
+          back.disabled = page.first === 0;
+          next.disabled = !page.more;
+          nav.append(
+            back,
+            el("small", page.first + 1 + "–" + page.end + " of " + data.count),
+            next,
+          );
+          preview.append(nav);
+        }
       } catch (err) {
         if (request === seq && preview.isConnected)
           preview.replaceChildren(el("p", err.message, "danger"));
@@ -206,7 +219,7 @@ function tableEditor(box, n, candidates) {
           value.setAttribute("list", list.id);
           value.oninput = () => {
             rule.value = value.value;
-            changed(false);
+            changed(false, 160);
           };
           card.append(value, list);
         }
