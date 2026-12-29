@@ -266,3 +266,75 @@ class WorkspaceTests(unittest.TestCase):
                 )
             )
         self.assertFalse(folder(self.r.db).exists())
+
+    def test_column_impact_stops_at_independent_branch(self):
+        graph = self.example["graph"]
+        graph.insert(
+            3,
+            dict(
+                id="large",
+                activity="filter",
+                after=["clients"],
+                payload=dict(rules=[dict(column="Total", op="gt", value="500")]),
+            ),
+        )
+        graph[5]["after"] = ["large", "regions"]
+        inspect = dict(op="inspect", flow=self.example)
+        self.assertEqual(self.w.action(inspect)["issues"], {})
+        graph[2]["payload"]["metrics"] = ["Count"]
+        issues = self.w.action(inspect)["issues"]
+        self.assertEqual(set(issues), {"large", "brief", "review", "export"})
+        self.assertEqual(issues["large"]["source"], "clients")
+        self.assertIn("Total", issues["large"]["message"])
+        self.assertTrue(all(i["cause"] == "large" for i in issues.values()))
+        with self.assertRaisesRegex(ValueError, "large.*Total"):
+            self.run_example()
+        self.assertFalse(self.w.library()["flows"])
+        self.assertFalse(self.w.library()["runs"])
+        graph[2]["payload"]["metrics"].append("Total")
+        self.assertEqual(self.w.action(inspect)["issues"], {})
+        self.assertEqual(
+            self.run_example()["run"]["nodes"]["review"]["status"], "waiting"
+        )
+
+    def test_rejected_file_does_not_reserve_event_id(self):
+        req = self.submit_request()
+        bad = dict(req, csv="Client,Price,Region,Status\nA,8,B,Open")
+        with self.assertRaisesRegex(ValueError, "clients.*Amount"):
+            self.w.action(bad)
+        self.assertFalse(self.w.library()["runs"])
+        self.assertFalse(self.w.action(req)["duplicate"])
+        self.assertTrue(self.w.action(req)["duplicate"])
+
+    def test_template_checks_actual_input_and_count_only(self):
+        self.example["csv"] = "Client,Region,Status\nA,B,Open"
+        issues = self.w.action(dict(op="inspect", flow=self.example))["issues"]
+        self.assertEqual(
+            {k for k, i in issues.items() if i["cause"] == k}, {"clients", "regions"}
+        )
+        self.assertEqual(issues["clients"]["source"], "invoices")
+        saved = self.w.action(dict(op="save", flow=self.example))["flow"]
+        with self.assertRaisesRegex(ValueError, "Amount"):
+            self.w.action(dict(op="run", flow=saved))
+        self.assertEqual(self.w.library()["flows"][0]["version"], 1)
+        good = self.w.action(
+            dict(
+                op="submit",
+                id=saved["id"],
+                version=1,
+                event="valid",
+                csv="Status,Region,Amount,Client\nOpen,B,42,A",
+            )
+        )
+        self.assertEqual(
+            good["run"]["nodes"]["clients"]["output"]["rows"], [["A", "1", "42"]]
+        )
+        for node in self.example["graph"][2:4]:
+            node["payload"]["metrics"] = ["Count"]
+        self.assertEqual(
+            self.w.action(dict(op="inspect", flow=self.example))["issues"], {}
+        )
+        self.assertEqual(
+            self.run_example()["run"]["nodes"]["clients"]["output"]["rows"],
+            [["A", "1"]],
+        )

@@ -37,6 +37,19 @@ fn main() {
         }
         let mut parts = line.split_whitespace();
         let op = parts.next().unwrap();
+        if op == "bind" {
+            let width = parts.next().unwrap().parse::<usize>().unwrap();
+            let mut ids = parts.map(|v| v.parse::<u64>().unwrap());
+            let columns: Vec<_> = ids.by_ref().take(width).collect();
+            let positions: Vec<_> = ids
+                .map(|name| tables::column(columns.clone(), name))
+                .collect();
+            match tables::missing_checked(positions.clone(), width as u64) {
+                Ok(first) => println!("[{first},{positions:?}]"),
+                Err(_) => println!("null"),
+            }
+            continue;
+        }
         if op == "window" {
             let mut args = parts.map(|v| v.parse::<u64>().unwrap());
             let page = tables::window_checked(

@@ -166,7 +166,7 @@ class Runtime:
         return results
 
     def table_query(self, op, values):
-        if op not in ("fields", "window", "controls"):
+        if op not in ("fields", "window", "controls", "bind"):
             return self.table_batch(op, [values])[0]
         print(op, *values, file=self.worker.stdin, flush=True)
         result = json.loads(self.worker.stdout.readline())

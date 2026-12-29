@@ -70,9 +70,22 @@ Previewing never saves, requests approval or delivers files.
   or add Total, Average, Minimum and Maximum for one numeric column.
   Average rounds to two decimal places with ties to even. Equal extrema
   use the first matching row. Sort by group name or any selected measure.
-- Changing the input can leave a column missing. Select a replacement
-  before running. The saved workflow still needs matching columns when
-  you submit another CSV.
+
+## Trace a missing column
+
+In **Open invoices**, change the CSV header `Client` to `Customer`.
+The `clients` group turns red. The report, approval and export have amber
+borders because they depend on that group. The region totals still have
+all their inputs.
+
+Select a blocked step and choose **Fix clients**. Pick `Customer` as the
+grouping column or use **Inspect columns** to return to the CSV and restore
+the header. The warnings clear as you edit.
+
+Flow checks column names before starting a run. You can save a configured
+template and supply a matching CSV later. A file rejected for missing
+columns creates no run and leaves its event ID available for a corrected
+submission. Cell values are checked when previewing or running a step.
 
 ## Run a saved workflow on incoming files
 
@@ -256,7 +269,11 @@ They do not authenticate a reviewer.
 ## What the proof covers
 
 [tables.ax](tables.ax) checks which operators and fields each comparison type permits.
-The editor and worker use the same decisions. It checks All and Any over a list of predicate
+The editor and worker use the same decisions. Axiom verifies the first
+matching column position and the first missing requirement. The host maps
+names to symbols and propagates each step’s output columns through the graph.
+
+Axiom checks All and Any over a list of predicate
 results and proves the first minimum and maximum positions for a nonempty
 list of ranks. It also bounds the preview window and determines whether
 another page exists. The host evaluates individual cell comparisons, assigns

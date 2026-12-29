@@ -67,7 +67,83 @@ async function api(req) {
   if (!result.ok) throw Error(json.error);
   return json;
 }
+let issues = new Map(),
+  revision = 0,
+  inspection,
+  checkError = "";
+function inspectDraft() {
+  const current = ++revision;
+  clearTimeout(inspection);
+  issues.clear();
+  checkError = "";
+  showIssues();
+  if (!flow.graph.length) return;
+  inspection = setTimeout(async () => {
+    if (record || current !== revision) return;
+    try {
+      const result = await api({ op: "inspect", flow });
+      if (record || current !== revision) return;
+      issues = new Map(Object.entries(result.issues));
+    } catch (error) {
+      if (record || current !== revision) return;
+      checkError = error.message;
+    }
+    showIssues();
+  }, 120);
+}
+function showIssues() {
+  if (record) return;
+  const summary = $("checks");
+  if (summary) {
+    summary.replaceChildren();
+    if (checkError) summary.append(el("p", checkError, "danger"));
+    const causes = [...issues].filter(([key, issue]) => issue.cause === key);
+    if (causes.length) {
+      const blocked = issues.size - causes.length;
+      summary.append(
+        el(
+          "strong",
+          causes.length +
+            " to fix" +
+            (blocked ? " · " + blocked + " blocked" : ""),
+        ),
+      );
+      for (const [key, issue] of causes) {
+        const b = button(key, () => select(key, true), "issue-link");
+        b.append(el("small", issue.message));
+        summary.append(b);
+      }
+    }
+  }
+  for (const b of $("nodes").children) {
+    if (!b.dataset.id) continue;
+    const issue = issues.get(b.dataset.id);
+    b.removeAttribute("data-issue");
+    b.removeAttribute("aria-description");
+    if (issue) {
+      b.dataset.issue = issue.cause === b.dataset.id ? "fix" : "blocked";
+      b.setAttribute("aria-description", issue.message);
+    }
+  }
+  const detail = $("step-check");
+  if (!detail) return;
+  detail.replaceChildren();
+  const issue = issues.get(selected);
+  if (!issue) return;
+  const blocked = issue.cause !== selected;
+  const target = blocked ? issue.cause : issue.source;
+  detail.className = blocked ? "blocked" : "fix";
+  detail.append(el("strong", issue.message));
+  if (target)
+    detail.append(
+      button((blocked ? "Fix " : "Inspect columns · ") + target, () =>
+        select(target, true),
+      ),
+    );
+}
+
 function edit() {
+  inspectDraft();
   dirty = true;
   $("incoming").hidden = true;
   $("version").textContent = "Unsaved changes";
@@ -79,6 +155,7 @@ function openFlow(definition) {
   selected = flow.graph[0]?.id;
   dirty = false;
   draw(true);
+  inspectDraft();
 }
 function abandon() {
   return !busy && (!dirty || confirm("Discard unsaved changes?"));
@@ -279,6 +356,7 @@ function map(scroll) {
         $("lines").append(line);
       }
     }
+  showIssues();
   const focus = pos.get(selected);
   if (scroll && focus) {
     const c = $("canvas");
@@ -423,6 +501,13 @@ function panel() {
     el("h2", name),
     el("p", n.id),
   );
+  if (!record) {
+    const detail = el("div");
+    detail.id = "step-check";
+    detail.setAttribute("role", "status");
+    box.append(detail);
+    showIssues();
+  }
   if (record) {
     const s = stateOf(n.id);
     const value =
@@ -698,6 +783,10 @@ function draw(scroll) {
       b.append(icon(type), document.createTextNode(k[0]));
       tools.append(b);
     }
+    const checks = el("section");
+    checks.id = "checks";
+    checks.setAttribute("aria-live", "polite");
+    tools.append(checks);
     tools.append(
       el("hr"),
       el(

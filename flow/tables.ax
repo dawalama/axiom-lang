@@ -147,3 +147,45 @@ fn typed_conditions() -> Unit {
     assert(not unknown.allowed);
     return ();
 }
+
+// Column names share one symbol table across both sides of a connection.
+// An index equal to the input width means the field is unavailable.
+pub fn column(columns: List[U64], name: U64) -> U64
+    ensures (result <= list_len(columns))
+    ensures (all_indices(result, j, columns[j] != name))
+    ensures (result == list_len(columns) or columns[result] == name)
+{
+    let i: U64 = 0;
+    while (i < list_len(columns))
+        invariant (i <= list_len(columns))
+        invariant (all_indices(i, j, columns[j] != name))
+        decreases (list_len(columns) - i)
+    {
+        if (columns[i] == name) { return i; }
+        i = i + 1;
+    }
+    return i;
+}
+
+// The same lookup finds the first missing field in the vector of bindings.
+pub fn missing(positions: List[U64], width: U64) -> U64
+    requires (list_prefix_le(positions, list_len(positions), width))
+    ensures (result <= list_len(positions))
+    ensures (all_indices(result, j, positions[j] < width))
+    ensures (result == list_len(positions) or positions[result] == width)
+{
+    return column(positions, width);
+}
+
+@test
+fn absent_column() -> Unit {
+    let input: List[U64] = list_new();
+    input = list_push(input, 8);
+    let positions: List[U64] = list_new();
+    positions = list_push(positions, column(input, 8));
+    assert(missing(positions, 1) == 1);
+    positions = list_push(positions, column(input, 2));
+    assert(missing(positions, 1) == 1);
+    assert(column(input, 2) == list_len(input));
+    return ();
+}

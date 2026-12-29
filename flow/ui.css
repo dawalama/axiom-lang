@@ -697,3 +697,73 @@ dialog::backdrop {
   display: block;
   margin-top: 8px;
 }
+.node[data-issue="fix"] {
+  border-color: #c65838;
+  background: #fff5ef;
+}
+.node[data-issue="fix"] .icon {
+  color: white;
+  background: #af3b24;
+  font-size: 0;
+}
+.node[data-issue="fix"] .icon::before {
+  content: "!";
+  font-size: 20px;
+}
+.node[data-issue="blocked"] {
+  border: 1px dashed #be8939;
+  background: #fffaed;
+}
+.node[data-issue="blocked"] small::before {
+  content: "Blocked · ";
+  color: #8d5708;
+}
+#checks:empty,
+#step-check:empty {
+  display: none;
+}
+#checks,
+#step-check {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  margin: 15px 0;
+  color: #96381e;
+}
+#checks .issue-link {
+  display: block;
+  text-align: left;
+  width: 100%;
+  margin-top: 6px;
+  color: inherit;
+  background: #fff5ef;
+  border-color: #f2d8cd;
+}
+#checks small {
+  display: block;
+  font-weight: 400;
+  color: #71412d;
+}
+#step-check {
+  padding: 12px;
+  background: #fff5ef;
+  border-left: 3px solid #be4629;
+  border-radius: 5px;
+}
+#step-check.blocked {
+  color: #754900;
+  background: #fffaed;
+  border-color: #be8939;
+}
+#step-check button {
+  display: block;
+  max-width: 100%;
+  font-size: 12px;
+  padding: 6px 8px;
+  margin-top: 8px;
+}
+@media (max-width: 760px) {
+  #checks {
+    min-width: 170px;
+    margin: 0;
+  }
+}

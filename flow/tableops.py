@@ -154,17 +154,53 @@ def compare(raw, op, value, match):
     return TEXT[op](raw if match else raw.casefold(), value)
 
 
+class MissingColumn(ValueError):
+    pass
+
+
+def bind(runtime, kind, cfg, columns):
+    """Return output column names and input positions without evaluating rows."""
+    if kind == "filter":
+        needed = [name for name, _, _, _ in cfg[1]]
+        output = columns
+    else:
+        groups, metrics, amount, _, _ = cfg
+        needed = groups + ([] if metrics == ["Count"] else [amount])
+        output = groups + metrics
+    # Intern names in one namespace. Only integers cross the line protocol.
+    symbols = {}
+    ids = [symbols.setdefault(name, len(symbols)) for name in columns + needed]
+    width = len(columns)
+    first, positions = runtime.table_query("bind", [width, *ids])
+    require(
+        type(first) is int
+        and 0 <= first <= len(needed)
+        and isinstance(positions, list)
+        and len(positions) == len(needed),
+        "Invalid column mapping",
+    )
+    if first < len(needed):
+        raise MissingColumn(f"Missing column “{needed[first]}”.")
+    require(
+        all(
+            type(i) is int and 0 <= i < width and columns[i] == name
+            for i, name in zip(positions, needed, strict=True)
+        ),
+        "Invalid column mapping",
+    )
+    return output, positions
+
+
 def transform(runtime, kind, c, source):
     columns, rows = source["columns"], source["rows"]
-
-    def index(name):
-        require(name in columns, f"Missing column “{name}”. Choose an input column.")
-        return columns.index(name)
-
     cfg = settings(runtime, kind, c)
+    output_columns, positions = bind(runtime, kind, cfg, columns)
     if kind == "filter":
         mode, rules = cfg
-        tests = [(index(name), op, val, match) for name, op, val, match in rules]
+        tests = [
+            (i, op, val, match)
+            for i, (_, op, val, match) in zip(positions, rules, strict=True)
+        ]
         flags = []
         for pos, row in enumerate(rows, 1):
             bits = []
@@ -178,18 +214,20 @@ def transform(runtime, kind, c, source):
             flags.append(bits)
         decisions = runtime.table_batch(mode, flags)
         kept = [row for row, keep in zip(rows, decisions, strict=True) if keep]
-        return dict(columns=columns, rows=kept)
+        return dict(columns=output_columns, rows=kept)
 
-    groups, metrics, amount, sort, desc = cfg
-    keys = [index(g) for g in groups]
-    field = None if metrics == ["Count"] else index(amount)
+    groups, metrics, _, sort, desc = cfg
+    keys = positions[: len(groups)]
+    field = None if metrics == ["Count"] else positions[-1]
     buckets = {}
     for pos, row in enumerate(rows, 1):
         group = tuple(row[i] for i in keys)
         try:
             value = decimal(row[field]) if field is not None else Decimal(0)
         except ValueError as exc:
-            raise ValueError(f"Input row {pos}, column “{amount}”. {exc}") from exc
+            raise ValueError(
+                f"Input row {pos}, column “{columns[field]}”. {exc}"
+            ) from exc
         buckets.setdefault(group, []).append(value)
     ordered = sorted(buckets.items())
     inputs = []
@@ -225,7 +263,7 @@ def transform(runtime, kind, c, source):
         output.sort(key=lambda r: Decimal(r[pos]), reverse=desc)
     elif desc:
         output.reverse()
-    return dict(columns=groups + metrics, rows=output)
+    return dict(columns=output_columns, rows=output)
 
 
 def profile(rows, i):

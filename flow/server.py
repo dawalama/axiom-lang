@@ -12,6 +12,7 @@ import uuid
 from runtime import Runtime, HERE, BUILD, encode, require
 from flowctl import work
 import tableops
+from activities import read_csv
 from delivery import folder
 
 TYPES = {
@@ -24,46 +25,90 @@ TYPES = {
 }
 
 
-def check(runtime, graph):
+def step_settings(runtime, spec, by_id):
+    kind = spec["activity"]
+    parents = spec.get("after", [])
+    require(
+        kind in TYPES and all(by_id[k]["activity"] in TYPES[kind] for k in parents),
+        f"Check the connections to {spec['id']}",
+    )
+    require(
+        kind == "publish" or "when" not in spec,
+        "Only export has an approval condition",
+    )
+    if "destination" in spec:
+        require(
+            kind == "publish" and spec["destination"] == "reports",
+            "Select a supported export destination",
+        )
+    if kind == "csv":
+        return
+    if kind == "report":
+        require(parents, "Connect a table to the report")
+    elif kind != "publish":
+        require(len(parents) == 1, f"Connect one input to {spec['id']}")
+    if kind == "signal":
+        require(spec.get("choices") == ["approve", "deny"], "Invalid review choices")
+    if kind in ("filter", "summary"):
+        return tableops.settings(runtime, kind, spec.get("payload"))
+    for field in {
+        "report": ["title"],
+    }.get(kind, []):
+        require(
+            isinstance(spec.get("payload"), dict)
+            and isinstance(spec["payload"].get(field), str)
+            and spec["payload"][field].strip(),
+            f"Set {field} on {spec['id']}",
+        )
+
+
+def inspect_columns(runtime, graph, csv):
+    """Walk in dependency order. Only the source adapter reads data."""
     runtime.check_graph(graph)
     by_id = {n["id"]: n for n in graph}
+    issues = {}
+    outputs = {}
+    origins = {}
+    header = None
     for spec in graph:
-        kind = spec["activity"]
+        key = spec["id"]
         parents = spec.get("after", [])
-        require(
-            kind in TYPES and all(by_id[k]["activity"] in TYPES[kind] for k in parents),
-            f"Check the connections to {spec['id']}",
-        )
-        require(
-            kind == "publish" or "when" not in spec,
-            "Only export has an approval condition",
-        )
-        if "destination" in spec:
-            require(
-                kind == "publish" and spec["destination"] == "reports",
-                "Select a supported export destination",
-            )
-        if kind == "csv":
+        cause = next((issues[p]["cause"] for p in parents if p in issues), None)
+        if cause:
+            issues[key] = dict(cause=cause, message=f"Blocked by {cause}.")
             continue
-        if kind == "report":
-            require(parents, "Connect a table to the report")
-        elif kind != "publish":
-            require(len(parents) == 1, f"Connect one input to {spec['id']}")
-        if kind == "signal":
-            require(
-                spec.get("choices") == ["approve", "deny"], "Invalid review choices"
-            )
-        if kind in ("filter", "summary"):
-            tableops.settings(runtime, kind, spec.get("payload"))
-        for field in {
-            "report": ["title"],
-        }.get(kind, []):
-            require(
-                isinstance(spec.get("payload"), dict)
-                and isinstance(spec["payload"].get(field), str)
-                and spec["payload"][field].strip(),
-                f"Set {field} on {spec['id']}",
-            )
+        try:
+            cfg = step_settings(runtime, spec, by_id)
+            if spec["activity"] == "csv":
+                if header is None:
+                    header = read_csv(dict(data=dict(csv=csv)))["columns"]
+                outputs[key] = header
+                origins[key] = key
+            elif cfg is not None:
+                source = parents[0]
+                origins[key] = origins[source] if spec["activity"] == "filter" else key
+                outputs[key], _ = tableops.bind(
+                    runtime, spec["activity"], cfg, outputs[source]
+                )
+        except ValueError as exc:
+            issues[key] = dict(cause=key, message=str(exc))
+            if isinstance(exc, tableops.MissingColumn):
+                issues[key]["source"] = origins[parents[0]]
+    return issues
+
+
+def check(runtime, graph, csv=None):
+    if csv is None:
+        # Saved templates may receive their data only at submission time.
+        runtime.check_graph(graph)
+        by_id = {n["id"]: n for n in graph}
+        for spec in graph:
+            step_settings(runtime, spec, by_id)
+        return
+    issues = inspect_columns(runtime, graph, csv)
+    if issues:
+        key = next(iter(issues))
+        raise ValueError(f"{key} — {issues[key]['message']}")
 
 
 class Workspace:
@@ -111,7 +156,7 @@ class Workspace:
                 type(req["version"]) is int and saved["version"] == req["version"],
                 "Workflow changed. Reopen the saved version before submitting.",
             )
-            check(self.r, saved["graph"])
+            check(self.r, saved["graph"], csv)
             require(
                 any(n["activity"] == "csv" for n in saved["graph"]),
                 "Connect a CSV input",
@@ -166,6 +211,9 @@ class Workspace:
 
     def action(self, req):
         op = req["op"]
+        if op == "inspect":
+            item = req["flow"]
+            return dict(issues=inspect_columns(self.r, item["graph"], item["csv"]))
         if op == "preview":
             return tableops.preview(
                 self.r, req["flow"], req["node"], req.get("cursor", 0)
@@ -182,7 +230,6 @@ class Workspace:
                 op = "open"
         elif op in ("save", "run"):
             item = req["flow"]
-            check(self.r, item["graph"])
             require(
                 isinstance(item["name"], str) and 0 < len(item["name"].strip()) <= 90,
                 "Name the workflow",
@@ -191,6 +238,7 @@ class Workspace:
                 isinstance(item["csv"], str) and len(item["csv"].encode()) <= 100000,
                 "CSV must fit in 100 KB",
             )
+            check(self.r, item["graph"], item["csv"] if op == "run" else None)
             key = item.get("id") or uuid.uuid4().hex
             version = item.get("version", 0)
             require(type(version) is int and version >= 0, "Invalid version")
