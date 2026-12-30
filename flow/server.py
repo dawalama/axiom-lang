@@ -12,6 +12,7 @@ import uuid
 from runtime import Runtime, HERE, BUILD, encode, require
 from flowctl import work
 import tableops
+import impact
 from activities import checked_csv, read_csv, unit_rules
 from delivery import folder
 
@@ -226,6 +227,19 @@ class Workspace:
         if op == "inspect":
             item = req["flow"]
             return dict(issues=inspect_columns(self.r, item["graph"], item["csv"]))
+        if op == "compare":
+            draft = req["flow"]
+            row = self.db.execute(
+                "SELECT definition FROM flows WHERE id=?", (draft.get("id"),)
+            ).fetchone()
+            require(row, "Save the workflow before comparing edits.")
+            saved = json.loads(row[0])
+            require(
+                type(draft.get("version")) is int
+                and draft["version"] == saved["version"],
+                "The saved workflow changed. Reopen it before comparing.",
+            )
+            return impact.compare(self.r, saved, draft, req["node"])
         if op == "preview":
             return tableops.preview(
                 self.r, req["flow"], req["node"], req.get("cursor", 0)

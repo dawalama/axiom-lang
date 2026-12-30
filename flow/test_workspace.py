@@ -145,6 +145,54 @@ class WorkspaceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.w.action(dict(op="save", flow=f))
 
+    def test_compare_saved_data_is_read_only_and_versioned(self):
+        draft = self.w.action(dict(op="save", flow=self.example))["flow"]
+        request = dict(op="compare", node="clients", flow=draft)
+        changes = self.w.db.total_changes
+        draft["csv"] = "incompatible draft data"
+        draft["graph"][1]["payload"]["equals"] = "Paid"
+        result = self.w.action(request)
+        self.assertTrue(result["draft_csv_ignored"])
+        self.assertEqual(result["counts"], dict(added=1, removed=3, changed=1))
+        cobalt = next(row for row in result["examples"] if row["key"] == ("Cobalt",))
+        self.assertEqual(cobalt["before"]["Total"], "820.00")
+        self.assertEqual(cobalt["after"]["Total"], "305.00")
+        self.assertEqual(changes, self.w.db.total_changes)
+        self.assertFalse(self.w.library()["runs"])
+        self.w.action(dict(op="save", flow=draft))
+        with self.assertRaisesRegex(ValueError, "changed"):
+            self.w.action(request)
+
+    def test_compare_checks_every_group_and_distinguishes_sorting(self):
+        self.example["csv"] = "Client,Region,Amount,Status\n" + "".join(
+            f"A{i:02},West,{i},Open\n" for i in range(20)
+        )
+        draft = self.w.action(dict(op="save", flow=self.example))["flow"]
+        request = dict(op="compare", node="clients", flow=draft)
+        cfg = draft["graph"][2]["payload"]
+        cfg.update(sort="Total", desc=True)
+        result = self.w.action(request)
+        self.assertTrue(result["order_changed"])
+        self.assertEqual(result["examples"], [])
+        draft["graph"][1]["payload"] = dict(
+            rules=[dict(column="Amount", op="lt", value="19")]
+        )
+        result = self.w.action(request)
+        self.assertEqual(result["counts"]["removed"], 1)
+        self.assertEqual(result["examples"][0]["key"], ("A19",))
+        cfg["group"] = "Region"
+        with self.assertRaisesRegex(ValueError, "cannot be matched"):
+            self.w.action(request)
+
+    def test_compare_detects_unit_only_change(self):
+        f = self.w.library()["unit_example"]
+        draft = self.w.action(dict(op="save", flow=f))["flow"]
+        del draft["graph"][0]["payload"]
+        result = self.w.action(dict(op="compare", node="clients", flow=draft))
+        self.assertEqual(result["counts"]["changed"], 4)
+        self.assertEqual(result["before"]["units"], {"Total": "USD"})
+        self.assertEqual(result["after"]["units"], {})
+
     def test_denial(self):
         result = self.run_example()
         denied = self.w.action(

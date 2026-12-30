@@ -435,13 +435,16 @@ def profile(rows, i):
     return dict(kind=kind, blanks=blanks, aggregate=numeric and blanks == 0)
 
 
-def preview(runtime, flow, target, cursor=0):
-    require(type(cursor) is int and 0 <= cursor <= 1000, "Invalid preview position")
+def step_input(runtime, flow, target):
     from activities import checked_csv
 
     graph = flow["graph"]
     require(isinstance(graph, list) and 0 < len(graph) <= 100, "Invalid workflow")
     by_id = {n["id"]: n for n in graph}
+    require(
+        len(by_id) == len(graph) and target in by_id,
+        "Choose a step present in both versions",
+    )
     chain = []
     node = by_id[target]
     while node["activity"] != "csv":
@@ -456,6 +459,13 @@ def preview(runtime, flow, target, cursor=0):
     source = checked_csv(runtime, dict(node, data=flow))
     for node in reversed(chain[1:]):
         source = transform(runtime, node["activity"], node["payload"], source)
+    require(chain, "Select a filter or summary")
+    return chain[0], source
+
+
+def preview(runtime, flow, target, cursor=0):
+    require(type(cursor) is int and 0 <= cursor <= 1000, "Invalid preview position")
+    node, source = step_input(runtime, flow, target)
     profiles = [profile(source["rows"], i) for i in range(len(source["columns"]))]
     info = dict(
         columns=source["columns"],
@@ -471,13 +481,12 @@ def preview(runtime, flow, target, cursor=0):
             for i in range(len(source["columns"]))
         ],
     )
-    require(chain, "Select a filter or summary")
-    if chain[0]["activity"] == "filter":
+    if node["activity"] == "filter":
         info["rule_types"] = [
-            rule_type(r) for r in chain[0]["payload"].get("rules", [{"op": "eq"}])
+            rule_type(r) for r in node["payload"].get("rules", [{"op": "eq"}])
         ]
     try:
-        output = transform(runtime, chain[0]["activity"], chain[0]["payload"], source)
+        output = transform(runtime, node["activity"], node["payload"], source)
         page = runtime.table_query("window", [len(output["rows"]), cursor, 8])
         info.update(
             page=page,

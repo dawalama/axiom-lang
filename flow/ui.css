@@ -767,3 +767,24 @@ dialog::backdrop {
     margin: 0;
   }
 }
+#panel .compare {
+  width: 100%;
+  margin-top: 14px;
+  color: var(--green);
+}
+dialog.impact {
+  width: min(860px, 94vw);
+}
+.impact p {
+  overflow-wrap: anywhere;
+}
+.impact td,
+.impact th {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 10px;
+  min-width: 85px;
+}
+.impact tr:nth-child(even) {
+  background: #f6f9f8;
+}

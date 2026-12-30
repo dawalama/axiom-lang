@@ -93,6 +93,21 @@ Previewing never saves, requests approval or delivers files.
   places with ties to even. Equal extrema
   use the first matching row. Sort by group name or any selected measure.
 
+## Compare an edit before saving
+
+1. Open **Workflows → Open invoices** and select **Save**.
+2. Change the **Filter rows** condition from `Open` to `Paid`.
+3. Select the **clients** summary and choose **Compare with saved**.
+   Cobalt changes from 820.00 to 305.00. One client enters the summary
+   and three leave it.
+
+Both versions use the saved CSV. The comparison checks every group in
+the selected summary and shows up to eight affected groups. It reports
+changes to values, units, columns and ordering. Grouping columns and
+their units must match so Flow can pair groups safely. The comparison
+does not save edits, start runs, request approval or export files.
+Matching output on one dataset cannot establish equivalence on other inputs.
+
 ## Trace a missing column
 
 In **Open invoices**, change the CSV header `Client` to `Customer`.

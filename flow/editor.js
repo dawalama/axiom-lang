@@ -100,7 +100,16 @@ function tableEditor(box, n, candidates) {
       panel();
     },
   );
-  box.append(field("Input table", input), controls, preview);
+  box.append(field("Input table", input), controls);
+  if (!filtering && flow.version) {
+    const compare = button(
+      "Compare with saved",
+      () => compareSummary(n.id),
+      "compare",
+    );
+    box.append(compare);
+  }
+  box.append(preview);
   if (!n.after.length) {
     preview.textContent = "Connect an earlier table to configure this step.";
     return;
@@ -524,4 +533,101 @@ function unitEditor(box, node) {
   render();
   refresh();
   return refresh;
+}
+
+async function compareSummary(node) {
+  const dialog = el("dialog", null, "impact");
+  const heading = el("div", null, "heading");
+  const close = button("Close", () => dialog.close());
+  heading.append(el("h2", "Changes to " + node), close);
+  const content = el("div", "Comparing all groups…");
+  dialog.append(heading, content);
+  dialog.onclose = () => dialog.remove();
+  document.body.append(dialog);
+  dialog.showModal();
+  try {
+    const data = await api({ op: "compare", node, flow });
+    const { before, after, counts, examples, groups } = data;
+    content.replaceChildren(
+      el(
+        "p",
+        "Saved v" +
+          data.version +
+          " and draft on the saved CSV. " +
+          (data.draft_csv_ignored ? "Draft CSV edits are excluded. " : "") +
+          "Only this summary and its inputs were evaluated.",
+      ),
+    );
+    const fields = (t) => t.columns.map((k) => columnTitle(t, k));
+    const schemaChange =
+      JSON.stringify(fields(before)) !== JSON.stringify(fields(after));
+    const total = counts.added + counts.removed + counts.changed;
+    content.append(
+      el(
+        "h3",
+        counts.changed +
+          " changed · " +
+          counts.added +
+          " added · " +
+          counts.removed +
+          " removed",
+      ),
+      el(
+        "p",
+        before.count +
+          " saved groups → " +
+          after.count +
+          " draft groups." +
+          (data.order_changed ? " The order of matching groups changed." : ""),
+      ),
+    );
+    if (schemaChange)
+      content.append(
+        el("p", "Saved columns · " + fields(before).join(", ")),
+        el("p", "Draft columns · " + fields(after).join(", ")),
+      );
+    if (!total && !data.order_changed && !schemaChange)
+      content.append(
+        el(
+          "p",
+          "This summary has identical output on the saved CSV. Other inputs may give different results.",
+        ),
+      );
+    const describe = (t, row) =>
+      row
+        ? Object.entries(row)
+            .map(([key, value]) => columnTitle(t, key) + " " + value)
+            .join(" · ")
+        : "—";
+    if (total)
+      content.append(
+        table({
+          columns: [
+            ...groups.map((k) => columnTitle(before, k)),
+            "Change",
+            "Saved",
+            "Draft",
+          ],
+          rows: examples.map((e) => [
+            ...e.key,
+            e.status,
+            describe(before, e.before),
+            describe(after, e.after),
+          ]),
+        }),
+      );
+    if (total > examples.length)
+      content.append(
+        el(
+          "p",
+          "Showing the first " +
+            examples.length +
+            " of " +
+            total +
+            " affected groups.",
+        ),
+      );
+  } catch (error) {
+    content.replaceChildren(el("p", error.message, "danger"));
+  }
 }
