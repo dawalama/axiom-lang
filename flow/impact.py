@@ -1,5 +1,6 @@
 """Read-only comparison of a draft summary against saved or recorded output."""
 
+import approval_impact
 from runtime import require
 from tableops import bind, evaluate, settings, step_input
 
@@ -75,7 +76,7 @@ def difference(keys, before, other, after):
 PAGE_SIZE = 10
 
 
-def historical(runtime, draft, target, cursor=None):
+def historical(runtime, draft, target, cursor=None, *, approvals=False):
     """Replay logged decisions only. Evaluate the draft's table path on each run's input."""
     require(
         cursor is None or type(cursor) is int and 0 < cursor < 2**63,
@@ -93,12 +94,19 @@ def historical(runtime, draft, target, cursor=None):
     items = []
     for _, key in starts[:PAGE_SIZE]:
         item = dict(id=key)
+        items.append(item)
         try:
-            run, _ = runtime.replay(key)
+            # Edits replace the graph. Retain the version in effect at the signal.
+            run, events = runtime.replay(
+                key, probe=(lambda state, _: state["graph"]) if approvals else None
+            )
             data = run["data"]
             meta = data["workspace"]
             require(meta["id"] == draft["id"], "Workflow mismatch")
             item.update(version=meta["version"], event=data.get("event"))
+            if approvals:
+                item.update(approval_impact.review(runtime, draft, target, run, events))
+                continue
             spec = next((x for x in run["graph"] if x["id"] == target), None)
             require(
                 spec and spec["activity"] == "summary",
@@ -132,7 +140,6 @@ def historical(runtime, draft, target, cursor=None):
             item["problem"] = str(exc) or "This result cannot be compared."
         except (KeyError, TypeError, IndexError, StopIteration):
             item["problem"] = "Incomplete history or invalid step settings."
-        items.append(item)
     return dict(
         items=items, next=starts[PAGE_SIZE - 1][0] if len(starts) > PAGE_SIZE else None
     )

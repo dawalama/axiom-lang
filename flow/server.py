@@ -227,7 +227,7 @@ class Workspace:
         if op == "inspect":
             item = req["flow"]
             return dict(issues=inspect_columns(self.r, item["graph"], item["csv"]))
-        if op in ("compare", "compare_history"):
+        if op in ("compare", "compare_history", "approval_impact"):
             draft = req["flow"]
             row = self.db.execute(
                 "SELECT definition FROM flows WHERE id=?", (draft.get("id"),)
@@ -239,6 +239,11 @@ class Workspace:
                 and draft["version"] == saved["version"],
                 "The saved workflow changed. Reopen it before comparing.",
             )
+            if op == "approval_impact":
+                check(self.r, draft["graph"])
+                return impact.historical(
+                    self.r, draft, req["node"], req.get("cursor"), approvals=True
+                )
             if op == "compare_history":
                 return impact.historical(self.r, draft, req["node"], req.get("cursor"))
             return impact.compare(self.r, saved, draft, req["node"])

@@ -104,7 +104,7 @@ function tableEditor(box, n, candidates) {
   if (!filtering && flow.version) {
     const compare = button(
       "Compare with saved",
-      () => compareSummary(n.id),
+      () => compareImpact(n.id),
       "compare",
     );
     box.append(compare);
@@ -535,16 +535,19 @@ function unitEditor(box, node) {
   return refresh;
 }
 
-async function compareSummary(node) {
+async function compareImpact(node, approvals = false) {
   const dialog = el("dialog", null, "impact");
   const heading = el("div", null, "heading");
   const close = button("Close", () => dialog.close());
-  heading.append(el("h2", "Changes to " + node), close);
+  heading.append(
+    el("h2", approvals ? "Approval impact · " + node : "Changes to " + node),
+    close,
+  );
 
   const tabs = el("div", null, "impact-tabs");
   const saved = button("Saved CSV", () => load(false));
   const past = button("Past runs", () => load(true));
-  tabs.append(saved, past);
+  if (!approvals) tabs.append(saved, past);
   const content = el("div");
   content.setAttribute("aria-live", "polite");
   dialog.append(heading, tabs, content);
@@ -557,10 +560,16 @@ async function compareSummary(node) {
     const ticket = ++request;
     saved.setAttribute("aria-pressed", !history);
     past.setAttribute("aria-pressed", history);
-    content.replaceChildren(el("p", "Comparing summaries…"));
+    content.replaceChildren(
+      el("p", approvals ? "Checking past approvals…" : "Comparing summaries…"),
+    );
     try {
       const data = await api({
-        op: history ? "compare_history" : "compare",
+        op: approvals
+          ? "approval_impact"
+          : history
+            ? "compare_history"
+            : "compare",
         node,
         flow,
         cursor: pages[page],
@@ -582,41 +591,42 @@ async function compareSummary(node) {
         return;
       }
       if (!data.items.length) {
-        content.append(
-          el(
-            "p",
-            "No runs for this workflow yet. Run a saved version to record its summary.",
-          ),
-        );
+        content.append(el("p", "No runs for this workflow yet."));
         return;
       }
       const changed = data.items.filter(
         (item) => item.comparison?.different,
       ).length;
-      const unavailable = data.items.filter((item) => !item.comparison).length;
+      const unavailable = data.items.filter((item) => item.problem).length;
+      const excluded = data.items.filter((item) => item.excluded).length;
       content.append(
         el(
           "p",
-          "Each draft result uses the original CSV for that run. Expand a run to compare it with the recorded summary. Approvals and exports stay untouched.",
+          approvals
+            ? "The draft uses each run’s original CSV. Changed reports or exports need fresh review. Every new run still requires its own approval."
+            : "Each draft result uses the original CSV for that run. Expand a run to compare it with the recorded summary. Approvals and exports stay untouched.",
         ),
         el(
           "h3",
           changed +
             " changed · " +
-            (data.items.length - changed - unavailable) +
+            (data.items.length - changed - unavailable - excluded) +
             " matched · " +
             unavailable +
-            " unavailable",
+            " unavailable" +
+            (excluded ? " · " + excluded + " without approval" : ""),
         ),
       );
       for (const item of data.items) {
         const row = el("details");
         const title = el("summary");
-        const status = item.problem
-          ? "Unavailable"
-          : item.comparison.different
-            ? "Changed"
-            : "Matched";
+        const status =
+          item.excluded ||
+          (item.problem
+            ? "Unavailable"
+            : item.comparison.different
+              ? "Changed"
+              : "Matched");
         row.dataset.status = status;
         title.append(
           el("strong", status),
@@ -628,8 +638,24 @@ async function compareSummary(node) {
           ),
         );
         row.append(title);
-        if (item.problem) row.append(el("p", item.problem, "danger"));
-        else renderDifference(row, item.comparison, "Recorded");
+        if (item.excluded)
+          row.append(el("p", "No approval was granted in this run."));
+        else if (item.problem) row.append(el("p", item.problem, "danger"));
+        else if (approvals) {
+          if (!item.comparison.different)
+            row.append(
+              el(
+                "p",
+                "The draft report and export settings match this approval on this input.",
+              ),
+            );
+          else {
+            const list = el("ul");
+            for (const reason of item.comparison.reasons)
+              list.append(el("li", reason));
+            row.append(list);
+          }
+        } else renderDifference(row, item.comparison, "Recorded");
         content.append(row);
       }
       if (page || data.next) {
@@ -653,7 +679,7 @@ async function compareSummary(node) {
         content.replaceChildren(el("p", error.message, "danger"));
     }
   }
-  await load(false);
+  await load(approvals);
 }
 
 function renderDifference(content, data, label) {

@@ -115,6 +115,23 @@ their units must match so Flow can pair groups safely. The comparison
 does not save edits, start runs, request approval or export files.
 Matching output on one dataset cannot establish equivalence on other inputs.
 
+## Check past approvals
+
+In a saved workflow, select **Approval → Check past approvals**. Expand a
+run to see how the draft would change the report or its export settings.
+For example, switching an export from download to the reports folder
+changes what an approval would authorize even when the totals match.
+
+Flow uses the original CSV and compares the report with the one recorded
+for that approval step. It checks the title, source, sections, column names,
+units, rows and export destinations. Each changed section shows its first
+differing cell when the columns match. Denied runs and runs without a
+decision count separately. Incomplete evidence or an input the draft
+cannot process appears as **Unavailable**.
+
+This check never grants approval or writes an export. A new run still
+requires a new decision, even if all recorded examples match.
+
 ## Trace a missing column
 
 In **Open invoices**, change the CSV header `Client` to `Customer`.

@@ -729,6 +729,14 @@ function panel() {
           "This run waits for a person to approve or deny the connected report.",
         ),
       );
+    if (n.activity === "signal" && flow.version)
+      box.append(
+        button(
+          "Check past approvals",
+          () => compareImpact(n.id, true),
+          "compare",
+        ),
+      );
     if (n.activity === "publish") deliverySettings(box, n);
     if (n.activity === "publish")
       box.append(

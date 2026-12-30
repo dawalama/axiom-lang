@@ -145,6 +145,73 @@ class WorkspaceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.w.action(dict(op="save", flow=f))
 
+    def test_approval_impact_is_read_only_and_compares_delivery(self):
+        from unittest.mock import patch
+
+        result = self.run_example()
+        run = result["run"]["id"]
+        draft = self.w.library()["flows"][0]
+        req = dict(op="approval_impact", node="review", flow=draft)
+
+        def inspect():
+            return self.w.action(req)["items"][0]
+
+        self.assertEqual(inspect()["excluded"], "No decision")
+        self.w.action(
+            dict(
+                op="signal",
+                run=run,
+                node="review",
+                value="approve",
+                seq=len(result["events"]) - 1,
+            )
+        )
+        changes = self.w.db.total_changes
+        draft["csv"] = "different file"
+        self.assertFalse(inspect()["comparison"]["different"])
+        draft["graph"][-1]["destination"] = "reports"
+        with patch("flowctl.deliver", side_effect=AssertionError("unexpected export")):
+            self.assertIn("download to reports", inspect()["comparison"]["reasons"][0])
+            draft["graph"][1]["payload"]["equals"] = "Paid"
+            draft["graph"][4]["payload"]["title"] = "Paid invoices"
+            reasons = inspect()["comparison"]["reasons"]
+            self.assertTrue(any("Title changed" in r for r in reasons))
+            self.assertTrue(any("clients" in r for r in reasons))
+            self.assertTrue(any("regions" in r for r in reasons))
+            draft["graph"][4]["after"] = ["invoices"]
+            self.assertTrue(
+                any("Sections changed" in r for r in inspect()["comparison"]["reasons"])
+            )
+        self.assertEqual(changes, self.w.db.total_changes)
+
+    def test_approval_impact_excludes_denials_and_invalid_evidence(self):
+        req = self.submit_request()
+        ids = []
+        for value in ("approve", "approve", "deny"):
+            result = self.w.action(dict(req, event=str(len(ids))))
+            ids.append(result["run"]["id"])
+            self.w.action(
+                dict(
+                    op="signal",
+                    run=ids[-1],
+                    node="review",
+                    value=value,
+                    seq=len(result["events"]) - 1,
+                )
+            )
+        with self.w.db:
+            self.w.db.execute("DELETE FROM history WHERE run=? AND seq=1", (ids[1],))
+        draft = self.w.library()["flows"][0]
+        draft["graph"][2]["payload"]["amount"] = "Absent"
+        denied, broken, invalid = self.w.action(
+            dict(op="approval_impact", node="review", flow=draft)
+        )["items"]
+        self.assertEqual(denied["excluded"], "Denied")
+        self.assertIn("Missing history", broken["problem"])
+        self.assertIn("Absent", invalid["problem"])
+        for item in [denied, broken, invalid]:
+            self.assertNotIn("comparison", item)
+
     def test_compare_history_uses_recorded_output_without_writes(self):
         incoming = self.submit_request()
         recorded = self.w.action(incoming)
