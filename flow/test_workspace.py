@@ -145,6 +145,100 @@ class WorkspaceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.w.action(dict(op="save", flow=f))
 
+    def test_compare_history_uses_recorded_output_without_writes(self):
+        incoming = self.submit_request()
+        recorded = self.w.action(incoming)
+        draft = self.w.library()["flows"][0]
+        draft["graph"][1]["payload"]["equals"] = "Paid"
+        draft = self.w.action(dict(op="save", flow=draft))["flow"]
+        self.w.action(dict(incoming, version=2, event="west-002"))
+        self.run_example()  # another workflow with the same name
+        draft["csv"] = "ignored draft data"
+        request = dict(op="compare_history", flow=draft, node="clients")
+        changes = self.w.db.total_changes
+        latest, prior = self.w.action(request)["items"]
+        self.assertEqual(latest["version"], 2)
+        self.assertFalse(latest["comparison"]["different"])
+        self.assertEqual(prior["id"], recorded["run"]["id"])
+        self.assertEqual(prior["event"], "west-001")
+        self.assertEqual(
+            prior["comparison"]["examples"],
+            [
+                dict(
+                    key=("A",),
+                    status="removed",
+                    before={"Total": "1", "Count": "1"},
+                    after=None,
+                )
+            ],
+        )
+        self.assertEqual(self.w.db.total_changes, changes)
+        self.assertEqual(self.r.replay(prior["id"])[0], recorded["run"])
+        self.w.action(dict(op="save", flow=draft))
+        with self.assertRaisesRegex(ValueError, "changed"):
+            self.w.action(request)
+
+    def test_history_uses_stored_result_even_if_evaluation_changes(self):
+        from unittest.mock import patch
+        from tableops import evaluate
+
+        self.run_example()
+        draft = self.w.library()["flows"][0]
+
+        def altered(*args):
+            result = evaluate(*args)
+            result["rows"][0][-1] = "999.00"
+            return result
+
+        with patch("impact.evaluate", side_effect=altered) as evaluator:
+            result = self.w.action(
+                dict(op="compare_history", flow=draft, node="clients")
+            )
+            evaluator.assert_called_once()
+        example = result["items"][0]["comparison"]["examples"][0]
+        self.assertEqual(example["before"]["Total"], "820.00")
+        self.assertEqual(example["after"]["Total"], "999.00")
+
+    def test_history_comparison_isolates_missing_and_corrupt_runs(self):
+        req = self.submit_request()
+        draft = self.w.library()["flows"][0]
+        action = dict(op="compare_history", flow=draft, node="clients")
+        self.assertEqual(self.w.action(action)["items"], [])
+        good = self.w.action(req)
+        bad = self.w.action(dict(req, event="bad"))["run"]["id"]
+        self.w.action(
+            dict(req, event="invalid", csv=req["csv"].replace(",1,", ",NaN,"))
+        )
+        with self.w.db:
+            self.w.db.execute("DELETE FROM history WHERE run=? AND seq=1", (bad,))
+        failed, corrupt, match = self.w.action(action)["items"]
+        self.assertIn("No completed", failed["problem"])
+        self.assertIn("Missing history", corrupt["problem"])
+        self.assertEqual(match["id"], good["run"]["id"])
+        self.assertFalse(match["comparison"]["different"])
+        draft["graph"][2]["payload"]["group"] = "Region"
+        self.assertIn(
+            "cannot be matched", self.w.action(action)["items"][-1]["problem"]
+        )
+
+    def test_history_cursor_does_not_repeat_runs_when_new_input_arrives(self):
+        from unittest.mock import patch
+
+        req = self.submit_request()
+        draft = self.w.library()["flows"][0]
+        action = dict(op="compare_history", flow=draft, node="clients")
+        first = self.w.action(req)["run"]["id"]
+        last = self.w.action(dict(req, event="two"))["run"]["id"]
+        with patch("impact.PAGE_SIZE", 1):
+            page = self.w.action(action)
+            self.assertEqual(page["items"][0]["id"], last)
+            self.w.action(dict(req, event="three"))
+            older = self.w.action(dict(action, cursor=page["next"]))
+            self.assertEqual(older["items"][0]["id"], first)
+            self.assertIsNone(older["next"])
+        with self.assertRaisesRegex(ValueError, "cursor"):
+            self.w.action(dict(action, cursor=True))
+
     def test_compare_saved_data_is_read_only_and_versioned(self):
         draft = self.w.action(dict(op="save", flow=self.example))["flow"]
         request = dict(op="compare", node="clients", flow=draft)

@@ -788,3 +788,29 @@ dialog.impact {
 .impact tr:nth-child(even) {
   background: #f6f9f8;
 }
+.impact-tabs {
+  display: flex;
+  gap: 6px;
+  margin: 16px 0;
+}
+.impact-tabs button[aria-pressed="true"] {
+  background: var(--green);
+  color: white;
+}
+.impact details {
+  border-top: 1px solid var(--border);
+  padding: 12px 0;
+}
+.impact summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.impact summary strong {
+  color: var(--green);
+}
+.impact details[data-status="Changed"] strong {
+  color: #92530d;
+}
+.impact details[data-status="Unavailable"] strong {
+  color: #a43428;
+}

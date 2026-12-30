@@ -101,7 +101,14 @@ Previewing never saves, requests approval or delivers files.
    Cobalt changes from 820.00 to 305.00. One client enters the summary
    and three leave it.
 
-Both versions use the saved CSV. The comparison checks every group in
+**Saved CSV** evaluates both versions on the saved file. **Past runs**
+evaluates the draft on each run’s original CSV and compares it with
+the recorded summary. Expand a run to see the differences. Counts cover
+up to ten runs per page, newest first. A run with missing output,
+incompatible history or an invalid draft for that input appears as
+**Unavailable**. A difference can also reflect changes to Flow since the run.
+
+The comparison checks every group in
 the selected summary and shows up to eight affected groups. It reports
 changes to values, units, columns and ordering. Grouping columns and
 their units must match so Flow can pair groups safely. The comparison

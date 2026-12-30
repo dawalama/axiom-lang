@@ -1,4 +1,4 @@
-"""Read-only comparison of one summary on a common, saved dataset."""
+"""Read-only comparison of a draft summary against saved or recorded output."""
 
 from runtime import require
 from tableops import bind, evaluate, settings, step_input
@@ -16,6 +16,14 @@ def summary(runtime, flow, target):
 def compare(runtime, saved, draft, target):
     keys, before = summary(runtime, saved, target)
     other, after = summary(runtime, dict(draft, csv=saved["csv"]), target)
+    return dict(
+        version=saved["version"],
+        draft_csv_ignored=draft["csv"] != saved["csv"],
+        **difference(keys, before, other, after),
+    )
+
+
+def difference(keys, before, other, after):
     require(
         keys == other
         and all(
@@ -50,8 +58,7 @@ def compare(runtime, saved, draft, target):
                 dict(key=key, status=status, before=old.get(key), after=new.get(key))
             )
     return dict(
-        version=saved["version"],
-        draft_csv_ignored=draft["csv"] != saved["csv"],
+        different=before != after,
         groups=keys,
         before=dict(
             columns=before["columns"], units=before.get("units", {}), count=len(old)
@@ -62,4 +69,70 @@ def compare(runtime, saved, draft, target):
         order_changed=[k for k in old if k in new] != [k for k in new if k in old],
         counts=counts,
         examples=examples,
+    )
+
+
+PAGE_SIZE = 10
+
+
+def historical(runtime, draft, target, cursor=None):
+    """Replay logged decisions only. Evaluate the draft's table path on each run's input."""
+    require(
+        cursor is None or type(cursor) is int and 0 < cursor < 2**63,
+        "Invalid history cursor",
+    )
+    starts = runtime.db.execute(
+        """
+        SELECT rowid,run FROM history
+        WHERE seq=0 AND (? IS NULL OR rowid < ?)
+          AND json_extract(entry,'$.data.workspace.id')=?
+        ORDER BY rowid DESC LIMIT ?
+        """,
+        (cursor, cursor, draft["id"], PAGE_SIZE + 1),
+    ).fetchall()
+    items = []
+    for _, key in starts[:PAGE_SIZE]:
+        item = dict(id=key)
+        try:
+            run, _ = runtime.replay(key)
+            data = run["data"]
+            meta = data["workspace"]
+            require(meta["id"] == draft["id"], "Workflow mismatch")
+            item.update(version=meta["version"], event=data.get("event"))
+            spec = next((x for x in run["graph"] if x["id"] == target), None)
+            require(
+                spec and spec["activity"] == "summary",
+                "This run did not include this summary.",
+            )
+            state = run["nodes"][target]
+            require(
+                state["status"] == "done" and "output" in state,
+                "No completed summary in this run.",
+            )
+            groups, metrics, *_ = settings(runtime, "summary", spec["payload"])
+            before = state["output"]
+            require(
+                isinstance(before, dict)
+                and before.get("columns") == groups + metrics
+                and isinstance(before.get("rows"), list)
+                and isinstance(before.get("units", {}), dict)
+                and all(
+                    isinstance(row, list)
+                    and len(row) == len(before["columns"])
+                    and all(isinstance(cell, str) for cell in row)
+                    for row in before["rows"]
+                )
+                and len({tuple(row[: len(groups)]) for row in before["rows"]})
+                == len(before["rows"]),
+                "Invalid recorded summary.",
+            )
+            other, after = summary(runtime, dict(draft, csv=data["csv"]), target)
+            item["comparison"] = difference(tuple(groups), before, other, after)
+        except ValueError as exc:
+            item["problem"] = str(exc) or "This result cannot be compared."
+        except (KeyError, TypeError, IndexError, StopIteration):
+            item["problem"] = "Incomplete history or invalid step settings."
+        items.append(item)
+    return dict(
+        items=items, next=starts[PAGE_SIZE - 1][0] if len(starts) > PAGE_SIZE else None
     )
