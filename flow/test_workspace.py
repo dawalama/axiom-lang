@@ -2,16 +2,51 @@
 
 from contextlib import closing
 import json
+import socket
 import sqlite3
 import subprocess
 import sys
 from pathlib import Path
 import tempfile
 import unittest
+from types import SimpleNamespace
 
 from delivery import deliver, folder
 from runtime import Runtime
-from server import Workspace
+from server import Handler, Workspace
+
+
+class ConnectionTests(unittest.TestCase):
+    def test_idle_browser_connection_releases_serial_server(self):
+        messages = []
+
+        class QuietHandler(Handler):
+            def log_message(self, *args):
+                messages.append(args)
+
+        server = SimpleNamespace(server_port=8192)
+        client, peer = socket.socketpair()
+        with client, peer:
+            peer.settimeout(2)
+            self.assertTrue(0 < Handler.timeout < 2)
+            QuietHandler(peer, ("127.0.0.1", 1), server)
+            self.assertEqual(peer.gettimeout(), Handler.timeout)
+            self.assertTrue(
+                any(isinstance(args[-1], TimeoutError) for args in messages)
+            )
+
+    def test_editor_requires_local_address_and_bound_port(self):
+        server = SimpleNamespace(server_port=8192)
+        for host in [
+            "localhost:8192",
+            "127.0.0.1:8192",
+            "localhost:8191",
+            "other.test:8192",
+        ]:
+            req = SimpleNamespace(server=server, headers={"Host": host})
+            self.assertEqual(
+                Handler.local_host(req), host in ("localhost:8192", "127.0.0.1:8192")
+            )
 
 
 class WorkspaceTests(unittest.TestCase):

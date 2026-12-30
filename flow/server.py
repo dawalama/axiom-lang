@@ -327,6 +327,13 @@ class Workspace:
 
 
 class Handler(BaseHTTPRequestHandler):
+    # A speculative browser connection must not monopolize the serial worker.
+    timeout = 1
+
+    def local_host(self):
+        port = self.server.server_port
+        return self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}")
+
     def respond(self, body, mime="application/json", status=200):
         data = (encode(body) if mime == "application/json" else body).encode()
         self.send_response(status)
@@ -347,7 +354,7 @@ class Handler(BaseHTTPRequestHandler):
             "/ui.js": ("ui.js", "text/javascript"),
             "/ui.css": ("ui.css", "text/css"),
         }
-        if self.headers.get("Host") != self.server.host or self.path not in assets:
+        if not self.local_host() or self.path not in assets:
             return self.send_error(404)
         file, mime = assets[self.path]
         self.respond(
@@ -357,7 +364,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if (
             self.path != "/api"
-            or self.headers.get("Host") != self.server.host
+            or not self.local_host()
             or self.headers.get("X-Flow") != self.server.token
         ):
             return self.respond({"error": "Refresh the workspace"}, status=403)
