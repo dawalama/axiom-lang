@@ -131,6 +131,16 @@ fn main() {
             println!("{}", schema(&line).as_deref().unwrap_or("null"));
             continue;
         }
+        if op == "omit" {
+            let mut args = parts.map(|s| s.parse::<u64>().unwrap());
+            let first = args.next().unwrap();
+            let end = args.next().unwrap();
+            match tables::without_span_checked(args.collect(), first, end) {
+                Ok(ids) => println!("{ids:?}"),
+                Err(_) => println!("null"),
+            }
+            continue;
+        }
         if op == "difference" {
             let mut ids = parts.map(|v| v.parse::<u64>().unwrap());
             let expected = ids.next().unwrap();

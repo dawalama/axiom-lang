@@ -145,6 +145,44 @@ class WorkspaceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.w.action(dict(op="save", flow=f))
 
+    def test_reduced_case_preserves_the_recorded_group(self):
+        from reduce_case import replay
+
+        result = self.run_example()
+        draft = self.w.library()["flows"][0]
+        draft["graph"][1]["payload"]["equals"] = "Paid"
+        key = result["run"]["id"]
+        req = dict(op="reduce_case", node="review", flow=draft, run=key)
+        with self.assertRaisesRegex(ValueError, "approved"):
+            self.w.action(req)
+        self.w.action(
+            dict(
+                op="signal",
+                run=key,
+                node="review",
+                value="approve",
+                seq=len(result["events"]) - 1,
+            )
+        )
+        changes = self.w.db.total_changes
+        reduced = self.w.action(req)
+        self.assertEqual((reduced["original"], reduced["retained"]), (7, 2))
+        self.assertLessEqual(reduced["attempts"], 32)
+        case = json.loads(json.dumps(reduced["case"]))
+        self.assertEqual(case["key"], ["Cobalt"])
+        self.assertNotIn("Northwind", case["csv"])
+        self.assertEqual(
+            [v["row"][-1] for v in replay(self.r, case)], ["820.00", "305.00"]
+        )
+        self.assertEqual(changes, self.w.db.total_changes)
+        with self.assertRaisesRegex(ValueError, "did not reproduce"):
+            replay(self.r, dict(case, csv=case["csv"].replace("820.00", "821.00")))
+        with self.assertRaises(ValueError):
+            replay(self.r, dict(case, draft=draft["graph"]))
+        other = self.w.action(dict(op="save", flow=self.example))["flow"]
+        with self.assertRaisesRegex(ValueError, "Different workflow"):
+            self.w.action(dict(req, flow=other))
+
     def test_approval_impact_is_read_only_and_compares_delivery(self):
         from unittest.mock import patch
 

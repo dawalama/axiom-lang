@@ -13,6 +13,7 @@ from runtime import Runtime, HERE, BUILD, encode, require
 from flowctl import work
 import tableops
 import impact
+import reduce_case
 from activities import checked_csv, read_csv, unit_rules
 from delivery import folder
 
@@ -227,7 +228,7 @@ class Workspace:
         if op == "inspect":
             item = req["flow"]
             return dict(issues=inspect_columns(self.r, item["graph"], item["csv"]))
-        if op in ("compare", "compare_history", "approval_impact"):
+        if op in ("compare", "compare_history", "approval_impact", "reduce_case"):
             draft = req["flow"]
             row = self.db.execute(
                 "SELECT definition FROM flows WHERE id=?", (draft.get("id"),)
@@ -239,6 +240,9 @@ class Workspace:
                 and draft["version"] == saved["version"],
                 "The saved workflow changed. Reopen it before comparing.",
             )
+            if op == "reduce_case":
+                check(self.r, draft["graph"])
+                return reduce_case.extract(self.r, draft, req["node"], req["run"])
             if op == "approval_impact":
                 check(self.r, draft["graph"])
                 return impact.historical(

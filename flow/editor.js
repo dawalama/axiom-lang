@@ -654,6 +654,7 @@ async function compareImpact(node, approvals = false) {
             for (const reason of item.comparison.reasons)
               list.append(el("li", reason));
             row.append(list);
+            if (item.comparison.reducible) reductionControl(row, node, item.id);
           }
         } else renderDifference(row, item.comparison, "Recorded");
         content.append(row);
@@ -755,4 +756,63 @@ function renderDifference(content, data, label) {
           " affected groups.",
       ),
     );
+}
+
+function reductionControl(row, node, run) {
+  const result = el("div");
+  result.setAttribute("aria-live", "polite");
+  const reduce = button("Reduce example", async () => {
+    reduce.disabled = true;
+    result.textContent = "Checking smaller inputs…";
+    try {
+      const data = await api({ op: "reduce_case", node, flow, run });
+      const sample = data.case;
+      const filename = "flow-" + sample.node + ".json";
+      const download = button("Download replay case", () => {
+        const link = el("a");
+        link.download = filename;
+        link.href = URL.createObjectURL(
+          new Blob([JSON.stringify(sample, null, 2)], {
+            type: "application/json",
+          }),
+        );
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      });
+      result.replaceChildren(
+        el("h3", sample.node + " · " + sample.key.join(" / ")),
+        el(
+          "p",
+          data.retained +
+            " of " +
+            data.original +
+            " input rows reproduce this group difference. Tested " +
+            data.attempts +
+            " smaller inputs.",
+        ),
+        table({
+          columns: ["Version", "Group result"],
+          rows: sample.expected.map((t, i) => [
+            i ? "Draft" : "Approved",
+            t.row
+              ? t.row
+                  .map((v, j) => columnTitle(t, t.columns[j]) + " " + v)
+                  .join(" · ")
+              : "Group absent",
+          ]),
+        }),
+        el(
+          "p",
+          "The file contains the retained CSV rows and both table definitions. Keep it private if the data is sensitive.",
+        ),
+        download,
+        el("pre", "python3 flow/reduce_case.py " + filename),
+      );
+      reduce.remove();
+    } catch (error) {
+      result.textContent = error.message;
+      reduce.disabled = false;
+    }
+  });
+  row.append(reduce, result);
 }

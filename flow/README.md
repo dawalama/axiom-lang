@@ -132,6 +132,26 @@ cannot process appears as **Unavailable**.
 This check never grants approval or writes an export. A new run still
 requires a new decision, even if all recorded examples match.
 
+### Reproduce a group difference
+
+Expand a changed approval and select **Reduce example**. Flow looks for a
+summary with the same grouping keys, checks the original result against
+the recorded report and tries up to 32 smaller inputs. It keeps a change
+only when the same group has the same approved and draft results, including
+units. Other groups can change. The result may still contain unnecessary rows.
+
+**Download replay case** saves both table paths and the retained CSV rows.
+Treat the file as sensitive. After building Flow, run the command shown in
+the editor from the repository root with the path to the downloaded file.
+
+```sh
+python3 flow/reduce_case.py flow-clients.json
+```
+
+Exit code zero means the difference reproduced. The example cannot tell
+you which output is intended. Replay uses an in-memory workspace and
+evaluates only table steps.
+
 ## Trace a missing column
 
 In **Open invoices**, change the CSV header `Client` to `Customer`.

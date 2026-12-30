@@ -267,6 +267,19 @@ class Tables(unittest.TestCase):
                     else dict(conflict=first),
                 )
 
+    def test_omit_every_valid_interval(self):
+        for size in range(9):
+            ids = [i % 3 for i in range(size)]
+            for first in range(size + 1):
+                for end in range(first, size + 1):
+                    self.assertEqual(
+                        self.r.table_query("omit", [first, end, *ids]),
+                        ids[:first] + ids[end:],
+                    )
+        for invalid in [[1, 0, 0], [0, 2, 0]]:
+            with self.assertRaises(ValueError):
+                self.r.table_query("omit", invalid)
+
     def test_first_difference(self):
         for n in range(6):
             for values in product(range(3), repeat=n):

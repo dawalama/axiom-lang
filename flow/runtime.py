@@ -109,10 +109,13 @@ class Runtime:
             manifest["profile"] == "verified-release"
             and proof["proved"] > 0
             and proof["failed"] == proof["unknown"] == 0
-            and len(manifest["sources"]) == 4
+            and len(manifest["sources"]) == 5
             and {Path(s["path"]).name: s["sha256"] for s in manifest["sources"]}
             == {
                 "leases.ax": self.version,
+                "reduce.ax": hashlib.sha256(
+                    (HERE.parent / "lib/reduce.ax").read_bytes()
+                ).hexdigest(),
                 "revision.ax": self.edit_version,
                 "graph.ax": self.graph_version,
                 "tables.ax": hashlib.sha256(
@@ -173,6 +176,7 @@ class Runtime:
             "difference",
             "project",
             "thresholds",
+            "omit",
         ):
             return self.table_batch(op, [values])[0]
         print(op, *values, file=self.worker.stdin, flush=True)

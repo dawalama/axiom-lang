@@ -110,4 +110,10 @@ def review(runtime, draft, target, run, events):
             )
     if before != after and not reasons:
         reasons.append("The report content changed.")
-    return dict(comparison=dict(different=bool(reasons), reasons=reasons))
+    summaries = {n["id"] for n in original if n["activity"] == "summary"} & {
+        n["id"] for n in draft["graph"] if n["activity"] == "summary"
+    }
+    reducible = any(left[k] != right[k] for k in summaries & left.keys() & right.keys())
+    return dict(
+        comparison=dict(different=bool(reasons), reasons=reasons, reducible=reducible)
+    )
