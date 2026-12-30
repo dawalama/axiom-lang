@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from datetime import date
 import re
-from decimal import Decimal, InvalidOperation, localcontext
+from decimal import Context, Decimal, InvalidOperation, ROUND_HALF_EVEN, localcontext
 import operator
 from runtime import require
 
@@ -61,8 +61,8 @@ def decimal(text):
     require(
         value.is_finite()
         and value.as_tuple().exponent >= -10
-        and value.adjusted() <= 25,
-        "Expected a finite decimal with at most 10 fractional digits",
+        and value.adjusted() <= 28,
+        "Expected a finite decimal with at most 29 integer and 10 fractional digits",
     )
     return value
 
@@ -318,6 +318,23 @@ def transform(runtime, kind, c, source):
     return evaluate(runtime, plan, source)
 
 
+def averages(runtime, totals, bounds):
+    # Integer division keeps the full remainder. With <= 10 fractional digits
+    # and <= 1,000 rows the divisor fits U64 even for very large amounts.
+    cents, requests = [], []
+    for total, bound in zip(totals, bounds, strict=True):
+        numerator, denominator = total.as_integer_ratio()
+        divisor = denominator * bound["count"]
+        whole, remainder = divmod(abs(numerator) * 100, divisor)
+        cents.append(whole)
+        requests.append((remainder, divisor, whole % 2))
+    decisions = runtime.table_batch("round", requests)
+    return [
+        Decimal(value + up).scaleb(-2).copy_sign(total)
+        for total, value, up in zip(totals, cents, decisions, strict=True)
+    ]
+
+
 def evaluate(runtime, plan, source):
     require(signature(source) == plan.inputs, "Input schema changed. Rebind this step.")
     rows = source["rows"]
@@ -355,10 +372,17 @@ def evaluate(runtime, plan, source):
         inputs.append([ranks[v] for v in values])
     bounds = runtime.table_batch("bounds", inputs)
     output = []
-    with localcontext() as ctx:
-        ctx.prec = 50
-        for (key, values), b in zip(ordered, bounds, strict=True):
-            total = sum(values, Decimal(0))
+    # Summing 1,000 values of up to 39 digits needs at most 42 digits.
+    with localcontext(Context(prec=42, rounding=ROUND_HALF_EVEN)):
+        totals = [sum(values, Decimal(0)) for _, values in ordered]
+        means = averages(runtime, totals, bounds) if "Average" in metrics else None
+        for index, ((key, values), b, total) in enumerate(
+            zip(ordered, bounds, totals, strict=True)
+        ):
+            if "Total" in metrics:
+                require(
+                    total.adjusted() <= 28, "Total exceeds the 29-digit integer limit"
+                )
             count = b["count"]
             stats = {
                 "Count": count,
@@ -366,8 +390,12 @@ def evaluate(runtime, plan, source):
                 "Minimum": values[b["low"]],
                 "Maximum": values[b["high"]],
             }
-            if "Average" in metrics:
-                stats["Average"] = (total / count).quantize(Decimal("0.01"))
+            if means is not None:
+                stats["Average"] = means[index]
+                require(
+                    means[index].adjusted() <= 28,
+                    "Average exceeds the 29-digit integer limit",
+                )
             output.append(
                 [
                     *key,

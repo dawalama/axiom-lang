@@ -380,6 +380,122 @@ class Tables(unittest.TestCase):
         self.assertEqual(run["nodes"]["clients"]["output"], preview["sample"])
         self.assertEqual(run["nodes"]["review"]["status"], "waiting")
 
+    def test_aggregates_against_exact_fractions(self):
+        # Compute by named keys using rational arithmetic and Python's
+        # independent nearest-even integer rounding.
+        from fractions import Fraction
+        from random import Random
+
+        rng = Random(932)
+        metrics = ["Average", "Maximum", "Total", "Count", "Minimum"]
+        cfg = dict(
+            groups=["route", "day"],
+            metrics=metrics,
+            amount="price",
+            sort="Average",
+            desc=True,
+        )
+        rows = []
+        for group in range(96):
+            for _ in range(group % 13 + 1):
+                n = rng.randrange(-(10**14), 10**14)
+                rows.append(
+                    [
+                        str(group % 8),
+                        str(group // 8),
+                        f"{'-' if n<0 else ''}{abs(n)//10**10}.{abs(n)%10**10:010}",
+                    ]
+                )
+        for i, v in enumerate(
+            [
+                "1.005",
+                "1.015",
+                "-1.005",
+                "-1.015",
+                "-0.005",
+                "0.0050000001",
+                "0.0049999999",
+            ]
+        ):
+            rows.append(["ties", str(i), v])
+        rng.shuffle(rows)
+        source = dict(columns=["route", "day", "price"], rows=rows)
+        expected = {}
+        for route, day, price in rows:
+            expected.setdefault((route, day), []).append(Fraction(price))
+
+        def stats(values):
+            total = sum(values)
+            return [
+                Fraction(round(total * 100 / len(values)), 100),
+                max(values),
+                total,
+                len(values),
+                min(values),
+            ]
+
+        keys = sorted(
+            sorted(expected), key=lambda key: stats(expected[key])[0], reverse=True
+        )
+
+        def check(output):
+            self.assertEqual([tuple(r[:2]) for r in output["rows"]], keys)
+            for row in output["rows"]:
+                self.assertEqual(
+                    list(map(Fraction, row[2:])), stats(expected[tuple(row[:2])])
+                )
+
+        output = transform(self.r, "summary", cfg, source)
+        check(output)
+        again = transform(
+            self.r,
+            "summary",
+            dict(group="route", amount="Total", metrics=["Total"]),
+            output,
+        )
+        self.assertEqual(
+            {k: Fraction(v) for k, v in again["rows"]},
+            {k: sum(Fraction(v) for a, _, v in rows if a == k) for k, _ in keys},
+        )
+        # Ensure the oracle detects both arithmetic and grouping mistakes.
+        for idx in [0, 2, 4]:
+            changed = [r.copy() for r in output["rows"]]
+            changed[0][idx] = "999999"
+            with self.assertRaises(AssertionError):
+                check(dict(output, rows=changed))
+
+    def test_rounding_context_range_and_empty_groups(self):
+        from decimal import localcontext, ROUND_HALF_UP
+
+        cfg = dict(group="k", amount="x", metrics=["Total", "Average"])
+        source = dict(columns=["k", "x"], rows=[["a", "1.005"], ["b", "-1.015"]])
+        with localcontext() as ctx:
+            ctx.rounding = ROUND_HALF_UP
+            ctx.prec = 2
+            self.assertEqual(
+                transform(self.r, "summary", cfg, source)["rows"],
+                [["a", "1.005", "1.00"], ["b", "-1.015", "-1.02"]],
+            )
+        self.assertEqual(
+            transform(self.r, "summary", cfg, dict(source, rows=[]))["rows"], []
+        )
+        source["rows"] = [["a", "9" * 26]] * 1000
+        out = transform(self.r, "summary", cfg, source)
+        again = transform(self.r, "summary", dict(group="k", amount="Total"), out)
+        self.assertEqual(again["rows"], [["a", "1", "9" * 26 + "000"]])
+        source["rows"] = [["a", "9" * 29]] * 2
+        with self.assertRaisesRegex(ValueError, "Total exceeds"):
+            transform(self.r, "summary", cfg, source)
+        self.assertEqual(
+            transform(self.r, "summary", dict(cfg, metrics=["Average"]), source)[
+                "rows"
+            ],
+            [["a", "9" * 29 + ".00"]],
+        )
+        for request in [[0, 0, 1], [1, 1, 0], [0, 1, 2]]:
+            with self.assertRaises(ValueError):
+                self.r.table_query("round", request)
+
     def test_decimal_ties_and_count_only(self):
         source = dict(
             columns=["name", "x"], rows=[["a", "10.00"], ["a", "10"], ["a", "-1.01"]]

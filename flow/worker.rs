@@ -13,7 +13,16 @@ fn batch(op: &str, raw: &str) -> Option<String> {
         if i > 0 {
             output.push(',');
         }
-        if op == "bounds" {
+        if op == "round" {
+            let [remainder, divisor, parity] = values.as_slice() else {
+                return None;
+            };
+            if *parity > 1 {
+                return None;
+            }
+            let up = tables::round_up_checked(*remainder, *divisor, *parity == 1).ok()?;
+            output.push_str(if up { "true" } else { "false" });
+        } else if op == "bounds" {
             output.push_str(&tables::bounds_checked(values).ok()?.to_json());
         } else {
             output.push_str(if tables::accepts_checked(values, op == "all").ok()? {
@@ -151,7 +160,7 @@ fn main() {
             println!("{}", tables::fields(parts.next().unwrap().into()).to_json());
             continue;
         }
-        if matches!(op, "all" | "any" | "bounds") {
+        if matches!(op, "all" | "any" | "bounds" | "round") {
             let result = batch(op, &line[op.len()..]);
             println!("{}", result.as_deref().unwrap_or("null"));
             continue;

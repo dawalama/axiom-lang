@@ -88,7 +88,9 @@ Previewing never saves, requests approval or delivers files.
   identifies the input row and column. Row numbers exclude the header.
 - Select **Group rows** to group by up to three columns. Count rows alone
   or add Total, Average, Minimum and Maximum for one numeric column.
-  Average rounds to two decimal places with ties to even. Equal extrema
+  Values and results support 29 integer digits and 10 fractional digits.
+  Totals outside that range stop the step. Average rounds to two decimal
+  places with ties to even. Equal extrema
   use the first matching row. Sort by group name or any selected measure.
 
 ## Trace a missing column
@@ -312,7 +314,10 @@ Axiom checks All and Any over a list of predicate
 results and proves the first minimum and maximum positions for a nonempty
 list of ranks. It also bounds the preview window and determines whether
 another page exists. The host evaluates individual cell comparisons, assigns
-decimal ranks, groups rows and calculates totals and averages. Preview and
+decimal ranks, groups rows and sums values. For averages, the host divides
+the exact total into whole cents and a remainder. Axiom proves when to
+round up using the remainder, divisor and parity. The host applies the sign
+and formats the result. Preview and
 execution use the same [table operations](tableops.py).
 
 [leases.ax](leases.ax) checks eligibility, expiry, matching tickets, retry

@@ -330,6 +330,16 @@ fn swapped_source() -> Unit {
     return ();
 }
 
+fn source_position(columns: List[U64], name: U64) -> U64
+    ensures (result <= list_len(columns))
+    ensures (name != 0 or result == list_len(columns))
+    ensures (result == list_len(columns) or columns[result] == name)
+    ensures (name == 0 or all_indices(result, j, columns[j] != name))
+{
+    if (name == 0) { return list_len(columns); }
+    return column(columns, name);
+}
+
 // Resolve a complete step in declaration order. Width represents either a
 // derived output (name zero) or an absent input, distinguished by aligned.
 pub fn resolve(columns: List[U64], requested: List[U64]) -> List[U64]
@@ -348,7 +358,7 @@ pub fn resolve(columns: List[U64], requested: List[U64]) -> List[U64]
         decreases (list_len(requested) - i)
     {
         let name = requested[i];
-        let pos = if (name == 0) { list_len(columns) } else { column(columns, name) };
+        let pos = source_position(columns, name);
         positions = list_push(positions, pos);
         i = i + 1;
     }
@@ -369,5 +379,27 @@ fn repeated_binding() -> Unit {
     assert(positions[0] == 1 and positions[1] == 2);
     assert(positions[2] == 1 and positions[3] == 2);
     assert(not aligned(columns, names, positions));
+    return ();
+}
+
+// Round the magnitude of an exact quotient. Comparing the remainder with
+// its complement avoids overflow even when the denominator spans U64.
+pub fn round_up(remainder: U64, divisor: U64, odd: Bool) -> Bool
+    requires (remainder < divisor)
+    ensures (result == (remainder > divisor - remainder or
+        (remainder == divisor - remainder and odd)))
+{
+    let gap = divisor - remainder;
+    if (odd) { return remainder >= gap; }
+    return remainder > gap;
+}
+
+@test
+fn midpoint_rounding() -> Unit {
+    assert(not round_up(0, 1, true));
+    assert(not round_up(1, 2, false));
+    assert(round_up(1, 2, true));
+    assert(round_up(2, 3, false));
+    assert(not round_up(1, 3, true));
     return ();
 }

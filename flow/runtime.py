@@ -139,7 +139,7 @@ class Runtime:
         self.db.close()
 
     def table_batch(self, op, groups):
-        require(op in ("all", "any", "bounds"), "Unknown table operation")
+        require(op in ("all", "any", "bounds", "round"), "Unknown table operation")
         if not groups:
             return []
         raw = ";".join(" ".join(map(str, row)) for row in groups)
