@@ -437,6 +437,7 @@ struct Builder<'a> {
     unfold_depth: usize,
     pending: Vec<Diagnostic>,
     in_spec: bool,
+    in_index_predicate: bool,
     str_literals: BTreeMap<String, String>,
     loop_stack: Vec<LoopContext>,
     reported_float_specs: HashSet<NodeId>,
@@ -481,6 +482,7 @@ impl<'a> Builder<'a> {
             unfold_depth: 0,
             pending: Vec::new(),
             in_spec: false,
+            in_index_predicate: false,
             str_literals: BTreeMap::new(),
             loop_stack: Vec::new(),
             reported_float_specs: HashSet::new(),
@@ -1974,7 +1976,8 @@ impl<'a> Builder<'a> {
                     _ => "*",
                 };
                 let expr_smt = format!("({op_smt} {l} {r})");
-                if self.options.prove_overflow && !self.in_spec {
+                // Quantified offsets must be valid U64 values even in specifications.
+                if self.in_index_predicate || (self.options.prove_overflow && !self.in_spec) {
                     if let Some(bounds) = width.map(|w| Int(&expr_smt).fits(w).render()) {
                         self.obligation(
                             bounds,

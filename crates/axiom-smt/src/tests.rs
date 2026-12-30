@@ -2978,3 +2978,46 @@ fn model_inputs_retain_scalar_entry_values_and_raw_evidence() {
     );
     assert!(diag.solver_counterexample.is_some());
 }
+
+#[test]
+fn quantified_offsets_check_every_reachable_unsigned_operation() {
+    if skip_without_z3() {
+        return;
+    }
+    for predicate in [
+        "j - 1 == 0",
+        "j + 18446744073709551615 >= j",
+        "xs[j - 1] == 0",
+        "(j + 18446744073709551615) - j == 18446744073709551615",
+    ] {
+        for body in [
+            format!("{{return all_indices(2, j, {predicate});}}"),
+            format!("ensures (all_indices(2, j, {predicate})) {{return true;}}"),
+            format!("requires (all_indices(2, j, {predicate})) {{return true;}}"),
+        ] {
+            let src = format!("fn f(xs: List[U64]) -> Bool {body}");
+            let result = verify_source(&src);
+            assert!(
+                result.diagnostics.iter().any(|d| d.id == "AX-PROOF-006"),
+                "{src}: {:?}",
+                result.diagnostics
+            );
+        }
+    }
+    let good = verify_source(
+        "fn consecutive(xs: List[U64]) -> Bool
+        ensures (result == all_indices(list_len(xs), j, j == 0 or xs[j - 1] <= xs[j]))
+        {return all_indices(list_len(xs), j, j == 0 or xs[j - 1] <= xs[j]);}
+        fn empty() -> Bool ensures (result) {return all_indices(0, j, j - 1 == 0);}",
+    );
+    assert!(!good.has_errors(), "{:?}", good.diagnostics);
+    let bad = verify_source(
+        "fn f(xs: List[U64]) -> Bool {
+        return all_indices(list_len(xs), j, xs[j + 1] == xs[j]);}",
+    );
+    assert!(
+        bad.diagnostics.iter().any(|d| d.id == "AX-PROOF-005"),
+        "{:?}",
+        bad.diagnostics
+    );
+}

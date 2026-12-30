@@ -1,0 +1,36 @@
+// Remove [first, end) from a sequence of input IDs, preserving order.
+pub fn without_span(ids: List[U64], first: U64, end: U64) -> List[U64]
+    requires (first <= end and end <= list_len(ids))
+    ensures (list_len(result) == list_len(ids) - (end - first))
+    ensures (all_indices(list_len(result), j,
+        result[j] == ids[if (j < first) { j } else { j + (end - first) }]))
+{
+    let cut = end - first;
+    let n = list_len(ids) - cut;
+    let out: List[U64] = list_new();
+    let i: U64 = 0;
+    while (i < n)
+        invariant (i <= n and list_len(out) == i)
+        invariant (all_indices(i, j,
+            out[j] == ids[if (j < first) { j } else { j + cut }]))
+        decreases (n - i)
+    {
+        let source = if (i < first) { i } else { i + cut };
+        out = list_push(out, ids[source]);
+        i = i + 1;
+    }
+    return out;
+}
+
+@test
+fn preserve_order() -> Unit {
+    let ids: List[U64] = list_new();
+    ids = list_push(ids, 4);
+    ids = list_push(ids, 8);
+    ids = list_push(ids, 9);
+    let pair = without_span(ids, 1, 2);
+    assert(list_len(pair) == 2 and pair[0] == 4 and pair[1] == 9);
+    assert(all_indices(list_len(pair), j, j == 0 or pair[j - 1] < pair[j]));
+    assert(list_len(without_span(ids, 0, 3)) == 0);
+    return ();
+}

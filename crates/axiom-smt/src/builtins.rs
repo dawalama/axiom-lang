@@ -307,7 +307,10 @@ impl Builder<'_> {
                 );
                 let mark = self.assumptions.len();
                 self.assume(&range);
+                let previous = self.in_index_predicate;
+                self.in_index_predicate = true;
                 let predicate = self.translate(&args[2]).smt;
+                self.in_index_predicate = previous;
                 let facts = self.assumptions.split_off(mark + 1);
                 self.assumptions.truncate(mark);
                 if let Some(old) = saved {

@@ -1824,7 +1824,8 @@ impl<'a> BodyChecker<'a> {
             Some(Op::Field(base, _)) => matches!(base.kind, ExprKind::Ident { .. }),
             Some(Op::Paren(arg) | Op::Unary(UnOp::Not, arg)) => self.index_predicate_term(arg),
             Some(Op::Binary(op, _, a, b))
-                if op.is_comparison() || matches!(op, BinOp::And | BinOp::Or) =>
+                if op.is_comparison()
+                    || matches!(op, BinOp::And | BinOp::Or | BinOp::Add | BinOp::Sub) =>
             {
                 self.index_predicate_term(a) && self.index_predicate_term(b)
             }
@@ -1902,7 +1903,7 @@ impl<'a> BodyChecker<'a> {
                     if !self.index_predicate_term(expr) {
                         self.error(
                             "AX-TYPE-003",
-                            "all_indices supports U64 and Bool values, comparisons, Boolean operators, if, list_len and direct U64 list reads",
+                            "all_indices supports U64 and Bool values, addition, subtraction, comparisons, Boolean operators, if, list_len and direct U64 list reads",
                             expr.id,
                             expr.span,
                         );
@@ -2851,7 +2852,7 @@ fn area(s: Shape) -> F64 {
             ("n, j, j", "AX-TYPE-003"),
             ("true, j, true", "AX-TYPE-003"),
             ("n, j", "AX-TYPE-007"),
-            ("n, j, j + 1 > 0", "AX-TYPE-003"),
+            ("n, j, j * 2 > 0", "AX-TYPE-003"),
             ("n, j, ok(j)", "AX-TYPE-003"),
             ("n, j, all_indices(n, k, true)", "AX-TYPE-003"),
         ] {

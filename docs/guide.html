@@ -301,6 +301,10 @@ new=benchmarks/evolution-eval/step9_transformative_refactor.ax
 return 0;</code></pre>
       <p>The caller supplies any valid index <code>j</code>. When the check succeeds, the verifier uses the promise at that index to prove the subtraction cannot underflow. The contract adds no second scan.</p>
       <pre><code>./target/debug/axiomc audit --contracts examples/limits.ax</code></pre>
+      <h3>Compare neighboring values</h3>
+      <p>To check whether a list is sorted, compare each value with its predecessor. The first value has no predecessor, so the guard skips the subtraction at index zero.</p>
+      <pre><code>all_indices(list_len(xs), j, j == 0 or xs[j - 1] &lt;= xs[j])</code></pre>
+      <p>Every evaluated addition and subtraction in the predicate must fit <code>U64</code>. Axiom also checks each list access. The same rule lets <code>without_span</code> in <code>lib/reduce.ax</code> specify which elements remain after removing a range from a list of input IDs.</p>
       <h3>Can two answers satisfy the same contract?</h3>
       <pre><code>./target/debug/axiomc audit --contracts examples/04_median.ax --unique=median</code></pre>
       <p>For the same inputs and the same pure helper functions, the verifier tries to find two distinct results. Three “between” conditions pin down the median even when inputs tie. A range alone can allow several answers. When it does, <code>AX-SPEC-004</code> shows one input and two permitted results.</p>

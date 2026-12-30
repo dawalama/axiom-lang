@@ -83,6 +83,7 @@ directly. Generated guards have no editable source span.
   ```axiom
   enum State { Pending, Running, Done, Failed }
   ```
+- For sequence reduction, import `../lib/reduce.ax` from examples/. `without_span(ids, first, end)` removes [first, end) from List[U64] with first <= end <= list_len(ids). It preserves the order of all remaining IDs. The caller must replay the reduced input to check whether the failure persists.
 - Multi-file imports: `import "types.ax";`
 
 ### Source library: ranked selection
@@ -145,7 +146,7 @@ directly. Generated guards have no editable source span.
   For the first position at or above key, use `ensures (list_prefix_lt(xs, result, key))` then `ensures (result == list_len(xs) or xs[result] >= key)`. Maintain `invariant (list_prefix_lt(xs, i, key))` when scanning from zero. See examples/lower_bound.ax.
   For a maximum, `list_prefix_le(xs, list_len(xs), best)` proves an upper bound. Also prove best equals an input reading for nonempty xs. Prefix predicates scan up to end items in executable expressions. In contracts and invariants they add no runtime traversal.
   `all_indices(end, j, predicate)` returns Bool. It is true iff predicate holds for every U64 j in [0, end). True for end == 0. Use a fresh identifier j scoped to predicate. It cannot shadow an existing binding or use result or self. end is U64 and predicate is Bool.
-  Both expressions support U64 and Bool literals, variables, scalar fields of named values, comparisons, and/or/not, if expressions, list_len on a named list and indexed reads of named List[U64] values. No arithmetic, user calls or nested all_indices. Prove bounds for every evaluated read. Use short-circuit guards where needed.
+  Both expressions support U64 and Bool literals, variables, scalar fields of named values, comparisons, and/or/not, if expressions, list_len on a named list and indexed reads of named List[U64] values. The predicate supports U64 addition and subtraction. Every evaluated intermediate must fit U64, even in specifications. Guard offsets, e.g. `all_indices(list_len(xs), j, j == 0 or xs[j - 1] <= xs[j])`. No multiplication, division, remainder, user calls or nested all_indices. Prove bounds for every evaluated read. Use short-circuit guards where needed.
   For equal-length lists, use `ensures (result == all_indices(list_len(xs), j, xs[j] <= limits[j]))` and `invariant (all_indices(i, j, xs[j] <= limits[j]))` over the checked prefix. See examples/limits.ax. Executable all_indices stops at the first false predicate. Contracts and invariants add no runtime scan. Solver timeouts are inconclusive.
 - Maps (SMT array theory): `map_new() -> Map[K, V]`, `map_insert(m: Map[K, V], k: K, v: V) -> Map[K, V]`,
   `map_get(m: Map[K, V], k: K) -> Option[V]`, `map_contains(m: Map[K, V], k: K) -> Bool`,
