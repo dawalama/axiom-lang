@@ -186,7 +186,11 @@ printf '%s\n' '[["let item:", "let stock:"], ["id, item);", "id, stock);"]]' |
       <p>Read the first error and find the condition the compiler could not prove. If you see a counterexample, trace those inputs through the function. Check the intended rule before changing the code.</p>
       <details>
         <summary>How do I replay a failure with a record input?</summary>
-        <p>Look for <strong>Model inputs</strong>. In this example, pass <code>11495</code> as <code>cost</code> and rebuild the record <code>s</code> with all five fields.</p>
+        <p>For a failed postcondition, ask the compiler for a test you can keep while you edit the function.</p>
+        <pre><code>axiomc check order.ax --profile=verified-release --format=json --replay-test</code></pre>
+        <p>The check still exits with an error. If <code>replay_test.status</code> is <code>generated</code>, copy the decoded <code>replay_test.source</code> into a working copy of the program. The test checks the original preconditions, calls the function with the solver’s inputs and asserts the original failing clause.</p>
+        <p>On trusted code, run <code>axiomc test order.ax --no-proofs</code> to observe the behavior while the proof is failing. This runs every test in the file. Inspect any failure to see whether the inputs, the call or the final assertion failed. After a repair, run <code>axiomc test order.ax --profile=verified-release</code> to check all inputs covered by the contracts and run the tests.</p>
+        <p>If the test is unavailable, look for <strong>Model inputs</strong>. In this example, pass <code>11495</code> as <code>cost</code> and rebuild the record <code>s</code> with all five fields.</p>
         <pre><code>{
   "cost": 11495,
   "s": {

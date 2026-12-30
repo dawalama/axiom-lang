@@ -14,6 +14,7 @@ use axiom_ast::{Diagnostic, Program, Severity};
 use axiom_types::CheckedProgram;
 
 mod edit;
+mod replay;
 mod review;
 mod viz;
 
@@ -37,7 +38,7 @@ const HELP: &str = "\
 axiomc - the Axiom compiler
 
 Usage:
-  axiomc check <file.ax> [--profile=dev|verified-release] [--compat-base <old.ax>] [--format=json|agent] [--no-proofs] [--strict-termination] [--prove-overflow] [--timeout-ms N]
+  axiomc check <file.ax> [--profile=dev|verified-release] [--compat-base <old.ax>] [--format=json|agent] [--replay-test] [--no-proofs] [--strict-termination] [--prove-overflow] [--timeout-ms N]
   axiomc check-compat <old.ax> <new.ax> [--format=json] [--timeout-ms N]
   axiomc review <file.ax> --base <approved.ax> [--unique=FUNCTION] [--explain-survivors] [--format=json]
   axiomc diff <old.ax> <new.ax> [--format=json] [--timeout-ms N]
@@ -102,6 +103,7 @@ struct Flags {
     file: Option<PathBuf>,
     format_json: bool,
     agent: bool,
+    replay_test: bool,
     no_proofs: bool,
     strict_termination: bool,
     prove_overflow: bool,
@@ -145,6 +147,9 @@ fn parse_flags(args: &[String], command: &str) -> Result<Flags, String> {
                 if !flags.format_json && value != "human" {
                     return Err(format!("unknown format `{value}` for `{command}`"));
                 }
+            }
+            "--replay-test" if command == "check" && inline_value.is_none() => {
+                flags.replay_test = true
             }
             "--no-proofs" | "--skip-proofs" => flags.no_proofs = true,
             "--strict-termination" => flags.strict_termination = true,
@@ -205,6 +210,9 @@ fn parse_flags(args: &[String], command: &str) -> Result<Flags, String> {
         }
         flags.prove_overflow = true;
         flags.strict_termination = true;
+    }
+    if flags.replay_test && (!flags.format_json || flags.no_proofs) {
+        return Err("--replay-test requires proofs and --format=json or --format=agent".into());
     }
     Ok(flags)
 }
@@ -406,7 +414,7 @@ fn check_program_with_proofs(
 }
 
 fn report(outcome: &CheckOutcome, file: &str, format_json: bool) {
-    emit(outcome, file, format_json, false, None, None);
+    emit(outcome, file, format_json, false, None, None, None);
 }
 
 // Rendering happens after checking. Never use a diagnostic sample to decide the verdict.
@@ -460,6 +468,7 @@ fn emit(
     format_json: bool,
     agent: bool,
     program: Option<&Program>,
+    replay: Option<serde_json::Value>,
     contract_audit: Option<ContractAudit<'_>>,
 ) {
     if format_json {
@@ -542,6 +551,9 @@ fn emit(
                 "not_checked": not_checked,
             },
         });
+        if let Some(case) = replay {
+            value["replay_test"] = case;
+        }
         if let Some(ContractAudit { unique }) = contract_audit {
             value["audit"] = serde_json::json!({"mode":"contracts","unique":unique});
         }
@@ -622,7 +634,15 @@ fn cmd_check(args: &[String]) -> i32 {
                 checked: None,
                 expr_types: None,
             };
-            emit(&outcome, &file, flags.format_json, flags.agent, None, None);
+            emit(
+                &outcome,
+                &file,
+                flags.format_json,
+                flags.agent,
+                None,
+                flags.replay_test.then(replay::unavailable),
+                None,
+            );
             return 1;
         }
     };
@@ -641,6 +661,9 @@ fn cmd_check(args: &[String]) -> i32 {
         flags.format_json,
         flags.agent,
         Some(&program),
+        flags
+            .replay_test
+            .then(|| replay::generate(&program, &outcome)),
         None,
     );
     if outcome.has_errors() {
@@ -2916,6 +2939,7 @@ fn cmd_audit(args: &[String]) -> i32 {
                 format_json,
                 false,
                 None,
+                None,
                 Some(ContractAudit { unique }),
             );
             return 1;
@@ -2938,6 +2962,7 @@ fn cmd_audit(args: &[String]) -> i32 {
             format_json,
             false,
             Some(&program),
+            None,
             Some(ContractAudit { unique }),
         );
         return i32::from(outcome.has_errors());
