@@ -170,7 +170,6 @@ class Runtime:
             "fields",
             "window",
             "controls",
-            "bind",
             "difference",
             "project",
             "thresholds",

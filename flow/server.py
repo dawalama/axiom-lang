@@ -88,9 +88,9 @@ def inspect_columns(runtime, graph, csv):
             elif cfg is not None:
                 source = parents[0]
                 origins[key] = origins[source] if spec["activity"] == "filter" else key
-                outputs[key], _ = tableops.bind(
+                outputs[key] = tableops.bind(
                     runtime, spec["activity"], cfg, outputs[source]
-                )
+                ).schema()
         except ValueError as exc:
             issues[key] = dict(cause=key, message=str(exc))
             if isinstance(exc, tableops.MissingColumn):

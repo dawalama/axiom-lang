@@ -1,5 +1,6 @@
 """Table activities shared by the draft preview and the durable worker."""
 
+from dataclasses import dataclass
 from datetime import date
 import re
 from decimal import Decimal, InvalidOperation, localcontext
@@ -166,45 +167,42 @@ class MissingColumn(ValueError):
     pass
 
 
+def signature(source):
+    labels = source.get("units", {})
+    return tuple((name, labels.get(name)) for name in source["columns"])
+
+
+@dataclass(frozen=True)
+class Plan:
+    inputs: tuple[tuple[str, str | None], ...]
+    columns: tuple[str, ...]
+    units: tuple[tuple[str, str], ...]
+
+    def schema(self):
+        result = dict(columns=list(self.columns))
+        if self.units:
+            result["units"] = dict(self.units)
+        return result
+
+
+@dataclass(frozen=True)
+class FilterPlan(Plan):
+    mode: str
+    tests: tuple[tuple[int, str, str | Decimal | date, bool], ...]
+
+
+@dataclass(frozen=True)
+class SummaryPlan(Plan):
+    keys: tuple[int, ...]
+    field: int | None
+    amount: str | None
+    metrics: tuple[str, ...]
+    sort: str
+    desc: bool
+
+
 def bind(runtime, kind, cfg, source):
-    """Return the output schema and input positions without evaluating rows."""
-    columns = source["columns"]
-    if kind == "filter":
-        needed = [name for name, *_ in cfg[1]]
-        output = columns
-    else:
-        groups, metrics, amount, _, _ = cfg
-        needed = groups + ([] if metrics == ["Count"] else [amount])
-        output = groups + metrics
-    # Intern names in one namespace. Only integers cross the line protocol.
-    symbols = {}
-    ids = [symbols.setdefault(name, len(symbols) + 1) for name in columns + needed]
-    width = len(columns)
-    first, positions = runtime.table_query("bind", [width, *ids])
-    require(
-        type(first) is int
-        and 0 <= first <= len(needed)
-        and isinstance(positions, list)
-        and len(positions) == len(needed),
-        "Invalid column mapping",
-    )
-    if first < len(needed):
-        raise MissingColumn(f"Missing column “{needed[first]}”.")
-    require(
-        all(
-            type(i) is int and 0 <= i < width and columns[i] == name
-            for i, name in zip(positions, needed, strict=True)
-        ),
-        "Invalid column mapping",
-    )
-    units = project(runtime, kind, cfg, source, positions, output, symbols)
-    schema = dict(columns=output)
-    if units:
-        schema["units"] = units
-    return schema, positions
-
-
-def project(runtime, kind, cfg, source, positions, output, names):
+    """Bind names once. Only checked sources may reach the row evaluator."""
     columns = source["columns"]
     width = len(columns)
     inherited = source.get("units", {})
@@ -214,55 +212,54 @@ def project(runtime, kind, cfg, source, positions, output, names):
         return symbols.setdefault(label, len(symbols))
 
     ids = [symbol(inherited.get(name)) for name in columns]
-    # Encode the declared names independently of the worker’s position plan.
-    header = [names[name] for name in columns]
     if kind == "filter":
-        checks = [
-            (pos, name, unit)
-            for pos, (name, _, value, _, unit) in zip(positions, cfg[1], strict=True)
-            if isinstance(value, Decimal)
+        mode, rules = cfg
+        output = columns
+        origins = columns
+        requested = [r[0] for r in rules]
+        args = [
+            symbol(unit) if isinstance(value, Decimal) else "-"
+            for _, _, value, _, unit in rules
         ]
-        pairs = [v for pos, _, label in checks for v in (pos, symbol(label))]
-        requested = [names[name] for _, name, _ in checks]
-        decision = runtime.table_query(
-            "thresholds", [width, *ids, *pairs, "|", *header, *requested]
-        )
-        require(isinstance(decision, dict), "Invalid threshold decision")
-        first = decision.get("first")
+        op = "thresholds"
+    else:
+        groups, metrics, amount, sort, desc = cfg
+        output = groups + metrics
+        requested = groups + [None if m == "Count" else amount for m in metrics]
+        origins = requested
+        args = [len(groups), *metrics]
+        op = "project"
+
+    # Names and units have separate symbol tables. Only Count has no source.
+    names = {None: 0}
+    bindings = [names.setdefault(name, len(names)) for name in columns + requested]
+    decision = runtime.table_query(op, [width, *ids, *args, "|", *bindings])
+    require(isinstance(decision, dict), "Invalid unit projection")
+    if "missing" in decision:
+        i = decision["missing"]
         require(
-            type(first) is int and 0 <= first <= len(checks),
+            type(i) is int
+            and 0 <= i < len(requested)
+            and requested[i] is not None
+            and requested[i] not in columns,
+            "Invalid column mapping",
+        )
+        raise MissingColumn(f"Missing column “{requested[i]}”.")
+    if "conflict" in decision:
+        i = decision["conflict"]
+        require(
+            kind == "filter" and type(i) is int and 0 <= i < len(rules),
             "Invalid threshold decision",
         )
-        if first < len(checks):
-            _, name, expected = checks[first]
-            actual = inherited.get(name)
-            old = f"“{expected}”" if expected else "no unit"
-            new = f"“{actual}”" if actual else "no unit"
-            raise ValueError(
-                f"“{name}” filter uses {old}, but its input has {new}. Re-enter the filter value."
-            )
-        projected = decision.get("units")
-        origins = columns
-    else:
-        groups, metrics, amount, _, _ = cfg
-        origins = groups + [None if m == "Count" else amount for m in metrics]
-        requested = [names[name] if name is not None else 0 for name in origins]
-        keys = positions[: len(groups)]
-        amount_pos = positions[-1] if len(positions) > len(groups) else width
-        projected = runtime.table_query(
-            "project",
-            [
-                width,
-                *ids,
-                amount_pos,
-                len(keys),
-                *keys,
-                *metrics,
-                "|",
-                *header,
-                *requested,
-            ],
+        name, _, _, _, expected = rules[i]
+        actual = inherited.get(name)
+        old = f"“{expected}”" if expected else "no unit"
+        new = f"“{actual}”" if actual else "no unit"
+        raise ValueError(
+            f"“{name}” filter uses {old}, but its input has {new}. Re-enter the filter value."
         )
+
+    projected = decision.get("units")
     labels = list(symbols)
     require(
         isinstance(projected, list)
@@ -273,46 +270,83 @@ def project(runtime, kind, cfg, source, positions, output, names):
         ),
         "Invalid unit projection",
     )
-    return {name: labels[v] for name, v in zip(output, projected, strict=True) if v}
+    positions = decision.get("sources")
+    require(
+        isinstance(positions, list)
+        and len(positions) == len(requested)
+        and all(
+            type(i) is int
+            and (i == width if name is None else 0 <= i < width and columns[i] == name)
+            for i, name in zip(positions, requested, strict=True)
+        ),
+        "Invalid column mapping",
+    )
+
+    units = tuple(
+        (name, labels[v]) for name, v in zip(output, projected, strict=True) if v
+    )
+    if kind == "filter":
+        require(
+            all(
+                not isinstance(value, Decimal) or inherited.get(name) == unit
+                for name, _, value, _, unit in rules
+            ),
+            "Invalid threshold decision",
+        )
+        tests = tuple(
+            (i, op, val, match)
+            for i, (_, op, val, match, _) in zip(positions, rules, strict=True)
+        )
+        return FilterPlan(signature(source), tuple(output), units, mode, tests)
+    keys = tuple(positions[: len(groups)])
+    field = next((i for i in positions[len(groups) :] if i != width), None)
+    return SummaryPlan(
+        signature(source),
+        tuple(output),
+        units,
+        keys,
+        field,
+        amount if field is not None else None,
+        tuple(metrics),
+        sort,
+        desc,
+    )
 
 
 def transform(runtime, kind, c, source):
-    columns, rows = source["columns"], source["rows"]
-    cfg = settings(runtime, kind, c)
-    schema, positions = bind(runtime, kind, cfg, source)
-    if kind == "filter":
-        mode, rules = cfg
-        tests = [
-            (i, op, val, match)
-            for i, (_, op, val, match, _) in zip(positions, rules, strict=True)
-        ]
+    plan = bind(runtime, kind, settings(runtime, kind, c), source)
+    return evaluate(runtime, plan, source)
+
+
+def evaluate(runtime, plan, source):
+    require(signature(source) == plan.inputs, "Input schema changed. Rebind this step.")
+    rows = source["rows"]
+    schema = plan.schema()
+    if isinstance(plan, FilterPlan):
         flags = []
         for pos, row in enumerate(rows, 1):
             bits = []
-            for i, op, val, match in tests:
+            for i, op, val, match in plan.tests:
                 try:
                     bits.append(int(compare(row[i], op, val, match)))
                 except ValueError as exc:
                     raise ValueError(
-                        f"Input row {pos}, column “{columns[i]}”. {exc}"
+                        f"Input row {pos}, column “{plan.columns[i]}”. {exc}"
                     ) from exc
             flags.append(bits)
-        decisions = runtime.table_batch(mode, flags)
+        decisions = runtime.table_batch(plan.mode, flags)
         kept = [row for row, keep in zip(rows, decisions, strict=True) if keep]
         return dict(schema, rows=kept)
 
-    groups, metrics, _, sort, desc = cfg
-    keys = positions[: len(groups)]
-    field = None if metrics == ["Count"] else positions[-1]
+    keys, field, metrics = plan.keys, plan.field, plan.metrics
+    sort, desc = plan.sort, plan.desc
     buckets = {}
     for pos, row in enumerate(rows, 1):
         group = tuple(row[i] for i in keys)
         try:
             value = decimal(row[field]) if field is not None else Decimal(0)
         except ValueError as exc:
-            raise ValueError(
-                f"Input row {pos}, column “{columns[field]}”. {exc}"
-            ) from exc
+            raise ValueError(f"Input row {pos}, column “{plan.amount}”. {exc}") from exc
         buckets.setdefault(group, []).append(value)
     ordered = sorted(buckets.items())
     inputs = []
@@ -344,7 +378,7 @@ def transform(runtime, kind, c, source):
                 ]
             )
     if sort:
-        pos = len(groups) + metrics.index(sort)
+        pos = plan.columns.index(sort)
         output.sort(key=lambda r: Decimal(r[pos]), reverse=desc)
     elif desc:
         output.reverse()

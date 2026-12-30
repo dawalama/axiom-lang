@@ -329,3 +329,45 @@ fn swapped_source() -> Unit {
     assert(not aligned(columns, requested, bad));
     return ();
 }
+
+// Resolve a complete step in declaration order. Width represents either a
+// derived output (name zero) or an absent input, distinguished by aligned.
+pub fn resolve(columns: List[U64], requested: List[U64]) -> List[U64]
+    ensures (list_len(result) == list_len(requested))
+    ensures (list_prefix_le(result, list_len(result), list_len(columns)))
+    ensures (all_indices(list_len(result), j, result[j] == list_len(columns) or
+        (requested[j] != 0 and columns[result[j]] == requested[j])))
+{
+    let positions: List[U64] = list_new();
+    let i: U64 = 0;
+    while (i < list_len(requested))
+        invariant (i <= list_len(requested) and list_len(positions) == i)
+        invariant (list_prefix_le(positions, i, list_len(columns)))
+        invariant (all_indices(i, j, positions[j] == list_len(columns) or
+            (requested[j] != 0 and columns[positions[j]] == requested[j])))
+        decreases (list_len(requested) - i)
+    {
+        let name = requested[i];
+        let pos = if (name == 0) { list_len(columns) } else { column(columns, name) };
+        positions = list_push(positions, pos);
+        i = i + 1;
+    }
+    return positions;
+}
+
+@test
+fn repeated_binding() -> Unit {
+    let columns: List[U64] = list_new();
+    columns = list_push(columns, 4);
+    columns = list_push(columns, 7);
+    let names: List[U64] = list_new();
+    names = list_push(names, 7);
+    names = list_push(names, 0);
+    names = list_push(names, 7);
+    names = list_push(names, 9);
+    let positions = resolve(columns, names);
+    assert(positions[0] == 1 and positions[1] == 2);
+    assert(positions[2] == 1 and positions[3] == 2);
+    assert(not aligned(columns, names, positions));
+    return ();
+}

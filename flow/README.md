@@ -289,21 +289,23 @@ They do not authenticate a reviewer.
 ## What the proof covers
 
 [tables.ax](tables.ax) checks which operators and fields each comparison type permits.
-The editor and worker use the same decisions. Axiom verifies the first
-matching column position and the first missing requirement. The host maps
-names to symbols and propagates each step’s output columns through the graph.
+Flow sends the input and requested column names to Axiom as symbols.
+Axiom resolves the requests in order and checks each position against
+the requested name. Count has no source column. A missing input stops
+the step before any rows are processed.
 
-Flow sends both the requested column names as symbols and the positions
-the worker plans to use. Axiom checks that each position resolves to the
-requested name. This catches a swapped source even when both columns
-have the same unit. Count has no source column.
+Each filter or summary uses one immutable plan for its output schema
+and row calculations. The plan records the checked positions and units.
+Changing column order or units invalidates it. For example, a price
+total and its USD label use the same source even if another numeric
+column sits next to price.
 
 For unit checks, Axiom finds the first conflicting label. It proves that
 a summary preserves units on grouping keys, totals, averages and extrema,
 and leaves counts unitless. A filter returns the same units in the same
 order when every numeric threshold matches. Otherwise it identifies the
 first conflict and returns no units. The host reads labels, assigns symbols,
-supplies column positions and metric names, and connects the steps.
+supplies metric names, validates the returned plan and connects the steps.
 These guarantees depend on those inputs being accurate.
 
 Axiom checks All and Any over a list of predicate

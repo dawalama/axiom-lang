@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 from runtime import Runtime
 from server import Workspace
-from tableops import transform
+from tableops import bind, evaluate, settings, transform
 
 
 class Tables(unittest.TestCase):
@@ -103,10 +103,10 @@ class Tables(unittest.TestCase):
         query = self.r.table_query
 
         def redirect(op, values):
+            reply = query(op, values)
             if op in ("project", "thresholds"):
-                values = values.copy()
-                values[values[0] + 1] = 1
-            return query(op, values)
+                reply["sources"][-1] = 1
+            return reply
 
         for unit in ["km", "USD"]:
             source = dict(
@@ -132,8 +132,27 @@ class Tables(unittest.TestCase):
                         ),
                     ),
                 ]:
-                    with self.assertRaisesRegex(ValueError, "Invalid table decision"):
+                    with self.assertRaisesRegex(ValueError, "Invalid column mapping"):
                         transform(self.r, kind, config, source)
+
+    def test_missing_threshold_constraint_cannot_authorize_rows(self):
+        source = dict(columns=["price"], units={"price": "USD"}, rows=[["100"]])
+        cfg = dict(
+            rules=[
+                dict(column="price", op="gte", type="number", value="10", unit="cents")
+            ]
+        )
+        query = self.r.table_query
+
+        def drop_constraint(op, values):
+            if op == "thresholds":
+                values = values.copy()
+                values[2] = "-"
+            return query(op, values)
+
+        with patch.object(self.r, "table_query", side_effect=drop_constraint):
+            with self.assertRaisesRegex(ValueError, "Invalid threshold decision"):
+                transform(self.r, "filter", cfg, source)
 
     def test_valid_symbol_for_wrong_unit_is_rejected(self):
         source = dict(
@@ -146,7 +165,7 @@ class Tables(unittest.TestCase):
         def wrong_label(op, values):
             reply = query(op, values)
             if op == "project":
-                reply[-1] = 2
+                reply["units"][-1] = 2
             return reply
 
         with patch.object(self.r, "table_query", side_effect=wrong_label):
@@ -157,34 +176,69 @@ class Tables(unittest.TestCase):
 
     def test_schema_worker_rejects_invalid_requests(self):
         for op, values in [
-            ("project", [1, 2, 1, 1, 0, "Total"]),
-            ("project", [1, 2, 0, 1, 1, "Count"]),
-            ("project", [1, 2, 0, 1, 0, "Unknown"]),
-            ("project", [1, 2, 0, 1, 0]),
-            ("thresholds", [1, 2, 0]),
-            ("thresholds", [1, 2, 1, 2]),
+            ("project", [1, 2, 1, "Total", "|", 1, 1, 0]),
+            ("project", [1, 2, 1, "Count", "|", 1, 1, 1]),
+            ("project", [1, 2, 1, "Unknown", "|", 1, 1, 1]),
+            ("project", [1, 2, 1, "|", 1, 1]),
+            ("project", [2, 1, 1, 1, "Total", "Average", "|", 1, 2, 1, 1, 2]),
+            ("thresholds", [1, 2, "|", 1, 1]),
+            ("thresholds", [1, 2, 1, 2, "|", 1, 1]),
         ]:
             with self.assertRaisesRegex(ValueError, "Invalid table decision"):
-                self.r.table_query(
-                    op,
-                    [*values, "|", 1, 1, 1]
-                    if op == "project"
-                    else [*values, "|", 1, 1],
-                )
+                self.r.table_query(op, values)
         self.assertEqual(
             self.r.table_query(
-                "project", [1, 2, 0, 1, 0, "Count", "Average", "|", 1, 1, 0, 1]
+                "project", [1, 2, 1, "Count", "Average", "|", 1, 1, 0, 1]
             ),
-            [2, 0, 2],
+            dict(sources=[0, 1, 0], units=[2, 0, 2]),
         )
+
+    def test_row_evaluator_uses_frozen_bindings(self):
+        source = dict(
+            columns=["price", "distance", "route"],
+            units={"price": "USD", "distance": "km"},
+            rows=[["2", "4", "A"], ["5", "4", "A"]],
+        )
+        cfg = settings(self.r, "summary", dict(group="route", amount="price"))
+        query = self.r.table_query
+        replies = []
+
+        def capture(op, values):
+            reply = query(op, values)
+            replies.append(reply)
+            return reply
+
+        with patch.object(self.r, "table_query", side_effect=capture):
+            plan = bind(self.r, "summary", cfg, source)
+        self.assertEqual(len(replies), 1)
+        replies[0]["sources"][-1] = 1
+        replies[0]["units"][-1] = 2
+        cfg[0][0] = "distance"
+        cfg[1].reverse()
+        with self.assertRaises(AttributeError):
+            plan.field = 1
+        self.assertEqual(
+            evaluate(self.r, plan, source),
+            dict(
+                columns=["route", "Count", "Total"],
+                units={"Total": "USD"},
+                rows=[["A", "2", "7"]],
+            ),
+        )
+        for changed in [
+            dict(source, columns=["distance", "price", "route"]),
+            dict(source, units={"price": "cents"}),
+        ]:
+            with self.assertRaisesRegex(ValueError, "Input schema changed"):
+                evaluate(self.r, plan, changed)
 
     def test_missing_schema_evidence_blocks_inspection_and_run(self):
         flow = self.w.library()["unit_example"]
         query = self.r.table_query
         for target, broken in [
             ("thresholds", {"first": 0}),
-            ("project", [0, 0]),
-            ("project", [0, 0, 99]),
+            ("project", {"units": [0, 0]}),
+            ("project", {"units": [0, 0, 99]}),
         ]:
 
             def reply(op, values):
@@ -204,12 +258,13 @@ class Tables(unittest.TestCase):
                 first = next(
                     (i for i, (p, v) in enumerate(checks) if labels[p] != v), 3
                 )
-                pairs = [v for pair in checks for v in pair]
                 self.assertEqual(
                     self.r.table_query(
-                        "thresholds", [3, *labels, *pairs, "|", 1, 2, 3, 3, 1, 3]
+                        "thresholds", [3, *labels, *expected, "|", 1, 2, 3, 3, 1, 3]
                     ),
-                    dict(first=first, units=list(labels) if first == 3 else []),
+                    dict(sources=[2, 0, 2], units=list(labels))
+                    if first == 3
+                    else dict(conflict=first),
                 )
 
     def test_first_difference(self):

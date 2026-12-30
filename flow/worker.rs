@@ -42,8 +42,6 @@ fn schema(line: &str) -> Option<String> {
     if units.len() != width {
         return None;
     }
-    // Check the actual positions against the original named requirements
-    // after expanding the metric sources, before projecting any units.
     let mut columns = names
         .split_whitespace()
         .map(str::parse::<u64>)
@@ -53,48 +51,61 @@ fn schema(line: &str) -> Option<String> {
         return None;
     }
     let requested = columns.split_off(width);
-    if columns.contains(&0) {
+    if columns.contains(&0) || requested.is_empty() {
         return None;
     }
-    let check = |sources: &[u64]| {
-        tables::aligned_checked(columns, requested, sources.to_vec())
-            .ok()?
-            .then_some(())
-    };
+    let positions = tables::resolve(columns.clone(), requested.clone());
+    if !tables::aligned_checked(columns, requested.clone(), positions.clone()).ok()? {
+        let missing = positions
+            .iter()
+            .zip(&requested)
+            .position(|(&p, &name)| p == width as u64 && name != 0)?;
+        return Some(format!(r#"{{"missing":{missing}}}"#));
+    }
     if op == "thresholds" {
-        let mut positions = Vec::new();
         let mut expected = Vec::new();
-        while let Some(index) = parts.next() {
-            positions.push(index.parse().ok()?);
-            expected.push(parts.next()?.parse().ok()?);
+        for &pos in &positions {
+            let value = parts.next()?;
+            // Text, date and blank checks impose no unit constraint.
+            let actual = *units.get(pos as usize)?;
+            expected.push(if value == "-" {
+                actual
+            } else {
+                value.parse().ok()?
+            });
         }
-        check(&positions)?;
-        return Some(
-            tables::filter_schema_checked(units, positions, expected)
-                .ok()?
-                .to_json(),
-        );
+        if parts.next().is_some() {
+            return None;
+        }
+        let result = tables::filter_schema_checked(units, positions.clone(), expected).ok()?;
+        if result.first < positions.len() as u64 {
+            return Some(format!(r#"{{"conflict":{}}}"#, result.first));
+        }
+        return Some(format!(
+            r#"{{"sources":{positions:?},"units":{:?}}}"#,
+            result.units
+        ));
     }
-    let amount = parts.next()?.parse().ok()?;
     let keys = parts.next()?.parse::<usize>().ok()?;
-    let mut sources = parts
-        .by_ref()
-        .take(keys)
-        .map(str::parse::<u64>)
-        .collect::<Result<Vec<_>, _>>()
-        .ok()?;
-    if sources.len() != keys || sources.iter().any(|&k| k >= width as u64) {
+    if keys == 0 || keys >= positions.len() || requested[..keys].contains(&0) {
         return None;
     }
-    for metric in parts {
-        sources.push(tables::metric_source_checked(metric.into(), amount, width as u64).ok()?);
+    let mut amount = None;
+    for &pos in &positions[keys..] {
+        let metric = parts.next()?;
+        let source = tables::metric_source_checked(metric.into(), pos, width as u64).ok()?;
+        if source != pos {
+            return None;
+        }
+        if source != width as u64 && *amount.get_or_insert(source) != source {
+            return None;
+        }
     }
-    if sources.len() == keys {
+    if parts.next().is_some() {
         return None;
     }
-    check(&sources)?;
-    let result = tables::project_units_checked(units, sources).ok()?;
-    Some(format!("{result:?}"))
+    let result = tables::project_units_checked(units, positions.clone()).ok()?;
+    Some(format!(r#"{{"sources":{positions:?},"units":{result:?}}}"#))
 }
 
 fn main() {
@@ -115,19 +126,6 @@ fn main() {
             let mut ids = parts.map(|v| v.parse::<u64>().unwrap());
             let expected = ids.next().unwrap();
             println!("{}", tables::first_difference(ids.collect(), expected));
-            continue;
-        }
-        if op == "bind" {
-            let width = parts.next().unwrap().parse::<usize>().unwrap();
-            let mut ids = parts.map(|v| v.parse::<u64>().unwrap());
-            let columns: Vec<_> = ids.by_ref().take(width).collect();
-            let positions: Vec<_> = ids
-                .map(|name| tables::column(columns.clone(), name))
-                .collect();
-            match tables::missing_checked(positions.clone(), width as u64) {
-                Ok(first) => println!("[{first},{positions:?}]"),
-                Err(_) => println!("null"),
-            }
             continue;
         }
         if op == "window" {
