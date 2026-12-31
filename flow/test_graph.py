@@ -69,6 +69,16 @@ class GraphTests(unittest.TestCase):
             self.r.db.execute("SELECT count(*) FROM history").fetchone()[0], 0
         )
 
+    def test_replanning_preserves_each_assigned_state(self):
+        assigned = ("ready", "waiting", "done", "skipped", "running", "failed")
+        graph = [dict(id="start", activity="job")] + [
+            dict(id=name, activity="job", after=["start"]) for name in assigned
+        ]
+        states = {name: dict(status=name) for name in assigned}
+        for parent in ("running", "done", "skipped"):
+            states["start"] = dict(status=parent)
+            self.assertEqual(self.r.resolve(graph, states)[0], [parent, *assigned])
+
     def test_join_states(self):
         graph = [dict(id=i, activity="job") for i in "ab"] + [
             dict(id="c", activity="job", after=["a", "b"])

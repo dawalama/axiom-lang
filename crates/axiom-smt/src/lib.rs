@@ -1675,9 +1675,13 @@ impl<'a> Builder<'a> {
                         // (e.g. U64 >= 0) and any refinement predicate. Emit
                         // unconditional bounds into `decls` so short-circuit
                         // `and`/`or` scoping cannot discard them.
-                        if let Some(width) = self.checked.resolve_named(&term.ty).integer() {
-                            let bounds = Int(&term.smt).fits(width).render();
-                            self.decls.push(format!("(assert {bounds})"));
+                        // In all_indices the index is local. Keep its bounds
+                        // with the quantified facts collected by assume_bounds.
+                        if !self.in_index_predicate {
+                            if let Some(width) = self.checked.resolve_named(&term.ty).integer() {
+                                let bounds = Int(&term.smt).fits(width).render();
+                                self.decls.push(format!("(assert {bounds})"));
+                            }
                         }
                         self.assume_bounds(&term);
                         self.assume_refinement(&term);
@@ -1761,8 +1765,12 @@ impl<'a> Builder<'a> {
                 );
                 // A free placeholder here would share one value across every
                 // bound index in all_indices, even on a nonuniform list.
-                if matches!(kind, IndexKind::List) && matches!(ty, Type::U64 | Type::Bool) {
-                    self.scalar_list_read(&base_term, &index_term, ty)
+                let record = matches!(self.checked.resolve_named(&ty),
+                    Type::Named(name) if self.checked.structs.contains_key(&name));
+                if matches!(kind, IndexKind::List)
+                    && (record || matches!(ty, Type::U64 | Type::Bool))
+                {
+                    self.list_read(&base_term, &index_term, ty)
                 } else {
                     self.opaque(&ty, "index")
                 }

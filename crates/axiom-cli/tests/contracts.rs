@@ -444,3 +444,48 @@ pub fn selected(i: U64) -> Bool
         );
     }
 }
+
+#[test]
+fn planner_preserves_existing_states_across_helper_edits() {
+    let revision = include_str!("../../../flow/revision.ax").replace(
+        "import \"leases.ax\";",
+        include_str!("../../../flow/leases.ax"),
+    );
+    let graph =
+        include_str!("../../../flow/graph.ax").replace("import \"revision.ax\";", &revision);
+    let caller = r#"
+fn still_done(g: Graph, i: U64) -> Bool
+    requires (i < list_len(g.nodes) and g.nodes[i].state == 3)
+    ensures (result)
+{
+    let p = plan(g);
+    return list_len(p.states) == 0 or p.states[i] == 3;
+}
+"#;
+    let flags = ["audit", "--contracts"];
+    audit(&format!("{graph}{caller}"), &flags, true);
+    // A changed expression helper has its own consistent new contract.
+    // The planner must still reject resetting completed work to ready.
+    let reset = graph.replacen("{ state }", "{ if (state == 3) { 1 } else { state } }", 1);
+    let fail = audit(&reset, &flags, false);
+    assert!(
+        fail["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["id"] == "AX-PROOF-008"
+                && d["expected_predicate"]
+                    .as_str()
+                    .unwrap()
+                    .contains("nodes[k].state")),
+        "{fail}"
+    );
+    // A weaker public postcondition still describes the implementation,
+    // but no longer supplies the caller with the fact it needs.
+    let weak = graph.replace(
+        "g.nodes[k].state == 0 or",
+        "g.nodes[k].state == 0 or g.nodes[k].state == 3 or",
+    );
+    let fail = audit(&format!("{weak}{caller}"), &flags, false);
+    assert_eq!(fail["diagnostics"][0]["id"], "AX-PROOF-001", "{fail}");
+}

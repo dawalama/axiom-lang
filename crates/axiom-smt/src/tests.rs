@@ -3122,3 +3122,38 @@ fn quantified_boolean_list_reads_depend_on_the_bound_index() {
     ));
     assert!(!good.has_errors(), "{:?}", good.diagnostics);
 }
+
+#[test]
+fn record_list_projections_are_indexed_bounded_and_compatible() {
+    if skip_without_z3() {
+        return;
+    }
+    let src = "struct Row { enabled: Bool, code: U64 }
+        fn valid(rows: List[Row]) -> Bool
+            ensures (result == all_indices(list_len(rows), j, not rows[j].enabled or rows[j].code > 0))
+        { return all_indices(list_len(rows), j, not rows[j].enabled or rows[j].code > 0); }";
+    let good = verify_source(src);
+    assert!(!good.has_errors(), "{:?}", good.diagnostics);
+    let changed = src.replace("code > 0", "code > 1");
+    let diff = check_compat_sources(src, &changed);
+    assert!(
+        diff.diagnostics.iter().any(|d| d.id == "AX-COMPAT-005"),
+        "{:?}",
+        diff.diagnostics
+    );
+    let bad = verify_source(&src.replace("list_len(rows)", "1"));
+    assert!(bad.diagnostics.iter().any(|d| d.id == "AX-PROOF-005"));
+    // An opaque projection shared between indices would prove this false claim.
+    for pred in ["rows[j].enabled == (j == 0)", "rows[j].code == j"] {
+        let result = verify_source(&format!(
+            "struct Row {{ enabled: Bool, code: U64 }}
+            fn impossible(rows: List[Row]) -> Bool requires (list_len(rows) == 2)
+            ensures (not result) {{ return all_indices(2,j,{pred}); }}"
+        ));
+        assert!(
+            result.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+            "{:?}",
+            result.diagnostics
+        );
+    }
+}

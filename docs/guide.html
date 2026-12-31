@@ -306,9 +306,13 @@ return 0;</code></pre>
       <p>The caller supplies any valid index <code>j</code>. When the check succeeds, the verifier uses the promise at that index to prove the subtraction cannot underflow. The contract adds no second scan.</p>
       <pre><code>./target/debug/axiomc audit --contracts examples/limits.ax</code></pre>
       <h3>Carry a guarantee through a record</h3>
-      <p>Axiom Flow returns a plan with one state code per node or an empty list if planning fails. Its contract bounds every returned code.</p>
-      <pre><code>ensures (all_indices(list_len(result.states), k, result.states[k] &lt;= 6))</code></pre>
-      <p>A caller that proves its index is in bounds can rely on the code being between 0 and 6. The caller needs only the contract. The planner still has to prove the bound for every state it appends.</p>
+      <p>Suppose a workflow has already sent an invoice. A change to the planner could accidentally mark that step ready to run again. Both “done” and “ready” are valid state codes, so a range check alone would miss the mistake.</p>
+      <pre><code>ensures (all_indices(list_len(result.states), k, result.states[k] &lt;= 6))
+ensures (all_indices(list_len(result.states), k,
+    g.nodes[k].state == 0 or result.states[k] == g.nodes[k].state))</code></pre>
+      <p>The second guarantee lets the planner choose a state only for a blocked step (code 0). For every other step, the output must match the input at the same position. A caller can rely on a completed step staying done even when the routing helper changes.</p>
+      <p>Check for an empty plan first. Flow returns one when it rejects a graph. The guarantee covers the planner’s output. The host remains responsible for recording completed work and handling delivery retries.</p>
+      <pre><code>./target/debug/axiomc audit --contracts flow/graph.ax</code></pre>
       <h3>Compare neighboring values</h3>
       <p>To check whether a list is sorted, compare each value with its predecessor. The first value has no predecessor, so the guard skips the subtraction at index zero.</p>
       <pre><code>all_indices(list_len(xs), j, j == 0 or xs[j - 1] &lt;= xs[j])</code></pre>

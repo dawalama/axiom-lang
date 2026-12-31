@@ -190,7 +190,7 @@ impl Builder<'_> {
                                 format!("is_some({})", arg.to_source()),
                                 "guard_extraction",
                             );
-                            return self.scalar_list_read(&list, &index, Type::U64);
+                            return self.list_read(&list, &index, Type::U64);
                         }
                     }
                     let term = self.translate(arg);
@@ -538,7 +538,7 @@ impl Builder<'_> {
         item
     }
 
-    pub(super) fn scalar_list_read(&mut self, list: &Term, index: &Term, ty: Type) -> Term {
+    pub(super) fn list_read(&mut self, list: &Term, index: &Term, ty: Type) -> Term {
         let items = self.list_items(&ty);
         let value = Term {
             smt: format!("(select ({items} {}) {})", list.smt, index.smt),

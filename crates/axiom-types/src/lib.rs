@@ -1831,7 +1831,21 @@ impl<'a> BodyChecker<'a> {
         }
         match typed.operation(expr) {
             Some(Op::Bool(_) | Op::Int(_, _) | Op::Ident(_)) => true,
-            Some(Op::Field(base, _)) => matches!(base.kind, ExprKind::Ident { .. }),
+            Some(Op::Field(base, _)) => {
+                // A record projection is exact only when the list and the
+                // index can both be translated under the quantifier.
+                match self
+                    .expr_types
+                    .get(&base.id)
+                    .and_then(|t| t.operation(base))
+                {
+                    Some(Op::Ident(_)) => true,
+                    Some(Op::Index(IndexKind::List, list, index)) => {
+                        Self::index_list_source(list) && self.index_predicate_term(index)
+                    }
+                    _ => false,
+                }
+            }
             Some(Op::Paren(arg) | Op::Unary(UnOp::Not, arg)) => self.index_predicate_term(arg),
             Some(Op::Binary(op, _, a, b))
                 if op.is_comparison()
@@ -2873,6 +2887,23 @@ fn area(s: Shape) -> F64 {
             "fn f(n: U64) -> Bool { return all_indices(n, i, true) and i == 0; }",
             "AX-TYPE-006",
         );
+    }
+
+    #[test]
+    fn indexed_fields_reject_opaque_list_and_index_expressions() {
+        for read in ["rows[choose(i)].ok", "items(rows)[i].ok"] {
+            assert_err(
+                &format!(
+                    "struct Row {{ ok: Bool }}
+                    fn choose(i: U64) -> U64 = i;
+                    fn items(xs: List[Row]) -> List[Row] {{ return xs; }}
+                    fn f(rows: List[Row]) -> Bool {{
+                        return all_indices(list_len(rows), i, {read});
+                    }}"
+                ),
+                "AX-TYPE-003",
+            );
+        }
     }
 
     #[test]
