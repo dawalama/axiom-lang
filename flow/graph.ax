@@ -59,9 +59,18 @@ fn binding(report: U64, reviewer: U64, condition: U64, approved: Bool, source: V
         and list_len(inputs) == 1 and inputs[0] == report;
 }
 
+// A publication must be gated by approval of its own report.
+fn publication_ok(nodes: List[Vertex], v: Vertex) -> Bool =
+    not v.publish or (v.approve and list_len(v.parents) == 2
+        and v.parents[0] < list_len(nodes) and v.parents[1] < list_len(nodes)
+        and v.condition == v.parents[1] and nodes[v.parents[0]].report
+        and nodes[v.parents[1]].signal and list_len(nodes[v.parents[1]].parents) == 1
+        and nodes[v.parents[1]].parents[0] == v.parents[0]);
+
 fn authorized(nodes: List[Vertex], v: Vertex) -> Bool
     ensures (not v.publish or not result or (v.approve and list_len(v.parents) == 2))
     ensures (v.publish or result)
+    ensures (result == publication_ok(nodes, v))
 {
     if (not v.publish) { return true; }
     let parents = v.parents;
@@ -96,11 +105,46 @@ fn invalid() -> Plan
     return Plan { states: empty, pinned: true };
 }
 
+// Each vertex can depend only on earlier, distinct parents. A condition
+// refers to one of them or uses the graph length for an unconditional step.
+fn valid_prefix(nodes: List[Vertex], end: U64) -> Bool =
+    end <= list_len(nodes) and all_indices(end, k,
+        nodes[k].state <= 6 and list_len(nodes[k].parents) <= k
+        and all_indices(list_len(nodes[k].parents), h,
+            nodes[k].parents[h] < k and (h == 0 or nodes[k].parents[h - 1] < nodes[k].parents[h]))
+        and (nodes[k].condition == list_len(nodes) or
+            not all_indices(list_len(nodes[k].parents), h, nodes[k].parents[h] != nodes[k].condition))
+        and (not nodes[k].publish or (nodes[k].approve and list_len(nodes[k].parents) == 2
+            and nodes[k].condition == nodes[k].parents[1]
+            and nodes[nodes[k].parents[0]].report and nodes[nodes[k].parents[1]].signal
+            and list_len(nodes[nodes[k].parents[1]].parents) == 1
+            and nodes[nodes[k].parents[1]].parents[0] == nodes[k].parents[0])));
+
+fn valid_graph(nodes: List[Vertex]) -> Bool =
+    size_ok(list_len(nodes)) and valid_prefix(nodes, list_len(nodes));
+
+// Blocked steps wait for every parent. Once settled, at least one parent
+// must have completed (unless this is a root), and the condition must match.
+fn routed(nodes: List[Vertex], states: List[U64]) -> Bool =
+    list_len(states) <= list_len(nodes) and all_indices(list_len(states), k,
+        nodes[k].state != 0 or (
+            all_indices(list_len(nodes[k].parents), h, nodes[k].parents[h] < k)
+            and (nodes[k].condition == list_len(nodes) or nodes[k].condition < k)
+            and states[k] == if (not all_indices(list_len(nodes[k].parents), h,
+                states[nodes[k].parents[h]] == 3 or states[nodes[k].parents[h]] == 4)) { 0 }
+            else if ((list_len(nodes[k].parents) > 0 and all_indices(list_len(nodes[k].parents), h,
+                states[nodes[k].parents[h]] != 3)) or
+                (nodes[k].condition != list_len(nodes) and
+                    (states[nodes[k].condition] != 3 or not nodes[k].matches))) { 4 }
+            else if (nodes[k].signal) { 2 } else { 1 }));
+
 // Track two forward paths. An edit affects a review if any node is reachable
 // from both the proposed target and a pending or answered signal.
 pub fn plan(g: Graph) -> Plan
     ensures (list_len(result.states) == 0 or list_len(result.states) == list_len(g.nodes))
     ensures (list_len(result.states) > 0 or result.pinned)
+    ensures (valid_graph(g.nodes) == (list_len(result.states) > 0))
+    ensures (routed(g.nodes, result.states))
     ensures (all_indices(list_len(result.states), k, result.states[k] <= 6))
     ensures (all_indices(list_len(result.states), k,
         g.nodes[k].state == 0 or result.states[k] == g.nodes[k].state))
@@ -115,10 +159,12 @@ pub fn plan(g: Graph) -> Plan
     let i: U64 = 0;
     while (i < n)
         invariant (i <= n and n <= 100 and n == list_len(nodes))
+        invariant (valid_prefix(nodes, i))
         invariant (i > 0 or not pinned)
         invariant (all_indices(list_len(states), k, states[k] <= 6))
         invariant (list_len(states) == i and list_len(reviews) == i and list_len(changes) == i)
         invariant (all_indices(i, k, nodes[k].state == 0 or states[k] == nodes[k].state))
+        invariant (routed(nodes, states))
         decreases (n - i)
     {
         assert(is_some(list_get(nodes, i)));
@@ -135,7 +181,17 @@ pub fn plan(g: Graph) -> Plan
                 while (j < count)
                     invariant (j <= count and count <= i and i < n and n <= 100)
                     invariant (count == list_len(parents))
+                    invariant (j == 0 or prev == parents[j - 1])
+                    invariant (all_indices(j, h,
+                        parents[h] < i and (h == 0 or parents[h - 1] < parents[h])))
+                    invariant (path.found == (v.condition == n or
+                        not all_indices(j, h, parents[h] != v.condition)))
                     invariant (list_len(states) == i and list_len(reviews) == i and list_len(changes) == i)
+                    invariant (path.pending == not all_indices(j, h,
+                        states[parents[h]] == 3 or states[parents[h]] == 4))
+                    invariant (path.active == (count == 0 or not all_indices(j, h, states[parents[h]] != 3)))
+                    invariant (path.selected == (v.condition == n or
+                        (path.found and v.condition < i and states[v.condition] == 3 and v.matches)))
                     decreases (count - j)
                 {
                     let p = parents[j];

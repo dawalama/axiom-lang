@@ -20,7 +20,17 @@ impl Builder<'_> {
                 let arg = self.translate(&args[0]);
                 let smt = format!("({function} {})", arg.smt);
                 let bounds = Int(&smt).fits(Integer::U64).render();
-                self.decls.push(format!("(assert {bounds})"));
+                if self.diagnostics_only && !self.in_index_predicate && builtin == Builtin::ListLen
+                {
+                    self.list_witnesses.push(format!("(= {smt} 0)"));
+                }
+                // Lengths such as rows[i].values.len depend on a bound
+                // index. Quantify their bounds alongside the guarded read.
+                if self.in_index_predicate {
+                    self.assume(&bounds);
+                } else {
+                    self.decls.push(format!("(assert {bounds})"));
+                }
                 Term { smt, ty }
             }
             Builtin::Log | Builtin::LogWarn => {
@@ -277,7 +287,11 @@ impl Builder<'_> {
                 out
             }
             Builtin::AllIndices => {
+                // The upper bound is evaluated even when the range is empty.
+                let outer_bound = self.in_index_bound;
+                self.in_index_bound = true;
                 let end = self.translate(&args[0]).smt;
+                self.in_index_bound = outer_bound;
                 let Some(Op::Ident(index)) = self
                     .expr_types
                     .get(&args[1].id)

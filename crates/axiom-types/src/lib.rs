@@ -1810,12 +1810,26 @@ impl<'a> BodyChecker<'a> {
         }
     }
 
-    // Keep list projections independent of the quantified index. Arbitrary
-    // calls and constructed lists can lower to opaque values.
-    fn index_list_source(expr: &Expr) -> bool {
+    // Only follow fields of a named record or of an exactly indexed
+    // record. An arbitrary call could hide a dependency on a bound index.
+    fn index_record_source(&self, expr: &Expr) -> bool {
+        match self
+            .expr_types
+            .get(&expr.id)
+            .and_then(|t| t.operation(expr))
+        {
+            Some(Op::Ident(_)) => true,
+            Some(Op::Index(IndexKind::List, list, index)) => {
+                self.index_list_source(list) && self.index_predicate_term(index)
+            }
+            _ => false,
+        }
+    }
+
+    fn index_list_source(&self, expr: &Expr) -> bool {
         match &expr.kind {
             ExprKind::Ident { .. } => true,
-            ExprKind::Field { base, .. } => matches!(base.kind, ExprKind::Ident { .. }),
+            ExprKind::Field { base, .. } => self.index_record_source(base),
             _ => false,
         }
     }
@@ -1831,21 +1845,10 @@ impl<'a> BodyChecker<'a> {
         }
         match typed.operation(expr) {
             Some(Op::Bool(_) | Op::Int(_, _) | Op::Ident(_)) => true,
-            Some(Op::Field(base, _)) => {
-                // A record projection is exact only when the list and the
-                // index can both be translated under the quantifier.
-                match self
-                    .expr_types
-                    .get(&base.id)
-                    .and_then(|t| t.operation(base))
-                {
-                    Some(Op::Ident(_)) => true,
-                    Some(Op::Index(IndexKind::List, list, index)) => {
-                        Self::index_list_source(list) && self.index_predicate_term(index)
-                    }
-                    _ => false,
-                }
-            }
+            Some(Op::Field(base, _)) => self.index_record_source(base),
+            // check_builtin validates each binder, end and predicate in its
+            // own scope. Do not walk the inner predicate a second time.
+            Some(Op::Builtin(Builtin::AllIndices, [_, _, _])) => true,
             Some(Op::Paren(arg) | Op::Unary(UnOp::Not, arg)) => self.index_predicate_term(arg),
             Some(Op::Binary(op, _, a, b))
                 if op.is_comparison()
@@ -1857,9 +1860,9 @@ impl<'a> BodyChecker<'a> {
                 .into_iter()
                 .all(|part| self.index_predicate_term(part)),
             Some(Op::Index(IndexKind::List, base, index)) => {
-                Self::index_list_source(base) && self.index_predicate_term(index)
+                self.index_list_source(base) && self.index_predicate_term(index)
             }
-            Some(Op::Builtin(Builtin::ListLen, [base])) => Self::index_list_source(base),
+            Some(Op::Builtin(Builtin::ListLen, [base])) => self.index_list_source(base),
             _ => false,
         }
     }
@@ -2876,7 +2879,8 @@ fn area(s: Shape) -> F64 {
             ("n, j", "AX-TYPE-007"),
             ("n, j, j * 2 > 0", "AX-TYPE-003"),
             ("n, j, ok(j)", "AX-TYPE-003"),
-            ("n, j, all_indices(n, k, true)", "AX-TYPE-003"),
+            ("n, j, all_indices(n, k, ok(j))", "AX-TYPE-003"),
+            ("n, j, all_indices(n, j, true)", "AX-TYPE-012"),
         ] {
             let src = format!(
                 "fn ok(k: U64) -> Bool = true; fn f(n: U64) -> Bool {{ return all_indices({args}); }}"

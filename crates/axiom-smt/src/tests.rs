@@ -2984,6 +2984,16 @@ fn quantified_offsets_check_every_reachable_unsigned_operation() {
     if skip_without_z3() {
         return;
     }
+    for end in ["0 - 1", "18446744073709551615 + 1"] {
+        let result = verify_source(&format!(
+            "fn f() -> Bool ensures (all_indices({end}, j, true)) {{return true;}}"
+        ));
+        assert!(
+            result.diagnostics.iter().any(|d| d.id == "AX-PROOF-006"),
+            "{:?}",
+            result.diagnostics
+        );
+    }
     for predicate in [
         "j - 1 == 0",
         "j + 18446744073709551615 >= j",
@@ -3154,6 +3164,35 @@ fn record_list_projections_are_indexed_bounded_and_compatible() {
             result.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
             "{:?}",
             result.diagnostics
+        );
+    }
+}
+
+#[test]
+fn nested_indices_keep_each_rows_bounds_and_values_local() {
+    if skip_without_z3() {
+        return;
+    }
+    // The first row is empty, the second must contain two distinct values.
+    // An empty-list witness cannot satisfy the preconditions.
+    let src = "struct Row { cells: List[U64] }
+        fn valid(rows: List[Row]) -> Bool
+            requires (list_len(rows) == 2)
+            requires (list_len(rows[0].cells) == 0 and list_len(rows[1].cells) == 2)
+            ensures (result == (rows[1].cells[0] == 1 and rows[1].cells[1] == 2))
+        { return all_indices(2, i, all_indices(list_len(rows[i].cells), j,
+            rows[i].cells[j] == i + j)); }";
+    let good = verify_source(src);
+    assert!(!good.has_errors(), "{:?}", good.diagnostics);
+    for (read, error) in [
+        ("rows[i].cells[j + 1]", "AX-PROOF-005"),
+        ("rows[i].cells[0]", "AX-PROOF-001"),
+    ] {
+        let bad = verify_source(&src.replace("rows[i].cells[j]", read));
+        assert!(
+            bad.diagnostics.iter().any(|d| d.id == error),
+            "{:?}",
+            bad.diagnostics
         );
     }
 }

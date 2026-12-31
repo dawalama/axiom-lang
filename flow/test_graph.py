@@ -1,6 +1,7 @@
 """Compare the compiled planner with an independent two-pass traversal."""
 
 from itertools import combinations, product
+import json
 import unittest
 
 from runtime import Runtime
@@ -51,6 +52,86 @@ class GraphTests(unittest.TestCase):
                         target in pinned,
                         (graph, target),
                     )
+
+    def test_plan_size_boundaries(self):
+        graph = [dict(id=str(i), activity="job") for i in range(101)]
+        for n in (0, 101):
+            with self.assertRaisesRegex(ValueError, "Invalid dependencies"):
+                self.r.resolve(graph[:n], {})
+        for n in (1, 100):
+            self.assertEqual(self.r.resolve(graph[:n], {})[0], ["ready"] * n)
+
+    def test_rejected_graph_has_no_partial_plan(self):
+        # Exercise inputs the host normally sorts or rejects before planning.
+        root = dict(
+            parents=[],
+            state=3,
+            condition=3,
+            matches=False,
+            signal=False,
+            publish=False,
+            report=False,
+            approve=False,
+        )
+        for changes in (
+            dict(parents=[1, 0]),
+            dict(parents=[0, 0]),
+            dict(parents=[2]),
+            dict(parents=[0], condition=1),
+            dict(state=7),
+            dict(publish=True),
+        ):
+            graph = dict(nodes=[root, root, dict(root, **changes)], target=3)
+            print("graph", json.dumps(graph), file=self.r.worker.stdin, flush=True)
+            self.assertEqual(
+                json.loads(self.r.worker.stdout.readline()),
+                dict(states=[], pinned=True),
+                changes,
+            )
+
+    def test_routing_across_four_step_graphs(self):
+        # Every forward edge set, with conditional branches and a signal.
+        ids = "abcd"
+        edges = list(combinations(ids, 2))
+        for flags in product((False, True), repeat=len(edges)):
+            graph = []
+            for key in ids:
+                parents = [
+                    p for (p, child), on in zip(edges, flags) if on and child == key
+                ]
+                step = dict(
+                    id=key, activity="signal" if key == "c" else "job", after=parents
+                )
+                if parents and key != "d":
+                    step["when"] = [parents[0], "yes"]
+                graph.append(step)
+            for status, value in product(
+                ("blocked", "done", "skipped", "failed"), ("yes", "no")
+            ):
+                states = {"a": dict(status=status, output=value)}
+                expected = {}
+                for step in graph:
+                    key = step["id"]
+                    parents = {expected[p] for p in step["after"]}
+                    if key == "a" and status != "blocked":
+                        phase = status
+                    elif parents - {"done", "skipped"}:
+                        phase = "blocked"
+                    elif parents == {"skipped"}:
+                        phase = "skipped"
+                    elif (
+                        "when" in step
+                        and states.get(step["when"][0], {}).get("output") != "yes"
+                    ):
+                        phase = "skipped"
+                    else:
+                        phase = "waiting" if step["activity"] == "signal" else "ready"
+                    expected[key] = phase
+                self.assertEqual(
+                    self.r.resolve(graph, states)[0],
+                    list(expected.values()),
+                    (graph, states),
+                )
 
     def test_bad_edges(self):
         for after, when in [

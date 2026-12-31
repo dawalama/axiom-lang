@@ -17,7 +17,7 @@ pub use compat::check_compat;
 pub use equivalence::{compare_verified_leaves, LeafComparison};
 use model::model_to_json;
 use session::Z3Session;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::process::Command;
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
@@ -425,6 +425,7 @@ struct Builder<'a> {
     // or a join of different results. Never use this map as a proof assumption.
     opaque_calls: HashMap<String, Rc<str>>,
     list_witnesses: Vec<String>,
+    small_model: BTreeSet<String>,
     assumptions: Vec<Arc<str>>,
     entry_env: HashMap<String, Term>,
     entry_assumptions: Vec<Arc<str>>,
@@ -438,6 +439,7 @@ struct Builder<'a> {
     pending: Vec<Diagnostic>,
     in_spec: bool,
     in_index_predicate: bool,
+    in_index_bound: bool,
     str_literals: BTreeMap<String, String>,
     loop_stack: Vec<LoopContext>,
     reported_float_specs: HashSet<NodeId>,
@@ -470,6 +472,7 @@ impl<'a> Builder<'a> {
             env: HashMap::new(),
             opaque_calls: HashMap::new(),
             list_witnesses: Vec::new(),
+            small_model: BTreeSet::new(),
             assumptions: Vec::new(),
             entry_env: HashMap::new(),
             entry_assumptions: Vec::new(),
@@ -483,6 +486,7 @@ impl<'a> Builder<'a> {
             pending: Vec::new(),
             in_spec: false,
             in_index_predicate: false,
+            in_index_bound: false,
             str_literals: BTreeMap::new(),
             loop_stack: Vec::new(),
             reported_float_specs: HashSet::new(),
@@ -679,7 +683,10 @@ impl<'a> Builder<'a> {
                 self.declare_fun("bytes_len", &["Bytes"], "Int");
                 self.assume(&format!("(>= (bytes_len {t}) 0)"));
             }
-            Type::List(_) => {
+            Type::List(inner) => {
+                if !self.in_index_predicate && matches!(*inner, Type::Named(_)) {
+                    self.small_model.insert(format!("(<= (list_len {t}) 1)"));
+                }
                 self.declare_fun("list_len", &["List"], "Int");
                 self.assume(&format!("(>= (list_len {t}) 0)"));
             }
@@ -1573,6 +1580,9 @@ impl<'a> Builder<'a> {
                     ty: old.ty,
                 };
                 self.suggest_uniform_list(&term);
+                if term.ty == Type::U64 {
+                    self.small_model.insert(format!("(= {} 0)", term.smt));
+                }
                 self.assume_bounds(&term);
                 self.env.insert(name.clone(), term);
             }
@@ -1987,7 +1997,10 @@ impl<'a> Builder<'a> {
                 };
                 let expr_smt = format!("({op_smt} {l} {r})");
                 // Quantified offsets must be valid U64 values even in specifications.
-                if self.in_index_predicate || (self.options.prove_overflow && !self.in_spec) {
+                if self.in_index_predicate
+                    || self.in_index_bound
+                    || (self.options.prove_overflow && !self.in_spec)
+                {
                     if let Some(bounds) = width.map(|w| Int(&expr_smt).fits(w).render()) {
                         self.obligation(
                             bounds,
@@ -2529,8 +2542,20 @@ impl<'a> Builder<'a> {
                 format!("(and {})", triv_b.assumptions.join(" "))
             };
             let goal = format!("(and {})", ens_goals.join(" "));
+            // Try empty lists before asking Z3 for a quantified model.
+            // Only SAT transfers from this restricted query.
+            let mut check_contract = |predicate: &str| {
+                let query = format!("(and {assumptions} {predicate})");
+                if !triv_b.list_witnesses.is_empty() && query.contains("(forall ") {
+                    let probe = format!("(and {query} {})", triv_b.list_witnesses.join(" "));
+                    if session.check_sat(&triv_b.decls, &probe)? {
+                        return Ok(true);
+                    }
+                }
+                session.check_sat(&triv_b.decls, &query)
+            };
             // Check postcondition satisfiability: reject contradictory `ensures`.
-            match session.check_sat(&triv_b.decls, &format!("(and {assumptions} {goal})")) {
+            match check_contract(&goal) {
                 Ok(true) => {}
                 Err(err) => {
                     unknown += 1;
@@ -2555,7 +2580,7 @@ impl<'a> Builder<'a> {
                     diagnostics.push(diag);
                 }
             }
-            match session.check_sat(&triv_b.decls, &format!("(and {assumptions} (not {goal}))")) {
+            match check_contract(&format!("(not {goal})")) {
                 Err(err) => {
                     unknown += 1;
                     diagnostics.push(
@@ -2614,6 +2639,7 @@ impl<'a> Builder<'a> {
         let mut previous: &[Arc<str>] = &[];
         let mut started = false;
         let witness = format!("(and true {})", self.list_witnesses.join(" "));
+
         for (index, obligation) in self.obligations.iter().enumerate() {
             // The position is only a lookup hint. Compare the complete SMT
             // input by content, including the ordered path, before reuse.
@@ -2648,6 +2674,40 @@ impl<'a> Builder<'a> {
                     Ok(())
                 },
             );
+            // A fresh search can recover a counterexample after incremental
+            // solving stalls on quantified paths. Keep the full path and goal.
+            // UNSAT with a restricted input says nothing about the original.
+            let output = if matches!(&output, Ok((answer,_)) if answer.trim() == "unknown")
+                && !self.small_model.is_empty()
+                && (obligation.goal.contains("(forall ")
+                    || obligation
+                        .assumptions
+                        .iter()
+                        .any(|a| a.contains("(forall ")))
+            {
+                let short = format!(
+                    "(and true {})",
+                    self.small_model
+                        .iter()
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                );
+                let retry =
+                    Z3Session::spawn(self.options.timeout_ms.min(500)).and_then(|mut fresh| {
+                        fresh.probe_path(&self.decls, obligation, &short, |session| {
+                            inputs = self.model_inputs(session)?;
+                            Ok(())
+                        })
+                    });
+                match retry {
+                    Ok((ref answer, _)) if answer.lines().next() == Some("sat") => retry,
+                    Err(_) => retry,
+                    _ => output,
+                }
+            } else {
+                output
+            };
             let mut part = None;
             let output = output.map(|(output, index)| {
                 part = index.map(|i| &obligation.conjuncts[i]);

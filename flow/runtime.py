@@ -263,7 +263,7 @@ class Runtime:
         )
         result = json.loads(self.worker.stdout.readline())
         require(
-            len(result["states"]) == n
+            0 < len(result["states"]) == n
             and type(result["pinned"]) is bool
             and all(type(i) is int and 0 <= i < len(STATES) for i in result["states"]),
             "Invalid dependencies. Connect each input once to an earlier step and include the condition source. Export requires the same report as its approval.",

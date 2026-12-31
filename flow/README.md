@@ -388,12 +388,17 @@ runs data transformations and manages storage and replay.
 
 [graph.ax](graph.ax) decides readiness, skipped branches, joins and which
 steps a review protects. It rejects exports wired to a different report
-from the one under review. A nonempty plan has one state per node.
-The planner proves that every state code is between 0 and 6 and that
-only blocked nodes can change state during planning. For example, a
-completed node stays done even if a dependency now points to a skipped
-branch. An empty plan is pinned. Tests compare review protection against an independent
-traversal. They also exercise restart and export behavior.
+from the one under review. A graph gets a nonempty plan exactly when
+it has 1–100 vertices, valid state codes, strictly increasing parent indices
+that point backward, conditions bound to parents or absent, and valid
+report approvals for exports. Rejection returns an empty, pinned plan.
+
+Each accepted step gets one state code from 0 to 6. Assigned states stay
+unchanged. A blocked step waits for all parents to finish or skip. It skips
+if every parent skipped or its condition fails. Otherwise it becomes ready
+or waits for a signal. Roots need no completed parent. The contract checks
+these decisions for one planning pass. Tests compare routing and review
+protection with independent traversals and exercise restart and export behavior.
 The proofs do not establish end-to-end correctness of the host or CSV totals.
 
 [revision.ax](revision.ax) checks the edit decision, including

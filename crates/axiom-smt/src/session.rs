@@ -147,6 +147,25 @@ impl Z3Session {
         .map(|(output, _)| output)
     }
 
+    // Assert the restricted inputs before the path facts so Z3 can
+    // simplify quantified ranges before it instantiates them.
+    pub(super) fn probe_path(
+        &mut self,
+        decls: &[String],
+        path: &super::Obligation,
+        hint: &str,
+        observe: impl FnOnce(&mut Self) -> Result<(), String>,
+    ) -> Result<(String, Option<usize>), String> {
+        self.solve_observed(
+            &format!(
+                "(push 1)\n{}\n(assert {hint})\n(assert (and true {}))\n(assert (not {}))\n(check-sat)\n",
+                decls.join("\n"), path.assumptions.join(" "), path.goal
+            ),
+            &path.conjuncts,
+            observe,
+        )
+    }
+
     // Scope declarations once per function. Each path assumption owns a frame,
     // so moving to a sibling drops exactly the suffix that no longer holds.
     // A goal always has its own temporary frame, popped by solve_observed().

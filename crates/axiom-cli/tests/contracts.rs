@@ -464,6 +464,22 @@ fn still_done(g: Graph, i: U64) -> Bool
 "#;
     let flags = ["audit", "--contracts"];
     audit(&format!("{graph}{caller}"), &flags, true);
+    // Empty output used to satisfy every per-state guarantee.
+    let (spec, _) = graph.split_once("\n{\n    let nodes = g.nodes;").unwrap();
+    let fail = audit(&format!("{spec}\n{{ return invalid(); }}"), &flags, false);
+    assert_eq!(fail["diagnostics"][0]["id"], "AX-PROOF-001", "{fail}");
+    assert!(fail["diagnostics"][0]["expected_predicate"]
+        .as_str()
+        .unwrap()
+        .contains("valid_graph"));
+    let stalled = graph.replacen("if (signal) { 2 } else { 1 }", "0", 1);
+    let fail = audit(&stalled, &flags, false);
+    assert!(
+        fail["diagnostics"].as_array().unwrap().iter().any(
+            |d| d["id"] == "AX-PROOF-008" && d["expected_predicate"] == "routed(nodes, states)"
+        ),
+        "{fail}"
+    );
     // A changed expression helper has its own consistent new contract.
     // The planner must still reject resetting completed work to ready.
     let reset = graph.replacen("{ state }", "{ if (state == 3) { 1 } else { state } }", 1);

@@ -311,7 +311,14 @@ return 0;</code></pre>
 ensures (all_indices(list_len(result.states), k,
     g.nodes[k].state == 0 or result.states[k] == g.nodes[k].state))</code></pre>
       <p>The second guarantee lets the planner choose a state only for a blocked step (code 0). For every other step, the output must match the input at the same position. A caller can rely on a completed step staying done even when the routing helper changes.</p>
-      <p>Check for an empty plan first. Flow returns one when it rejects a graph. The guarantee covers the planner’s output. The host remains responsible for recording completed work and handling delivery retries.</p>
+      <h3>Can the planner reject everything?</h3>
+      <p>An empty plan passes both checks above. There are no output states to inspect. Flow closes that gap with a separate promise.</p>
+      <pre><code>ensures (valid_graph(g.nodes) == (list_len(result.states) &gt; 0))</code></pre>
+      <p>Every valid graph gets a plan. Every invalid graph gets an empty result. One rule for validity is that each step depends only on earlier steps. Use a second index to check every dependency of each step.</p>
+      <pre><code>all_indices(list_len(nodes), i,
+    all_indices(list_len(nodes[i].parents), j,
+        nodes[i].parents[j] &lt; i))</code></pre>
+      <p>A step with no parents passes the inner check. A separate routing guarantee makes a blocked root ready to run or puts it into a waiting state if it needs a signal. The host remains responsible for recording completed work and handling delivery retries.</p>
       <pre><code>./target/debug/axiomc audit --contracts flow/graph.ax</code></pre>
       <h3>Compare neighboring values</h3>
       <p>To check whether a list is sorted, compare each value with its predecessor. The first value has no predecessor, so the guard skips the subtraction at index zero.</p>

@@ -1352,15 +1352,20 @@ fn lookup(m: Map[U64, U64], k: U64) -> Option[U64]
     return map_get(m, k);
 }
 struct Selection { flags: List[Bool] }
-struct Entry { enabled: Bool, code: U64 }
+struct Entry { enabled: Bool, code: U64, bits: List[Bool] }
 fn verify_matrix() -> Unit {
     let flags: List[Bool] = list_new();
     flags = list_push(flags, true);
     flags = list_push(flags, false);
     let choice = Selection { flags: flags };
+    let blank: List[Bool] = list_new();
     let rows: List[Entry] = list_new();
-    rows = list_push(rows, Entry { enabled: true, code: 0 });
-    rows = list_push(rows, Entry { enabled: false, code: 1 });
+    rows = list_push(rows, Entry { enabled: true, code: 0, bits: blank });
+    rows = list_push(rows, Entry { enabled: false, code: 1, bits: flags });
+    assert(all_indices(list_len(rows), i,
+        all_indices(list_len(rows[i].bits), j, rows[i].bits[j] == (j < i))));
+    assert(not all_indices(list_len(rows), i,
+        all_indices(list_len(rows[i].bits), j, rows[i].bits[j])));
     assert(all_indices(list_len(rows), i, rows[i].enabled == (i == 0) and rows[i].code == i));
     assert(all_indices(list_len(choice.flags), i, choice.flags[i] == (i == 0)));
     assert(encoded_len("é🙂") == 6);
