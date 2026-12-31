@@ -1810,6 +1810,16 @@ impl<'a> BodyChecker<'a> {
         }
     }
 
+    // Keep list projections independent of the quantified index. Arbitrary
+    // calls and constructed lists can lower to opaque values.
+    fn index_list_source(expr: &Expr) -> bool {
+        match &expr.kind {
+            ExprKind::Ident { .. } => true,
+            ExprKind::Field { base, .. } => matches!(base.kind, ExprKind::Ident { .. }),
+            _ => false,
+        }
+    }
+
     // The quantified body must lower to an exact SMT term. In particular,
     // an opaque result from a call could accidentally be shared by all indices.
     fn index_predicate_term(&self, expr: &Expr) -> bool {
@@ -1833,11 +1843,9 @@ impl<'a> BodyChecker<'a> {
                 .into_iter()
                 .all(|part| self.index_predicate_term(part)),
             Some(Op::Index(IndexKind::List, base, index)) => {
-                matches!(base.kind, ExprKind::Ident { .. }) && self.index_predicate_term(index)
+                Self::index_list_source(base) && self.index_predicate_term(index)
             }
-            Some(Op::Builtin(Builtin::ListLen, [base])) => {
-                matches!(base.kind, ExprKind::Ident { .. })
-            }
+            Some(Op::Builtin(Builtin::ListLen, [base])) => Self::index_list_source(base),
             _ => false,
         }
     }
@@ -1903,7 +1911,7 @@ impl<'a> BodyChecker<'a> {
                     if !self.index_predicate_term(expr) {
                         self.error(
                             "AX-TYPE-003",
-                            "all_indices supports U64 and Bool values, addition, subtraction, comparisons, Boolean operators, if, list_len and direct U64 list reads",
+                            "all_indices supports U64 and Bool values, addition, subtraction, comparisons, Boolean operators, if, list_len and direct U64 or Bool list reads",
                             expr.id,
                             expr.span,
                         );

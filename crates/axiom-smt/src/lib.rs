@@ -1759,8 +1759,10 @@ impl<'a> Builder<'a> {
                     format!("{} < len({})", index.to_source(), base.to_source()),
                     "add_bounds_guard",
                 );
-                if matches!(kind, IndexKind::List) && ty == Type::U64 {
-                    self.u64_list_read(&base_term, &index_term)
+                // A free placeholder here would share one value across every
+                // bound index in all_indices, even on a nonuniform list.
+                if matches!(kind, IndexKind::List) && matches!(ty, Type::U64 | Type::Bool) {
+                    self.scalar_list_read(&base_term, &index_term, ty)
                 } else {
                     self.opaque(&ty, "index")
                 }

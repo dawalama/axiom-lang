@@ -395,3 +395,52 @@ fn composed_failure_keeps_source_inputs_and_raw_model() {
     assert!(balance >= 65536);
     assert!(diag["solver_counterexample"].is_object());
 }
+
+#[test]
+fn callers_rely_on_quantified_record_fields() {
+    let src = r#"
+struct Selection { flags: List[Bool] }
+fn choose() -> Selection
+    ensures (list_len(result.flags) == 2)
+    ensures (all_indices(list_len(result.flags), i, result.flags[i] == (i == 0)))
+{
+    let flags: List[Bool] = list_new();
+    flags = list_push(flags, true);
+    flags = list_push(flags, false);
+    return Selection { flags: flags };
+}
+pub fn selected(i: U64) -> Bool
+    requires (i < 2)
+    ensures (result == (i == 0))
+{
+    let choice = choose();
+    return choice.flags[i];
+}
+"#;
+    let flags = ["audit", "--contracts"];
+    audit(src, &flags, true);
+    for (change, id) in [
+        (
+            src.replace("result.flags[i] == (i == 0)", "true"),
+            "AX-PROOF-001",
+        ),
+        (
+            src.replace("list_len(result.flags), i", "3, i"),
+            "AX-PROOF-005",
+        ),
+        (
+            src.replace("list_push(flags, false)", "list_push(flags, true)"),
+            "AX-PROOF-001",
+        ),
+    ] {
+        let report = audit(&change, &flags, false);
+        assert!(
+            report["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["id"] == id),
+            "{report}"
+        );
+    }
+}

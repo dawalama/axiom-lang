@@ -388,9 +388,10 @@ runs data transformations and manages storage and replay.
 
 [graph.ax](graph.ax) decides readiness, skipped branches, joins and which
 steps a review protects. It rejects exports wired to a different report
-from the one under review. Contracts cover local decisions, bounds and
-the shape of the plan. Tests compare review protection against an
-independent traversal. They also exercise restart and export behavior.
+from the one under review. A nonempty plan has one state per node.
+The planner proves that every state code is between 0 and 6. An empty
+plan is pinned. Tests compare review protection against an independent
+traversal. They also exercise restart and export behavior.
 The proofs do not establish end-to-end correctness of the host or CSV totals.
 
 [revision.ax](revision.ax) checks the edit decision, including

@@ -101,6 +101,7 @@ fn invalid() -> Plan
 pub fn plan(g: Graph) -> Plan
     ensures (list_len(result.states) == 0 or list_len(result.states) == list_len(g.nodes))
     ensures (list_len(result.states) > 0 or result.pinned)
+    ensures (all_indices(list_len(result.states), k, result.states[k] <= 6))
 {
     let nodes = g.nodes;
     let n = list_len(nodes);
@@ -113,6 +114,7 @@ pub fn plan(g: Graph) -> Plan
     while (i < n)
         invariant (i <= n and n <= 100 and n == list_len(nodes))
         invariant (i > 0 or not pinned)
+        invariant (all_indices(list_len(states), k, states[k] <= 6))
         invariant (list_len(states) == i and list_len(reviews) == i and list_len(changes) == i)
         decreases (n - i)
     {

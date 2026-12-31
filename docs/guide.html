@@ -305,6 +305,10 @@ new=benchmarks/evolution-eval/step9_transformative_refactor.ax
 return 0;</code></pre>
       <p>The caller supplies any valid index <code>j</code>. When the check succeeds, the verifier uses the promise at that index to prove the subtraction cannot underflow. The contract adds no second scan.</p>
       <pre><code>./target/debug/axiomc audit --contracts examples/limits.ax</code></pre>
+      <h3>Carry a guarantee through a record</h3>
+      <p>Axiom Flow returns a plan with one state code per node or an empty list if planning fails. Its contract bounds every returned code.</p>
+      <pre><code>ensures (all_indices(list_len(result.states), k, result.states[k] &lt;= 6))</code></pre>
+      <p>A caller that proves its index is in bounds can rely on the code being between 0 and 6. The caller needs only the contract. The planner still has to prove the bound for every state it appends.</p>
       <h3>Compare neighboring values</h3>
       <p>To check whether a list is sorted, compare each value with its predecessor. The first value has no predecessor, so the guard skips the subtraction at index zero.</p>
       <pre><code>all_indices(list_len(xs), j, j == 0 or xs[j - 1] &lt;= xs[j])</code></pre>

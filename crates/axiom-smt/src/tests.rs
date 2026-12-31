@@ -3099,3 +3099,26 @@ fn list_inputs_need_observable_contents_for_nonempty_lists() {
         assert_eq!(diag.counterexample_inputs, expected);
     }
 }
+
+#[test]
+fn quantified_boolean_list_reads_depend_on_the_bound_index() {
+    if skip_without_z3() {
+        return;
+    }
+    let src = "fn alternating(xs: List[Bool]) -> Bool
+        requires (list_len(xs) == 2)
+        ensures (not result)
+        { return all_indices(2, j, xs[j] == (j == 0)); }";
+    let bad = verify_source(src);
+    assert!(
+        bad.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+        "{:?}",
+        bad.diagnostics
+    );
+    assert_eq!(bad.unknown, 0);
+    let good = verify_source(&src.replace(
+        "ensures (not result)",
+        "ensures (result == (xs[0] and not xs[1]))",
+    ));
+    assert!(!good.has_errors(), "{:?}", good.diagnostics);
+}

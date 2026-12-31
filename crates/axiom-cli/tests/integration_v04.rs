@@ -1351,7 +1351,13 @@ fn lookup(m: Map[U64, U64], k: U64) -> Option[U64]
 {
     return map_get(m, k);
 }
+struct Selection { flags: List[Bool] }
 fn verify_matrix() -> Unit {
+    let flags: List[Bool] = list_new();
+    flags = list_push(flags, true);
+    flags = list_push(flags, false);
+    let choice = Selection { flags: flags };
+    assert(all_indices(list_len(choice.flags), i, choice.flags[i] == (i == 0)));
     assert(encoded_len("é🙂") == 6);
     assert(utf8_len(str_append("é", "a")) == 3);
     let empty: List[U64] = list_new();
