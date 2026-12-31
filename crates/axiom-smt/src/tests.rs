@@ -3021,3 +3021,81 @@ fn quantified_offsets_check_every_reachable_unsigned_operation() {
         bad.diagnostics
     );
 }
+
+#[test]
+fn list_witnesses_preserve_entry_order_and_scalar_arguments() {
+    if skip_without_z3() {
+        return;
+    }
+    let result = verify_source(
+        r#"
+        fn wrong(xs: List[U64], ys: List[U64], flag: Bool) -> Bool
+            requires (flag and list_len(xs) == 3 and list_len(ys) == 0)
+            requires (unwrap_some(list_get(xs, 0)) == 18446744073709551615)
+            requires (unwrap_some(list_get(xs, 1)) == 0)
+            requires (unwrap_some(list_get(xs, 2)) == 7)
+            ensures (result)
+        { xs = list_push(xs, 9); return false; }
+    "#,
+    );
+    let diag = result
+        .diagnostics
+        .iter()
+        .find(|d| d.id == "AX-PROOF-001")
+        .unwrap();
+    assert_eq!(
+        diag.counterexample_inputs,
+        Some(serde_json::json!({"xs":[u64::MAX,0,7],"ys":[],"flag":true}))
+    );
+}
+
+#[test]
+fn list_witness_budget_is_shared_and_never_truncates() {
+    if skip_without_z3() {
+        return;
+    }
+    for (a, b, available) in [(31, 1, true), (32, 1, false), (0, u64::MAX, false)] {
+        let result = verify_source(&format!(
+            "fn wrong(xs: List[U64], ys: List[U64]) -> Bool
+            requires (list_len(xs) == {a} and list_len(ys) == {b})
+            ensures (result) {{ return false; }}"
+        ));
+        let diag = result
+            .diagnostics
+            .iter()
+            .find(|d| d.id == "AX-PROOF-001")
+            .unwrap();
+        assert!(diag.solver_counterexample.is_some());
+        assert_eq!(diag.counterexample_inputs.is_some(), available);
+        if let Some(inputs) = &diag.counterexample_inputs {
+            assert_eq!(inputs["xs"].as_array().unwrap().len(), 31);
+            assert_eq!(inputs["ys"].as_array().unwrap().len(), 1);
+        }
+    }
+}
+
+#[test]
+fn list_inputs_need_observable_contents_for_nonempty_lists() {
+    if skip_without_z3() {
+        return;
+    }
+    for (condition, expected) in [
+        (
+            "list_len(flags) == 0",
+            Some(serde_json::json!({"flags":[]})),
+        ),
+        ("list_len(flags) == 1", None),
+        (
+            "list_len(flags) == 1 and unwrap_some(list_get(flags, 0))",
+            Some(serde_json::json!({"flags":[true]})),
+        ),
+    ] {
+        let result = verify_source(&format!("fn wrong(flags: List[Bool]) -> Bool requires ({condition}) ensures (result) {{ return false; }}"));
+        let diag = result
+            .diagnostics
+            .iter()
+            .find(|d| d.id == "AX-PROOF-001")
+            .unwrap();
+        assert_eq!(diag.counterexample_inputs, expected);
+    }
+}

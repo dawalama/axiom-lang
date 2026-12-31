@@ -85,7 +85,7 @@ fn optional_and_lossless() {
 fn missing_evidence_never_becomes_a_test() {
     for src in [
         "fn invalid(",
-        "fn skip(xs: List[U64]) -> Bool ensures (result) { return false; }",
+        "fn skip(xs: List[Str]) -> Bool ensures (result) { return false; }",
         "fn zero(x: U64) -> U64 { return 1 / x; }",
     ] {
         let report = run(src, &["check", "--format=agent", "--replay-test"], 1);
@@ -105,4 +105,78 @@ fn requires_proofs_and_structured_output() {
         assert_eq!(output.status.code(), Some(2));
         assert!(String::from_utf8_lossy(&output.stderr).contains("--replay-test requires"));
     }
+}
+
+#[test]
+fn list_replay_runs_before_and_after_repair() {
+    let src = "fn first(xs: List[U64]) -> U64
+        requires (list_len(xs) == 2)
+        requires (unwrap_some(list_get(xs, 0)) == 42)
+        requires (unwrap_some(list_get(xs, 1)) == 7)
+        ensures (result == unwrap_some(list_get(xs, 0)))
+        { return 7; }";
+    let report = run(
+        src,
+        &[
+            "check",
+            "--format=agent",
+            "--profile=verified-release",
+            "--replay-test",
+        ],
+        1,
+    );
+    let test = report["replay_test"]["source"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{report}"));
+    assert!(
+        test.contains("xs = list_push(xs, 42);\n    xs = list_push(xs, 7);"),
+        "{test}"
+    );
+    let broken = format!("{src}\n{test}");
+    let failed = run(&broken, &["test", "--no-proofs", "--format=json"], 1);
+    assert_eq!(failed["failed"], 1, "{failed}");
+    let fixed = broken.replace("return 7;", "return unwrap_some(list_get(xs, 0));");
+    let passed = run(
+        &fixed,
+        &["test", "--profile=verified-release", "--format=json"],
+        0,
+    );
+    assert_eq!(passed["passed"], 1);
+}
+
+#[test]
+fn runtime_success_does_not_discharge_a_loop_proof() {
+    let src = "fn count(xs: List[U64]) -> U64
+        requires (list_len(xs) == 1)
+        ensures (result == list_len(xs))
+    {
+        let i: U64 = 0;
+        let n: U64 = 0;
+        while (i < list_len(xs)) invariant (i <= list_len(xs)) decreases (list_len(xs) - i) {
+            n = i + 1;
+            i = i + 1;
+        }
+        return n;
+    }";
+    let report = run(
+        src,
+        &[
+            "check",
+            "--format=agent",
+            "--profile=verified-release",
+            "--replay-test",
+        ],
+        1,
+    );
+    assert_eq!(report["replay_test"]["runtime"], "not_run", "{report}");
+    let test = report["replay_test"]["source"].as_str().unwrap();
+    let replay = format!("{src}\n{test}");
+    let passed = run(&replay, &["test", "--no-proofs", "--format=json"], 0);
+    assert_eq!(passed["passed"], 1);
+    let strict = run(
+        &replay,
+        &["check", "--format=agent", "--profile=verified-release"],
+        1,
+    );
+    assert_eq!(strict["diagnostic_counts"]["AX-PROOF-001"], 1);
 }

@@ -76,8 +76,17 @@ fn render(program: &Program, outcome: &CheckOutcome, d: &Diagnostic) -> Option<V
         if arg == "result" {
             return None;
         }
-        let src = literal(inputs.get(arg)?, ty, checked)?;
-        writeln!(source, "    let {arg}: {ty} = {src};").ok()?;
+        let value = inputs.get(arg)?;
+        if let Type::List(inner) = ty {
+            writeln!(source, "    let {arg}: {ty} = list_new();").ok()?;
+            for item in value.as_array()? {
+                let src = literal(item, inner, checked)?;
+                writeln!(source, "    {arg} = list_push({arg}, {src});").ok()?;
+            }
+        } else {
+            let src = literal(value, ty, checked)?;
+            writeln!(source, "    let {arg}: {ty} = {src};").ok()?;
+        }
         args.push(arg);
     }
     for req in &function.requires {
@@ -108,5 +117,7 @@ fn render(program: &Program, outcome: &CheckOutcome, d: &Diagnostic) -> Option<V
     if check_inputs(&combined).has_errors() {
         return None;
     }
-    Some(json!({"status":"generated","function":function.name,"ast_node_id":node,"source":source}))
+    Some(
+        json!({"status":"generated","runtime":"not_run","function":function.name,"ast_node_id":node,"source":source}),
+    )
 }

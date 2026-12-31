@@ -277,10 +277,23 @@ impl Builder<'_> {
         }
         let mut terms = Vec::new();
         let mut inputs = Vec::new();
+        let mut lists = Vec::new();
         for param in &self.sig.params {
             let ParamInfo::Value { name, ty } = param else {
                 return Ok(None);
             };
+            let Some(term) = self.entry_env.get(name) else {
+                return Ok(None);
+            };
+            if let Type::List(inner) = ty {
+                if !scalar(inner) {
+                    return Ok(None);
+                }
+                let length = format!("(list_len {})", term.smt);
+                terms.push(length.clone());
+                lists.push((name, inner.as_ref(), &term.smt, length));
+                continue;
+            }
             if !self.supported_witness(ty) {
                 return Ok(None);
             }
@@ -292,13 +305,10 @@ impl Builder<'_> {
                     }
                 }
             }
-            let Some(term) = self.entry_env.get(name) else {
-                return Ok(None);
-            };
             inputs.push((name, ty, Witness::observe(self, term, &mut terms)));
         }
         let values = session.values(&terms)?;
-        let bindings = terms.into_iter().zip(values).collect();
+        let bindings: HashMap<_, _> = terms.into_iter().zip(values).collect();
         let mut result = serde_json::Map::new();
         for (name, ty, witness) in inputs {
             let value = witness.decode(&bindings)?;
@@ -313,6 +323,41 @@ impl Builder<'_> {
                 return Ok(None);
             }
             result.insert(name.clone(), value);
+        }
+        // Observe lengths first. Never allocate from an unbounded model value
+        // or turn a truncated prefix into a purported entry argument.
+        const MAX_ITEMS: usize = 32;
+        let mut reads = Vec::new();
+        let mut ranges = Vec::new();
+        for (name, inner, list, length) in lists {
+            let Some(len) = bindings[&length].as_u64() else {
+                return Ok(None);
+            };
+            if len > (MAX_ITEMS - reads.len()) as u64 {
+                return Ok(None);
+            }
+            let items = Self::list_items_name(if *inner == Type::Bool { "Bool" } else { "Int" });
+            if len > 0 && !self.declared_funs.contains(&items) {
+                return Ok(None);
+            }
+            let start = reads.len();
+            for i in 0..len {
+                reads.push(format!("(select ({items} {list}) {i})"));
+            }
+            ranges.push((name, inner, start..reads.len()));
+        }
+        // Both get-value queries run before the failing solver scope is popped.
+        let elements = if reads.is_empty() {
+            vec![]
+        } else {
+            session.values(&reads)?
+        };
+        for (name, inner, range) in ranges {
+            let values = &elements[range];
+            if !values.iter().all(|v| fits(inner, v)) {
+                return Ok(None);
+            }
+            result.insert(name.clone(), serde_json::Value::Array(values.to_vec()));
         }
         Ok(Some(result.into()))
     }
