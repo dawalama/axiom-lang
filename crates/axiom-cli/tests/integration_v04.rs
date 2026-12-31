@@ -1262,6 +1262,15 @@ PATH="$ORIGINAL_PATH" exec z3 "$@"
         json["mutants_total"].as_u64().unwrap()
     );
     assert_eq!(entries[0]["function"], "inc");
+    for entry in entries {
+        let reason = &entry["reason"];
+        assert!(
+            reason["id"].as_str().unwrap().starts_with("AX-SMT-"),
+            "{entry}"
+        );
+        assert!(!reason["message"].as_str().unwrap().is_empty());
+        assert!(entry.get("equivalence").is_none());
+    }
     assert!(json["surviving_mutants"].as_array().unwrap().is_empty());
     assert_eq!(json["spec_coverage_pct"], 0.0);
     assert_eq!(json["status"], "error");

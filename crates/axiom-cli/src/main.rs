@@ -2727,7 +2727,13 @@ fn mutations_for(
                         }
                     }
                     if !applied {
-                        local.push((idx, MutantOutcome::Inconclusive, None));
+                        local.push((
+                            idx,
+                            MutantOutcome::Inconclusive,
+                            Some(serde_json::json!({
+                                "message": "Could not apply the mutation at this site."
+                            })),
+                        ));
                         continue;
                     }
                     let outcome = check_program_with_proofs(
@@ -2742,6 +2748,7 @@ fn mutations_for(
                             function: &site.fn_name,
                         },
                     );
+                    let mut evidence = None;
                     let status = if outcome.has_errors() {
                         use axiom_ast::FailureKind;
                         let mut status = MutantOutcome::SafetyKill;
@@ -2754,6 +2761,13 @@ fn mutations_for(
                                 FailureKind::Contract => status = MutantOutcome::ContractKill,
                                 FailureKind::Safety => {}
                                 FailureKind::Compatibility | FailureKind::Inconclusive => {
+                                    // Preserve the first blocking diagnostic even if
+                                    // another obligation produced a counterexample.
+                                    evidence = Some(serde_json::json!({
+                                        "id": d.id, "message": d.message,
+                                        "ast_node_id": d.node_id,
+                                        "failed": outcome.failed, "unknown": outcome.unknown,
+                                    }));
                                     status = MutantOutcome::Inconclusive;
                                     break;
                                 }
@@ -2763,10 +2777,15 @@ fn mutations_for(
                     } else {
                         MutantOutcome::Survived
                     };
-                    let evidence =
-                        (explain && matches!(status, MutantOutcome::Survived)).then(|| {
-                            explain_survivor(program, baseline, &mutated, &outcome, &site.fn_name)
-                        });
+                    if explain && matches!(status, MutantOutcome::Survived) {
+                        evidence = Some(explain_survivor(
+                            program,
+                            baseline,
+                            &mutated,
+                            &outcome,
+                            &site.fn_name,
+                        ));
+                    }
                     local.push((idx, status, evidence));
                 }
                 local
@@ -2807,7 +2826,12 @@ fn mutations_for(
                     entry["argument_positions"] = serde_json::json!([index + 1, index + 2]);
                 }
                 if let Some(value) = evidence {
-                    entry["equivalence"] = value;
+                    let key = if matches!(status, MutantOutcome::Inconclusive) {
+                        "reason"
+                    } else {
+                        "equivalence"
+                    };
+                    entry[key] = value;
                 }
                 entries.push(entry);
             }
@@ -3099,6 +3123,12 @@ fn print_mutation(label: &str, entry: &serde_json::Value) {
         entry["ast_node_id"],
         entry["mutation"].as_str().unwrap_or("")
     );
+    if let Some(reason) = entry.get("reason") {
+        println!(
+            "    {}",
+            reason["message"].as_str().unwrap_or("Inconclusive")
+        );
+    }
     if let Some(e) = entry.get("equivalence") {
         match e["status"].as_str() {
             Some("proved_equal") => {
