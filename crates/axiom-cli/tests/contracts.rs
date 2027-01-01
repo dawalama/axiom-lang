@@ -461,9 +461,44 @@ fn still_done(g: Graph, i: U64) -> Bool
     let p = plan(g);
     return list_len(p.states) == 0 or p.states[i] == 3;
 }
+
+// A pending or answered review always protects its own step.
+fn protects_review(g: Graph) -> Bool
+    ensures (result)
+{
+    let p = plan(g);
+    if (g.target < list_len(g.nodes)) {
+        let v = g.nodes[g.target];
+        if (v.signal and (v.state == 2 or v.state == 3)) {
+            return p.pinned;
+        }
+    }
+    return true;
+}
 "#;
     let flags = ["audit", "--contracts"];
     audit(&format!("{graph}{caller}"), &flags, true);
+    // Keep the implementation and invalid-graph fallback. Without a public
+    // rule for valid graphs, a caller cannot prove a review protects itself.
+    let (helpers, plan) = graph.split_once("pub fn plan(").unwrap();
+    let guarantee = plan
+        .lines()
+        .find(|line| line.contains("result.pinned =="))
+        .unwrap();
+    let weakened = plan.replacen(guarantee, "", 1);
+    let fail = audit(
+        &format!("{helpers}pub fn plan({weakened}{caller}"),
+        &flags,
+        false,
+    );
+    assert!(
+        fail["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["id"] == "AX-PROOF-001" && d["expected_predicate"] == "result"),
+        "{fail}"
+    );
     // Empty output used to satisfy every per-state guarantee.
     let (spec, _) = graph.split_once("\n{\n    let t = trace(g);").unwrap();
     let fail = audit(&format!("{spec}\n{{ return invalid(); }}"), &flags, false);
