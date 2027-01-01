@@ -1,0 +1,77 @@
+// A batch can be reserved only if each interval is nonempty and bookings
+// for the same room do not overlap. End times are exclusive.
+@boundary(json)
+struct Booking { room: U64, start: U64, end: U64 }
+
+@boundary(json)
+struct Decision { accepted: Bool }
+
+fn clear_prefix(xs: List[Booking], n: U64) -> Bool =
+    n <= list_len(xs) and all_indices(n, k,
+        xs[k].start < xs[k].end and all_indices(k, h,
+            xs[h].room != xs[k].room or xs[h].end <= xs[k].start or xs[k].end <= xs[h].start));
+
+// Return an earlier conflicting booking, or i if none exists.
+fn conflict(xs: List[Booking], i: U64) -> U64
+    requires (i < list_len(xs))
+    ensures (result <= i)
+    ensures (result == i or (xs[result].room == xs[i].room
+        and xs[result].start < xs[i].end and xs[i].start < xs[result].end))
+    ensures (result != i or all_indices(i, h,
+        xs[h].room != xs[i].room or xs[h].end <= xs[i].start or xs[i].end <= xs[h].start))
+{
+    let current = xs[i];
+    let j: U64 = 0;
+    while (j < i)
+        invariant (j <= i)
+        invariant (all_indices(j, h,
+            xs[h].room != current.room or xs[h].end <= current.start or current.end <= xs[h].start))
+        decreases (i - j)
+    {
+        let other = xs[j];
+        if (other.room == current.room and other.start < current.end and current.start < other.end) {
+            return j;
+        }
+        j = j + 1;
+    }
+    return i;
+}
+
+pub fn reserve(xs: List[Booking]) -> Decision
+    ensures (result.accepted == clear_prefix(xs, list_len(xs)))
+{
+    let remaining = list_len(xs);
+    while (remaining > 0)
+        invariant (remaining <= list_len(xs))
+        invariant (clear_prefix(xs, list_len(xs) - remaining))
+        decreases (remaining)
+    {
+        let i = list_len(xs) - remaining;
+        let current = xs[i];
+        if (current.start >= current.end) { return Decision { accepted: false }; }
+        if (conflict(xs, i) < i) { return Decision { accepted: false }; }
+        remaining = remaining - 1;
+    }
+    return Decision { accepted: true };
+}
+
+@test
+fn unsorted_batch() -> Unit {
+    let xs: List[Booking] = list_new();
+    assert(reserve(xs).accepted);
+    xs = list_push(xs, Booking { room: 7, start: 10, end: 20 });
+    xs = list_push(xs, Booking { room: 7, start: 5, end: 10 });
+    xs = list_push(xs, Booking { room: 8, start: 12, end: 15 });
+    assert(Decision_to_json(reserve(xs)) == "{\"accepted\":true}");
+    xs = list_push(xs, Booking { room: 7, start: 12, end: 15 });
+    assert(Decision_to_json(reserve(xs)) == "{\"accepted\":false}");
+    return ();
+}
+
+@test
+fn empty_interval() -> Unit {
+    let xs: List[Booking] = list_new();
+    xs = list_push(xs, Booking { room: 1, start: 8, end: 8 });
+    assert(not reserve(xs).accepted);
+    return ();
+}

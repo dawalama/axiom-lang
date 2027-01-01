@@ -2173,3 +2173,37 @@ pub fn accept(x: U64) -> Bool ensures (result == (x <= 9)) { return eligible(x);
         }
     }
 }
+
+#[test]
+fn removing_a_json_boundary_from_an_existing_signature_requires_approval() {
+    let dir = unique_temp_dir("json_projection");
+    let approved = r#"
+@boundary(json)
+struct Decision { accepted: Bool }
+pub fn decide(x: Bool) -> Decision ensures (result.accepted == x) {
+    return Decision { accepted: x };
+}
+pub fn consume(xs: List[Decision]) -> U64 { return list_len(xs); }
+"#;
+    fs::write(dir.join("approved.ax"), approved).unwrap();
+    fs::write(dir.join("edit.ax"), approved.replace("@boundary(json)", "")).unwrap();
+    let diff = |a: &str, b: &str| {
+        let output = Command::new(axiomc())
+            .current_dir(&dir)
+            .args(["diff", a, b])
+            .output()
+            .unwrap();
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        (output.status.code(), report)
+    };
+    let (code, report) = diff("approved.ax", "edit.ax");
+    assert_eq!(code, Some(1), "{report}");
+    assert_eq!(report["comparison_complete"], true);
+    assert_eq!(report["spec_approval_required"], true);
+    let broken = report["contracts_broken"].as_array().unwrap();
+    assert_eq!(broken.len(), 2);
+    assert!(broken.iter().all(|d| d["id"] == "AX-COMPAT-002"));
+    let (code, report) = diff("edit.ax", "approved.ax");
+    assert_eq!(code, Some(0), "{report}");
+    assert_eq!(report["spec_approval_required"], false);
+}

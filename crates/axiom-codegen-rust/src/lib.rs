@@ -1058,21 +1058,23 @@ impl<'a> Generator<'a> {
                     UnOp::Not => format!("(!{inner})"),
                 }
             }
-            Op::Index(kind, base, index) => {
-                let base_code = if matches!(kind, IndexKind::List) {
-                    self.read_operand(base)
+            Op::Index(IndexKind::List, base, index) => {
+                let place = self.list_place(base, index);
+                if self.expr_type(expr).is_some_and(|ty| self.is_copy(ty)) {
+                    place
                 } else {
-                    self.expr(base)
-                };
-                let index_code = self.expr(index);
-                match kind {
-                    IndexKind::Utf8 => {
-                        format!("{base_code}.as_bytes()[({index_code}) as usize]")
-                    }
-                    IndexKind::Bytes | IndexKind::List => {
-                        format!("{base_code}[({index_code}) as usize]")
-                    }
+                    format!("{place}.clone()")
                 }
+            }
+            Op::Index(IndexKind::Utf8, base, index) => {
+                format!(
+                    "{}.as_bytes()[({}) as usize]",
+                    self.expr(base),
+                    self.expr(index)
+                )
+            }
+            Op::Index(IndexKind::Bytes, base, index) => {
+                format!("{}[({}) as usize]", self.expr(base), self.expr(index))
             }
             Op::Try(inner) => format!("({}?)", self.expr(inner)),
             Op::Paren(inner) => format!("({})", self.expr(inner)),
@@ -1181,6 +1183,14 @@ impl<'a> Generator<'a> {
         "compile_error!(\"missing function signature\")".into()
     }
 
+    fn list_place(&mut self, base: &Expr, index: &Expr) -> String {
+        format!(
+            "{}[({}) as usize]",
+            self.read_operand(base),
+            self.expr(index)
+        )
+    }
+
     // In a borrowing position, read a place directly. Other expressions
     // still evaluate once, producing an owned temporary when necessary.
     fn read_operand(&mut self, expr: &Expr) -> String {
@@ -1190,6 +1200,7 @@ impl<'a> Generator<'a> {
             .and_then(|e| e.operation(expr))
         {
             Some(Op::Ident(name)) if name != "self" => rust_ident(name),
+            Some(Op::Index(IndexKind::List, base, index)) => self.list_place(base, index),
             Some(Op::Field(base, field)) => {
                 format!("{}.{}", self.read_operand(base), rust_ident(field))
             }
@@ -1591,6 +1602,18 @@ fn parse_both(a: Bytes, b: Bytes, cap clk: Clock) -> Result[U64, Str] {
         );
         assert!(code.contains("axiom_rt::parse_u64_bytes(&a.clone())?"));
         assert!(code.contains("clk.now_unix_secs()"));
+    }
+
+    #[test]
+    fn indexed_records_clone_only_for_owned_reads() {
+        let code = generate_source(
+            "struct Row { values: List[U64] }
+            fn get(xs: List[Row], i: U64) -> Row { return xs[i]; }
+            fn first(xs: List[Row], i: U64) -> U64 { return xs[i].values[0]; }",
+        );
+        assert!(code.contains("xs[(i) as usize].clone()"), "{code}");
+        assert!(code.contains("xs[(i) as usize].values["), "{code}");
+        assert!(!code.contains("xs.clone()"), "{code}");
     }
 
     #[test]

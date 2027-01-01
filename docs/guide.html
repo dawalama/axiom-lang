@@ -309,6 +309,14 @@ new=benchmarks/evolution-eval/step9_transformative_refactor.ax
 return 0;</code></pre>
       <p>The caller supplies any valid index <code>j</code>. When the check succeeds, the verifier uses the promise at that index to prove the subtraction cannot underflow. The contract adds no second scan.</p>
       <pre><code>./target/debug/axiomc audit --contracts examples/limits.ax</code></pre>
+      <h3>Keep the evidence private</h3>
+      <p>Two bookings for the same room can meet at noon. If they overlap by a minute, the batch must fail. A caller only needs <code>{"accepted":false}</code>. How can it trust that the search found a real conflict?</p>
+      <pre><code>pub fn reserve(xs: List[Booking]) -&gt; Decision
+    ensures (result.accepted == clear_prefix(xs, list_len(xs)))</code></pre>
+      <p>In <a href="https://github.com/dawalama/axiom-lang/blob/main/examples/booking.ax">the booking example</a>, <code>clear_prefix</code> states the rule for every pair of bookings and excludes empty or reversed intervals. The private search for booking <code>i</code> returns an earlier index only if that booking conflicts. Returning <code>i</code> requires proving that every earlier booking is compatible.</p>
+      <p>The search uses the index at runtime. Its guarantees let Axiom check the public decision without a second scan. Run the contract audit to check the reasoning across the two functions and the tests to check the exact JSON.</p>
+      <pre><code>./target/debug/axiomc audit --contracts examples/booking.ax
+./target/debug/axiomc test examples/booking.ax --profile=verified-release</code></pre>
       <h3>Carry a guarantee through a record</h3>
       <p>Suppose a workflow has already sent an invoice. A change to the planner could accidentally mark that step ready to run again. Both “done” and “ready” are valid state codes, so a range check alone would miss the mistake.</p>
       <pre><code>ensures (all_indices(list_len(result.states), k, result.states[k] &lt;= 6))

@@ -521,3 +521,30 @@ fn still_done(g: Graph, i: U64) -> Bool
     let fail = audit(&format!("{weak}{caller}"), &flags, false);
     assert_eq!(fail["diagnostics"][0]["id"], "AX-PROOF-001", "{fail}");
 }
+
+#[test]
+fn booking_decision_requires_sound_and_complete_private_evidence() {
+    let src = include_str!("../../../examples/booking.ax");
+    let flags = ["audit", "--contracts"];
+    audit(src, &flags, true);
+    // Execute the actual JSON assertions as well as checking the typed result.
+    audit(src, &["test", "--profile=verified-release"], true);
+    for (from, to) in [
+        ("return j;", "return i;"),
+        ("return i;", "return 0;"),
+        ("conflict(xs, i) < i", "conflict(xs, i) == i"),
+    ] {
+        let broken = src.replacen(from, to, 1);
+        assert_ne!(broken, src);
+        let fail = audit(&broken, &flags, false);
+        assert_eq!(fail["verification"]["unknown"], 0, "{fail}");
+        assert!(
+            fail["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| matches!(d["id"].as_str(), Some("AX-PROOF-001" | "AX-PROOF-008"))),
+            "{fail}"
+        );
+    }
+}

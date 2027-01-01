@@ -15,6 +15,12 @@ For a state change, include what stays unchanged. For a fallible operation, spec
 when it succeeds and what each outcome contains. Parameter names in `ensures` refer
 to the values supplied by the caller, even after reassignment in the body.
 
+Keep search evidence private when callers only need a decision. In examples/booking.ax,
+conflict(xs, i) returns a real conflicting index below i or proves that none exists
+when it returns i. The public reserve contract states the rule over the input batch
+independently of conflict. Use audit --contracts to check that the caller can rely
+on the helper guarantees alone. The index is an ordinary runtime value.
+
 ## 1. Syntax
 
 In a parameter list, `cap log: Logger` declares a capability. The marker
@@ -239,6 +245,7 @@ directly. Generated guards have no editable source span.
 - `AX-TERM-001` through `AX-TERM-003` cover a missing metric, a negative metric, or a metric that does not strictly decrease while the loop continues.
 - `AX-PROOF-011` / `AX-PROOF-012` indicate an unproved assertion or an unguarded extraction.
 - `AX-SPEC-001` / `AX-SPEC-002` / `AX-SPEC-003`: Contradictory preconditions, trivial postcondition warning, contradictory/unsatisfiable postconditions.
+- `AX-COMPAT-002`: Incompatible signature. Preserve existing JSON boundaries on record types in parameters and results, including nested types.
 - `AX-COMPAT-003` / `AX-COMPAT-004` / `AX-COMPAT-005` / `AX-COMPAT-006`: Capability escalated, precondition/nested-refinement tightened, postcondition/return-refinement weakened, or specification helper function changed (`spec_approval_required: true`).
   AX-COMPAT-006 includes spec_dependency_path, an array of function names from the approved contract to the changed helper. Check the last function first. Do not edit a requirement to match a repair. When designing a contract, state the relation between inputs and outputs independently of the implementation. If a decision needs intermediate evidence, consider returning it in a record and constraining its fields. Changing an existing return type requires review.
 - `AX-SMT-001`..`AX-SMT-004`: Missing Z3, unknown proof result, solver error, `F64` used in specification.

@@ -128,7 +128,7 @@ pub fn check_compat(
                     "AX-COMPAT-002",
                     "contract_compatibility",
                     format!(
-                        "function `{}` changed its visibility, parameter types, or return type",
+                        "function `{}` changed its visibility, parameter types, return type, or an existing JSON boundary",
                         old_fn.name
                     ),
                 )
@@ -528,7 +528,9 @@ fn types_structurally_compatible(
             let ok = if let (Some(s1), Some(s2)) =
                 (old_checked.structs.get(&n1), new_checked.structs.get(&n2))
             {
-                s1.fields.len() == s2.fields.len()
+                // Existing callers rely on the generated parser and serializer.
+                (s1.boundary.is_none() || s1.boundary == s2.boundary)
+                    && s1.fields.len() == s2.fields.len()
                     && s1
                         .fields
                         .iter()
