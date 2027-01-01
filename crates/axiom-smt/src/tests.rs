@@ -3196,3 +3196,29 @@ fn nested_indices_keep_each_rows_bounds_and_values_local() {
         );
     }
 }
+
+#[test]
+fn nested_signal_mutation() {
+    if skip_without_z3() {
+        return;
+    }
+    let graph = include_str!("../../../flow/graph.ax");
+    let vertex = graph
+        .lines()
+        .find(|line| line.starts_with("struct Vertex "))
+        .unwrap();
+    let (_, rule) = graph.split_once("fn routed").unwrap();
+    let (signature, expr) = rule.split_once(" =\n").unwrap();
+    let expr = expr.split_once(';').unwrap().0;
+    let body = expr.replace("if (nodes[k].signal)", "if (not nodes[k].signal)");
+    assert_ne!(expr, body);
+    let src =
+        format!("{vertex}\nfn routed{signature} ensures (result == ({expr})) {{return {body};}}");
+    let result = verify_source(&src);
+    assert!(
+        result.diagnostics.iter().any(|d| d.id == "AX-PROOF-001"),
+        "{:?}",
+        result.diagnostics
+    );
+    assert_eq!(result.unknown, 0);
+}

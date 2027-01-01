@@ -4,9 +4,15 @@ use std::sync::Arc;
 
 /// One Z3 process with function-local declarations and explicit response delimiters.
 pub(super) struct Z3Session {
+    timeout_ms: u64,
     child: Child,
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
+}
+
+enum Search<'a> {
+    Quick,
+    Full(Option<&'a str>),
 }
 
 impl Z3Session {
@@ -33,6 +39,7 @@ impl Z3Session {
                 .ok_or_else(|| "z3 stdout unavailable".to_string())?,
         );
         Ok(Self {
+            timeout_ms,
             child,
             stdin,
             stdout,
@@ -147,21 +154,78 @@ impl Z3Session {
         .map(|(output, _)| output)
     }
 
-    // Assert the restricted inputs before the path facts so Z3 can
-    // simplify quantified ranges before it instantiates them.
-    pub(super) fn probe_path(
-        &mut self,
+    // A finite counterexample also violates the original obligation. No
+    // other result from a restricted search can resolve an unknown.
+    pub(super) fn recover_counterexample(
+        timeout_ms: u64,
         decls: &[String],
         path: &super::Obligation,
-        hint: &str,
         observe: impl FnOnce(&mut Self) -> Result<(), String>,
     ) -> Result<(String, Option<usize>), String> {
-        self.solve_observed(
+        let Some(path) = super::finite::restrict(path) else {
+            return Ok(("unknown".into(), None));
+        };
+        let mut fresh = Self::spawn(timeout_ms.min(500))?;
+        let result = fresh.solve_observed(
             &format!(
-                "(push 1)\n{}\n(assert {hint})\n(assert (and true {}))\n(assert (not {}))\n(check-sat)\n",
-                decls.join("\n"), path.assumptions.join(" "), path.goal
+                "(push 1)\n{}\n(assert (and true {}))\n(assert (not {}))\n(check-sat)\n",
+                decls.join("\n"),
+                path.assumptions.join(" "),
+                path.goal
             ),
             &path.conjuncts,
+            observe,
+        )?;
+        if result.0.lines().next().map(str::trim) == Some("sat") {
+            Ok(result)
+        } else {
+            Ok(("unknown".into(), None))
+        }
+    }
+
+    // Give ordinary proofs a head start. If quantifier instantiation stalls,
+    // look for a finite counterexample before spending the full timeout.
+    // A miss always gets the original unrestricted check.
+    pub(super) fn check_obligation(
+        &mut self,
+        decls: &[String],
+        previous: Option<&[Arc<str>]>,
+        path: &super::Obligation,
+        witness: Option<&str>,
+        mut observe: impl FnMut(&mut Self) -> Result<(), String>,
+    ) -> Result<(String, Option<usize>), String> {
+        let quantified = path.goal.contains("(forall ((all_index!")
+            || path
+                .assumptions
+                .iter()
+                .any(|a| a.contains("(forall ((all_index!"));
+        let early = quantified && self.timeout_ms >= 1000;
+        let answer = self.check_path(
+            previous.is_none().then_some(decls),
+            (previous.unwrap_or_default(), &path.assumptions),
+            &path.goal,
+            &path.conjuncts,
+            if early {
+                Search::Quick
+            } else {
+                Search::Full(witness)
+            },
+            &mut observe,
+        )?;
+        if answer.0.trim() != "unknown" || !quantified {
+            return Ok(answer);
+        }
+        let retry = Self::recover_counterexample(self.timeout_ms, decls, path, &mut observe)?;
+        if retry.0.trim() != "unknown" || !early {
+            return Ok(retry);
+        }
+        // The first attempt popped just the goal, leaving this path active.
+        self.check_path(
+            None,
+            (&path.assumptions, &path.assumptions),
+            &path.goal,
+            &path.conjuncts,
+            Search::Full(witness),
             observe,
         )
     }
@@ -169,13 +233,13 @@ impl Z3Session {
     // Scope declarations once per function. Each path assumption owns a frame,
     // so moving to a sibling drops exactly the suffix that no longer holds.
     // A goal always has its own temporary frame, popped by solve_observed().
-    pub(super) fn check_path(
+    fn check_path(
         &mut self,
         decls: Option<&[String]>,
         (previous, current): (&[Arc<str>], &[Arc<str>]),
         goal: &str,
         parts: &[super::Conjunct],
-        witness: Option<&str>,
+        search: Search<'_>,
         mut observe: impl FnMut(&mut Self) -> Result<(), String>,
     ) -> Result<(String, Option<usize>), String> {
         let mut script = String::new();
@@ -195,7 +259,7 @@ impl Z3Session {
         for assumption in &current[shared..] {
             script.push_str(&format!("(push 1)\n(assert {assumption})\n"));
         }
-        if let Some(hint) = witness {
+        if let Search::Full(Some(hint)) = search {
             // A restricted model can disprove a goal, never prove one. solve_observed()
             // pops the restriction before the unrestricted query or next path.
             script.push_str(&format!(
@@ -207,7 +271,13 @@ impl Z3Session {
             }
             script.clear();
         }
+        if matches!(search, Search::Quick) {
+            script.push_str("(set-option :timeout 150)\n");
+        }
         script.push_str(&format!("(push 1)\n(assert (not {goal}))\n(check-sat)\n"));
+        if matches!(search, Search::Quick) {
+            script.push_str(&format!("(set-option :timeout {})\n", self.timeout_ms));
+        }
         self.solve_observed(&script, parts, observe)
     }
 
@@ -276,7 +346,7 @@ mod tests {
                             (previous, path),
                             goal,
                             &[],
-                            Some("(= x 0)"),
+                            Search::Full(Some("(= x 0)")),
                             |_| Ok(()),
                         )
                         .unwrap();

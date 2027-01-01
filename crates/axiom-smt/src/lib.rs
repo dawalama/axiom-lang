@@ -9,6 +9,7 @@ mod builtins;
 mod compat;
 mod contracts;
 mod equivalence;
+mod finite;
 mod model;
 mod session;
 mod term;
@@ -17,7 +18,7 @@ pub use compat::check_compat;
 pub use equivalence::{compare_verified_leaves, LeafComparison};
 use model::model_to_json;
 use session::Z3Session;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::process::Command;
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
@@ -425,7 +426,6 @@ struct Builder<'a> {
     // or a join of different results. Never use this map as a proof assumption.
     opaque_calls: HashMap<String, Rc<str>>,
     list_witnesses: Vec<String>,
-    small_model: BTreeSet<String>,
     assumptions: Vec<Arc<str>>,
     entry_env: HashMap<String, Term>,
     entry_assumptions: Vec<Arc<str>>,
@@ -472,7 +472,6 @@ impl<'a> Builder<'a> {
             env: HashMap::new(),
             opaque_calls: HashMap::new(),
             list_witnesses: Vec::new(),
-            small_model: BTreeSet::new(),
             assumptions: Vec::new(),
             entry_env: HashMap::new(),
             entry_assumptions: Vec::new(),
@@ -683,10 +682,7 @@ impl<'a> Builder<'a> {
                 self.declare_fun("bytes_len", &["Bytes"], "Int");
                 self.assume(&format!("(>= (bytes_len {t}) 0)"));
             }
-            Type::List(inner) => {
-                if !self.in_index_predicate && matches!(*inner, Type::Named(_)) {
-                    self.small_model.insert(format!("(<= (list_len {t}) 1)"));
-                }
+            Type::List(_) => {
                 self.declare_fun("list_len", &["List"], "Int");
                 self.assume(&format!("(>= (list_len {t}) 0)"));
             }
@@ -1580,9 +1576,6 @@ impl<'a> Builder<'a> {
                     ty: old.ty,
                 };
                 self.suggest_uniform_list(&term);
-                if term.ty == Type::U64 {
-                    self.small_model.insert(format!("(= {} 0)", term.smt));
-                }
                 self.assume_bounds(&term);
                 self.env.insert(name.clone(), term);
             }
@@ -2655,11 +2648,10 @@ impl<'a> Builder<'a> {
                 continue;
             }
             let mut inputs = None;
-            let output = session.check_path(
-                (!started).then_some(self.decls.as_slice()),
-                (previous, &obligation.assumptions),
-                &obligation.goal,
-                &obligation.conjuncts,
+            let output = session.check_obligation(
+                &self.decls,
+                started.then_some(previous),
+                obligation,
                 // Overflow can force a huge loop index. After a failure Z3
                 // can keep choosing that index on subsequent paths.
                 ((obligation.kind == ObligationKind::ArithmeticOverflow || failed > 0)
@@ -2674,40 +2666,6 @@ impl<'a> Builder<'a> {
                     Ok(())
                 },
             );
-            // A fresh search can recover a counterexample after incremental
-            // solving stalls on quantified paths. Keep the full path and goal.
-            // UNSAT with a restricted input says nothing about the original.
-            let output = if matches!(&output, Ok((answer,_)) if answer.trim() == "unknown")
-                && !self.small_model.is_empty()
-                && (obligation.goal.contains("(forall ")
-                    || obligation
-                        .assumptions
-                        .iter()
-                        .any(|a| a.contains("(forall ")))
-            {
-                let short = format!(
-                    "(and true {})",
-                    self.small_model
-                        .iter()
-                        .cloned()
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                );
-                let retry =
-                    Z3Session::spawn(self.options.timeout_ms.min(500)).and_then(|mut fresh| {
-                        fresh.probe_path(&self.decls, obligation, &short, |session| {
-                            inputs = self.model_inputs(session)?;
-                            Ok(())
-                        })
-                    });
-                match retry {
-                    Ok((ref answer, _)) if answer.lines().next() == Some("sat") => retry,
-                    Err(_) => retry,
-                    _ => output,
-                }
-            } else {
-                output
-            };
             let mut part = None;
             let output = output.map(|(output, index)| {
                 part = index.map(|i| &obligation.conjuncts[i]);

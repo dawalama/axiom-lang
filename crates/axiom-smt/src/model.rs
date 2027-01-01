@@ -1,12 +1,12 @@
 // -- model parsing ----------------------------------------------------------
 
 #[derive(Debug, Clone)]
-enum Sexpr {
+pub(super) enum Sexpr {
     Atom(String),
     List(Vec<Sexpr>),
 }
 
-fn parse_sexprs(input: &str) -> Vec<Sexpr> {
+pub(super) fn parse_sexprs(input: &str) -> Vec<Sexpr> {
     let bytes = input.as_bytes();
     let mut index = 0usize;
     let mut top: Vec<Sexpr> = Vec::new();
