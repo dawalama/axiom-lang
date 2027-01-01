@@ -210,6 +210,8 @@ pub fn check_compat(
             new_fn,
             new_sig,
         );
+        old_b.comparing_contracts = true;
+        new_b.comparing_contracts = true;
         old_b.in_spec = true;
         new_b.in_spec = true;
 

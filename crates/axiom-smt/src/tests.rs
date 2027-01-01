@@ -3222,3 +3222,32 @@ fn nested_signal_mutation() {
     );
     assert_eq!(result.unknown, 0);
 }
+
+#[test]
+fn compatibility_tracks_optional_reads_by_list_index_and_payload() {
+    if skip_without_z3() {
+        return;
+    }
+    let base = "fn append(xs: List[U64], value: U64) -> List[U64]
+        ensures (list_len(result) == list_len(xs) + 1)
+        ensures (list_get(result, list_len(xs)) == Some(value))
+        {return list_push(xs, value);}";
+    let stronger = base.replace(
+        "ensures (list_get",
+        "ensures (all_indices(list_len(xs), i, result[i] == xs[i])) ensures (list_get",
+    );
+    let result = check_compat_sources(base, &stronger);
+    assert!(!result.has_errors(), "{:?}", result.diagnostics);
+    for changed in [
+        base.replace("Some(value)", "Some(0)"),
+        base.replace("list_get(result, list_len(xs))", "list_get(result, 0)"),
+        base.replace("list_get(result,", "list_get(xs,"),
+    ] {
+        let result = check_compat_sources(base, &changed);
+        assert!(
+            result.diagnostics.iter().any(|d| d.id == "AX-COMPAT-005"),
+            "{changed}: {:?}",
+            result.diagnostics
+        );
+    }
+}

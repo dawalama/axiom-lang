@@ -371,7 +371,15 @@ impl Builder<'_> {
             Builtin::ListGet => {
                 let list = self.translate(&args[0]);
                 let index = self.translate(&args[1]);
-                let out = self.opaque(&ty, "list_get");
+                let out = if self.comparing_contracts {
+                    self.declare_fun("compat_list_get", &["List", "Int"], "Int");
+                    Term {
+                        smt: format!("(compat_list_get {} {})", list.smt, index.smt),
+                        ty: ty.clone(),
+                    }
+                } else {
+                    self.opaque(&ty, "list_get")
+                };
                 self.assume_bounds(&out);
                 self.declare_fun("list_len", &["List"], "Int");
                 let present = format!("(< {} (list_len {}))", index.smt, list.smt);

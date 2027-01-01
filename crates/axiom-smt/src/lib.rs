@@ -435,6 +435,7 @@ struct Builder<'a> {
     assuming: HashSet<String>,
     contracts_only: bool,
     comparing_bodies: bool,
+    comparing_contracts: bool,
     unfold_depth: usize,
     pending: Vec<Diagnostic>,
     in_spec: bool,
@@ -481,6 +482,7 @@ impl<'a> Builder<'a> {
             assuming: HashSet::new(),
             contracts_only: false,
             comparing_bodies: false,
+            comparing_contracts: false,
             unfold_depth: 0,
             pending: Vec::new(),
             in_spec: false,
@@ -2086,8 +2088,25 @@ impl<'a> Builder<'a> {
             Type::Option(_) | Type::Result(_, _)
         ) {
             self.declare_fun("tag_of", &["Int"], "Int");
-            let sym = self.fresh(&format!("ctor_{variant}"));
-            self.declare_const(&sym, "Int");
+            // Compatibility compares two independently translated predicates.
+            // Match option constructors by their inputs, never allocation order.
+            let sym = match (self.comparing_contracts, variant, &payload_term) {
+                (true, "Some", Some(value)) => {
+                    let sort = self.sort_of(&value.ty);
+                    let ctor = format!("compat_some_{}", sanitize(&sort));
+                    self.declare_fun(&ctor, &[&sort], "Int");
+                    format!("({ctor} {})", value.smt)
+                }
+                (true, "None", None) => {
+                    self.declare_const("compat_none", "Int");
+                    "compat_none".into()
+                }
+                _ => {
+                    let sym = self.fresh(&format!("ctor_{variant}"));
+                    self.declare_const(&sym, "Int");
+                    sym
+                }
+            };
             self.assume(&format!("(= (tag_of {sym}) {tag})"));
             if let Some(pterm) = payload_term {
                 if matches!(variant, "Ok" | "Some") {

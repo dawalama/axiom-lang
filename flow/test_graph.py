@@ -53,6 +53,22 @@ class GraphTests(unittest.TestCase):
                         (graph, target),
                     )
 
+    def test_approval_protects_an_edit_across_unequal_paths(self):
+        graph = [
+            dict(id="input", activity="job"),
+            dict(id="transform", activity="job", after=["input"]),
+            dict(id="review", activity="signal"),
+            dict(id="join", activity="job", after=["transform", "review"]),
+        ]
+        for phase in ("waiting", "done"):
+            states = {"review": dict(status=phase)}
+            plan, pinned = self.r.resolve(graph, states, "input")
+            self.assertTrue(pinned)
+            # Disconnecting the join leaves the step states unchanged.
+            separate = graph[:-1] + [dict(graph[-1], after=["transform"])]
+            self.assertEqual(self.r.resolve(separate, states, "input"), (plan, False))
+        self.assertFalse(self.r.resolve(graph, {}, "input")[1])
+
     def test_plan_size_boundaries(self):
         graph = [dict(id=str(i), activity="job") for i in range(101)]
         for n in (0, 101):

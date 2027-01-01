@@ -93,6 +93,7 @@ fn authorized(nodes: List[Vertex], v: Vertex) -> Bool
 fn record_path(bits: List[U64], present: Bool) -> List[U64]
     requires (list_len(bits) < 100)
     ensures (list_len(result) == list_len(bits) + 1)
+    ensures (all_indices(list_len(bits), k, result[k] == bits[k]))
     ensures (list_get(result, list_len(bits)) == Some(if (present) { 1 } else { 0 }))
 {
     return list_push(bits, if (present) { 1 } else { 0 });
@@ -138,9 +139,36 @@ fn routed(nodes: List[Vertex], states: List[U64]) -> Bool =
                     (states[nodes[k].condition] != 3 or not nodes[k].matches))) { 4 }
             else if (nodes[k].signal) { 2 } else { 1 }));
 
+// Each path includes its starting vertex and propagates across every edge.
+// A shared descendant puts the edit inside the scope of a review.
+fn review_paths(nodes: List[Vertex], reviews: List[U64]) -> Bool =
+    list_len(reviews) <= list_len(nodes) and all_indices(list_len(reviews), k,
+        all_indices(list_len(nodes[k].parents), h, nodes[k].parents[h] < k)
+        and (reviews[k] == 1) == ((nodes[k].signal and (nodes[k].state == 2 or nodes[k].state == 3))
+            or not all_indices(list_len(nodes[k].parents), h, reviews[nodes[k].parents[h]] != 1)));
+
+fn edit_paths(nodes: List[Vertex], target: U64, changes: List[U64]) -> Bool =
+    list_len(changes) <= list_len(nodes) and all_indices(list_len(changes), k,
+        all_indices(list_len(nodes[k].parents), h, nodes[k].parents[h] < k)
+        and (changes[k] == 1) == (k == target
+            or not all_indices(list_len(nodes[k].parents), h, changes[nodes[k].parents[h]] != 1)));
+
+fn overlap(reviews: List[U64], changes: List[U64]) -> Bool =
+    list_len(reviews) == list_len(changes)
+    and not all_indices(list_len(reviews), k, reviews[k] != 1 or changes[k] != 1);
+
+struct Trace { states: List[U64], reviews: List[U64], changes: List[U64], pinned: Bool }
+
+fn rejected() -> Trace
+    ensures (list_len(result.states) == 0 and result.pinned)
+{
+    let empty: List[U64] = list_new();
+    return Trace { states: empty, reviews: empty, changes: empty, pinned: true };
+}
+
 // Track two forward paths. An edit affects a review if any node is reachable
 // from both the proposed target and a pending or answered signal.
-pub fn plan(g: Graph) -> Plan
+fn trace(g: Graph) -> Trace
     ensures (list_len(result.states) == 0 or list_len(result.states) == list_len(g.nodes))
     ensures (list_len(result.states) > 0 or result.pinned)
     ensures (valid_graph(g.nodes) == (list_len(result.states) > 0))
@@ -148,10 +176,16 @@ pub fn plan(g: Graph) -> Plan
     ensures (all_indices(list_len(result.states), k, result.states[k] <= 6))
     ensures (all_indices(list_len(result.states), k,
         g.nodes[k].state == 0 or result.states[k] == g.nodes[k].state))
+    ensures (list_len(result.states) == 0 or (list_len(result.reviews) == list_len(g.nodes)
+        and list_len(result.changes) == list_len(g.nodes)
+        and review_paths(g.nodes, result.reviews)
+        and edit_paths(g.nodes, g.target, result.changes)
+        and result.pinned == overlap(result.reviews, result.changes)))
 {
     let nodes = g.nodes;
+    let target = g.target;
     let n = list_len(nodes);
-    if (not size_ok(n)) { return invalid(); }
+    if (not size_ok(n)) { return rejected(); }
     let states: List[U64] = list_new();
     let reviews: List[U64] = list_new();
     let changes: List[U64] = list_new();
@@ -165,17 +199,20 @@ pub fn plan(g: Graph) -> Plan
         invariant (list_len(states) == i and list_len(reviews) == i and list_len(changes) == i)
         invariant (all_indices(i, k, nodes[k].state == 0 or states[k] == nodes[k].state))
         invariant (routed(nodes, states))
+        invariant (review_paths(nodes, reviews))
+        invariant (edit_paths(nodes, target, changes))
+        invariant (pinned == overlap(reviews, changes))
         decreases (n - i)
     {
         assert(is_some(list_get(nodes, i)));
         match (list_get(nodes, i)) {
-            None => { return invalid(); },
+            None => { return rejected(); },
             Some(v) => {
                 let parents = v.parents;
                 let count = list_len(parents);
-                if (not vertex_ok(count, i, v.state) or not authorized(nodes, v)) { return invalid(); }
+                if (not vertex_ok(count, i, v.state) or not authorized(nodes, v)) { return rejected(); }
                 assert(authorized(nodes, v));
-                let path = begin(v, n, i, g.target);
+                let path = begin(v, n, i, target);
                 let j: U64 = 0;
                 let prev: U64 = 0;
                 while (j < count)
@@ -187,6 +224,10 @@ pub fn plan(g: Graph) -> Plan
                     invariant (path.found == (v.condition == n or
                         not all_indices(j, h, parents[h] != v.condition)))
                     invariant (list_len(states) == i and list_len(reviews) == i and list_len(changes) == i)
+                    invariant (path.reviewed == ((v.signal and (v.state == 2 or v.state == 3))
+                        or not all_indices(j, h, reviews[parents[h]] != 1)))
+                    invariant (path.changed == (i == target
+                        or not all_indices(j, h, changes[parents[h]] != 1)))
                     invariant (path.pending == not all_indices(j, h,
                         states[parents[h]] == 3 or states[parents[h]] == 4))
                     invariant (path.active == (count == 0 or not all_indices(j, h, states[parents[h]] != 3)))
@@ -195,12 +236,12 @@ pub fn plan(g: Graph) -> Plan
                     decreases (count - j)
                 {
                     let p = parents[j];
-                    if (not edge_ok(p, i, j, prev)) { return invalid(); }
+                    if (not edge_ok(p, i, j, prev)) { return rejected(); }
                     prev = p;
                     path = connect(path, v, p, states[p], reviews[p], changes[p]);
                     j = j + 1;
                 }
-                if (not path.found) { return invalid(); }
+                if (not path.found) { return rejected(); }
                 assert(path.found);
                 let next = route(v.state, path.pending, path.active, path.selected, v.signal);
                 states = list_push(states, next);
@@ -211,7 +252,22 @@ pub fn plan(g: Graph) -> Plan
         }
         i = i + 1;
     }
-    return Plan { states: states, pinned: pinned };
+    return Trace { states: states, reviews: reviews, changes: changes, pinned: pinned };
+}
+
+pub fn plan(g: Graph) -> Plan
+    ensures (list_len(result.states) == 0 or list_len(result.states) == list_len(g.nodes))
+    ensures (list_len(result.states) > 0 or result.pinned)
+    ensures (valid_graph(g.nodes) == (list_len(result.states) > 0))
+    ensures (routed(g.nodes, result.states))
+    ensures (all_indices(list_len(result.states), k, result.states[k] <= 6))
+    ensures (all_indices(list_len(result.states), k,
+        g.nodes[k].state == 0 or result.states[k] == g.nodes[k].state))
+    ensures (result.pinned == trace(g).pinned)
+{
+    let t = trace(g);
+    if (list_len(t.states) == 0) { return invalid(); }
+    return Plan { states: t.states, pinned: t.pinned };
 }
 
 @test

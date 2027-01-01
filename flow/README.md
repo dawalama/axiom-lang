@@ -397,8 +397,14 @@ Each accepted step gets one state code from 0 to 6. Assigned states stay
 unchanged. A blocked step waits for all parents to finish or skip. It skips
 if every parent skipped or its condition fails. Otherwise it becomes ready
 or waits for a signal. Roots need no completed parent. The contract checks
-these decisions for one planning pass. Tests compare routing and review
-protection with independent traversals and exercise restart and export behavior.
+these decisions for one planning pass.
+
+An edit is protected when the edited step and a waiting or answered signal
+can reach the same step. Each path includes its starting step. The planner
+records both paths during its forward pass and proves that their overlap
+determines `pinned`. The public result contains only the states and that
+decision. Tests compare the decision with an independent traversal and
+exercise restart and export behavior.
 The proofs do not establish end-to-end correctness of the host or CSV totals.
 
 [revision.ax](revision.ax) checks the edit decision, including

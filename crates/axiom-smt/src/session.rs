@@ -183,6 +183,22 @@ impl Z3Session {
         }
     }
 
+    fn check_isolated(
+        timeout_ms: u64,
+        decls: &[String],
+        path: &super::Obligation,
+        observe: impl FnOnce(&mut Self) -> Result<(), String>,
+    ) -> Result<(String, Option<usize>), String> {
+        Self::spawn(timeout_ms)?.solve_observed(
+            &format!(
+                "(push 1)\n{}\n(assert (and true {}))\n(assert (not {}))\n(check-sat-using (then simplify solve-eqs smt))\n",
+                decls.join("\n"), path.assumptions.join(" "), path.goal
+            ),
+            &path.conjuncts,
+            observe,
+        )
+    }
+
     // Give ordinary proofs a head start. If quantifier instantiation stalls,
     // look for a finite counterexample before spending the full timeout.
     // A miss always gets the original unrestricted check.
@@ -218,6 +234,13 @@ impl Z3Session {
         let retry = Self::recover_counterexample(self.timeout_ms, decls, path, &mut observe)?;
         if retry.0.trim() != "unknown" || !early {
             return Ok(retry);
+        }
+        // Incremental instantiations can hinder proofs about several related
+        // lists. Simplify equalities in a clean solver with the *original*
+        // path, including every assumption and no finite range constraints.
+        let isolated = Self::check_isolated(self.timeout_ms.min(1000), decls, path, &mut observe)?;
+        if isolated.0.trim() != "unknown" {
+            return Ok(isolated);
         }
         // The first attempt popped just the goal, leaving this path active.
         self.check_path(
@@ -317,6 +340,34 @@ impl Drop for Z3Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn isolated_check_preserves_large_domains_and_original_inputs() {
+        if crate::z3_version().is_none() {
+            return;
+        }
+        let decls = ["(declare-const n Int)".to_owned()];
+        let mut path = crate::Obligation {
+            assumptions: vec!["(= n 100)".into()],
+            goal: "(forall ((all_index!1 Int)) (=> (and (<= 0 all_index!1) (< all_index!1 n)) (< all_index!1 99)))".into(),
+            kind: crate::ObligationKind::Assertion,
+            node: 0, span: Default::default(), expected: String::new(),
+            fix: String::new(), returned_helper: None, conjuncts: vec![],
+        };
+        let mut seen = vec![];
+        let failed = Z3Session::check_isolated(1000, &decls, &path, |s| {
+            seen = s.values(&["n".into()])?;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(failed.0.lines().next(), Some("sat"));
+        assert_eq!(seen, vec![serde_json::json!(100)]);
+        path.assumptions = vec!["(= n 99)".into()];
+        let proved =
+            Z3Session::check_isolated(1000, &decls, &path, |_| panic!("unexpected counterexample"))
+                .unwrap();
+        assert_eq!(proved.0.trim(), "unsat");
+    }
 
     #[test]
     fn shared_paths_match_independent_queries() {

@@ -1005,7 +1005,14 @@ impl<'a> Generator<'a> {
                 }
             }
             Op::Field(base, field) => {
-                format!("{}.{}", self.expr(base), rust_ident(field))
+                // Copy or clone just the selected field. Reading a scalar
+                // must not duplicate the record's lists on every iteration.
+                let place = format!("{}.{}", self.read_operand(base), rust_ident(field));
+                if self.expr_type(expr).is_some_and(|ty| self.is_copy(ty)) {
+                    place
+                } else {
+                    format!("{place}.clone()")
+                }
             }
             Op::Function(name, args) => self.call(name, args),
             Op::Builtin(b, args) => self.builtin_call(b, args),
@@ -1584,6 +1591,26 @@ fn parse_both(a: Bytes, b: Bytes, cap clk: Clock) -> Result[U64, Str] {
         );
         assert!(code.contains("axiom_rt::parse_u64_bytes(&a.clone())?"));
         assert!(code.contains("clk.now_unix_secs()"));
+    }
+
+    #[test]
+    fn projecting_a_field_does_not_clone_the_enclosing_graph() {
+        let code = generate_source(
+            "struct Group { members: List[U64], count: U64 }
+            struct Graph { group: Group }
+            fn inspect(g: Graph) -> List[U64] {
+                let xs = g.group.members;
+                return list_push(xs, g.group.count);
+            }",
+        );
+        assert!(
+            code.contains("g.group.members.clone()") && code.contains("g.group.count"),
+            "{code}"
+        );
+        assert!(
+            !code.contains("g.clone()") && !code.contains("g.group.clone()"),
+            "{code}"
+        );
     }
 
     #[test]
