@@ -497,6 +497,9 @@ fn emit(
                     "solver_counterexample": d.solver_counterexample,
                     "suggested_fix_kind": d.suggested_fix_kind,
                 });
+                if let Some(path) = &d.spec_dependency_path {
+                    diagnostic["spec_dependency_path"] = serde_json::json!(path);
+                }
                 if let Some(inputs) = &d.counterexample_inputs {
                     diagnostic["counterexample_inputs"] = inputs.clone();
                 }
@@ -2013,12 +2016,16 @@ fn cmd_diff(args: &[String]) -> i32 {
         .diagnostics
         .iter()
         .map(|d| {
-            serde_json::json!({
+            let mut item = serde_json::json!({
                 "id": d.id,
                 "category": d.category,
                 "message": d.message,
                 "solver_counterexample": d.solver_counterexample,
-            })
+            });
+            if let Some(path) = &d.spec_dependency_path {
+                item["spec_dependency_path"] = serde_json::json!(path);
+            }
+            item
         })
         .collect();
 

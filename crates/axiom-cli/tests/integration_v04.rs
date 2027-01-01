@@ -2101,3 +2101,75 @@ fn comparison_diagnostics_identify_the_invalid_baseline() {
         assert_eq!(report["diagnostics"][0]["location"]["file"], "base.ax");
     }
 }
+
+#[test]
+fn dependency_paths_follow_the_baseline_contract_and_exclude_body_only_calls() {
+    let dir = unique_temp_dir("dependency_path");
+    let original = r#"
+fn limit(x: U64) -> Bool { return x <= 9; }
+fn eligible(x: U64) -> Bool { return limit(x); }
+pub fn linked(x: U64) -> Bool ensures (result == eligible(x)) { return eligible(x); }
+pub fn independent(x: U64) -> Bool ensures (result == (x <= 9)) { return eligible(x); }
+"#;
+    fs::write(dir.join("approved.ax"), original).unwrap();
+    fs::write(
+        dir.join("edit.ax"),
+        original.replace("return x <= 9", "return 9 >= x"),
+    )
+    .unwrap();
+    for (command, key) in [
+        ("diff", "contracts_broken"),
+        ("check-compat", "diagnostics"),
+    ] {
+        let output = Command::new(axiomc())
+            .current_dir(&dir)
+            .args([command, "approved.ax", "edit.ax"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let errors = report[key].as_array().unwrap();
+        assert_eq!(errors.len(), 1, "{report}");
+        assert_eq!(errors[0]["id"], "AX-COMPAT-006");
+        assert_eq!(
+            errors[0]["spec_dependency_path"],
+            serde_json::json!(["linked", "eligible", "limit"])
+        );
+    }
+}
+
+#[test]
+fn independent_rule_allows_a_rewrite_and_rejects_a_wrong_decision() {
+    let dir = unique_temp_dir("independent_rule");
+    let original = r#"
+fn eligible(x: U64) -> Bool { return x <= 9; }
+pub fn accept(x: U64) -> Bool ensures (result == (x <= 9)) { return eligible(x); }
+"#;
+    fs::write(dir.join("approved.ax"), original).unwrap();
+    for (decision, valid) in [("9 >= x", true), ("x <= 10", false)] {
+        fs::write(
+            dir.join("edit.ax"),
+            original.replace("return x <= 9", &format!("return {decision}")),
+        )
+        .unwrap();
+        let run = |args: &[&str]| {
+            let out = Command::new(axiomc())
+                .current_dir(&dir)
+                .args(args)
+                .output()
+                .unwrap();
+            let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+            (out.status.code(), json)
+        };
+        let (code, diff) = run(&["diff", "approved.ax", "edit.ax"]);
+        assert_eq!(code, Some(0), "{diff}");
+        assert_eq!(diff["comparison_complete"], true);
+        assert_eq!(diff["spec_approval_required"], false);
+        let (code, report) = run(&["check", "edit.ax", "--profile=verified-release"]);
+        assert_eq!(code, Some(if valid { 0 } else { 1 }), "{report}");
+        assert_eq!(report["verification"]["unknown"], 0);
+        if !valid {
+            assert_eq!(report["diagnostics"][0]["id"], "AX-PROOF-001");
+        }
+    }
+}

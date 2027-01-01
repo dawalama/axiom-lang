@@ -161,9 +161,9 @@ pub fn check_compat(
         // 2b. Check that functions transitively referenced by the baseline specification did not change.
         let spec_helpers = collect_spec_helper_deps(old_fn, old_sig, old_checked, old_program);
         let mut spec_dep_changed = false;
-        for helper in spec_helpers {
-            let old_h = old_program.functions().find(|f| f.name == helper);
-            let new_h = new_program.functions().find(|f| f.name == helper);
+        for helper in spec_helpers.keys() {
+            let old_h = old_program.functions().find(|f| f.name == *helper);
+            let new_h = new_program.functions().find(|f| f.name == *helper);
             let same = match (old_h, new_h) {
                 (Some(a), Some(b)) => canonical_fn_json(a) == canonical_fn_json(b),
                 _ => false,
@@ -172,18 +172,23 @@ pub fn check_compat(
                 spec_dep_changed = true;
                 result.failed += 1;
                 result.checks += 1;
-                result.diagnostics.push(
-                    Diagnostic::error(
-                        "AX-COMPAT-006",
-                        "spec_dependency_changed",
-                        format!(
-                            "function `{}` depends on specification helper `{helper}`, whose definition changed; human specification approval is required",
-                            new_fn.name
-                        ),
-                    )
-                    .at(new_fn.id, new_fn.span)
-                    .with_fix_kind("restore_spec_helper_or_approve_spec_change"),
-                );
+                let mut path = vec![helper.clone()];
+                let mut current = helper;
+                while let Some(Some(parent)) = spec_helpers.get(current) {
+                    path.push(parent.clone());
+                    current = parent;
+                }
+                path.push(old_fn.name.clone());
+                path.reverse();
+                let mut diagnostic = Diagnostic::error(
+                    "AX-COMPAT-006",
+                    "spec_dependency_changed",
+                    format!("Specification dependency {} changed. Restore the approved definition of `{helper}` or obtain specification approval.", path.join(" -> ")),
+                )
+                .at(new_fn.id, new_fn.span)
+                .with_fix_kind("restore_spec_helper_or_approve_spec_change");
+                diagnostic.spec_dependency_path = Some(path);
+                result.diagnostics.push(diagnostic);
             }
         }
         if spec_dep_changed {
@@ -771,87 +776,53 @@ fn collect_spec_helper_deps(
     sig: &axiom_types::FnSig,
     checked: &CheckedProgram,
     program: &Program,
-) -> std::collections::BTreeSet<String> {
-    let mut deps = std::collections::BTreeSet::new();
+) -> BTreeMap<String, Option<String>> {
+    // First discovery in breadth-first order gives one shortest dependency path.
+    // A root comes from the approved function's contract or signature, never its body.
+    let mut parents = BTreeMap::new();
     let mut queue = std::collections::VecDeque::new();
     let user_fns: HashSet<&str> = program.functions().map(|f| f.name.as_str()).collect();
-
-    let mut record_expr = |expr: &Expr| {
-        axiom_ast::visit::visit_expr(expr, &mut |e| {
-            if let Some(callee) = e.callee_name() {
-                if user_fns.contains(callee) && deps.insert(callee.to_string()) {
-                    queue.push_back(callee.to_string());
+    let mut seen_types = HashSet::new();
+    let mut visit = |parent: Option<&str>,
+                     decl: &FnDecl,
+                     signature: Option<&axiom_types::FnSig>,
+                     queue: &mut std::collections::VecDeque<String>| {
+        let mut record = |e: &Expr| {
+            if let Some(name) = e.callee_name() {
+                if user_fns.contains(name) && !parents.contains_key(name) {
+                    parents.insert(name.to_owned(), parent.map(str::to_owned));
+                    queue.push_back(name.to_owned());
                 }
             }
-        });
-    };
-
-    for e in fn_decl.requires.iter().chain(&fn_decl.ensures) {
-        record_expr(e);
-    }
-
-    let mut seen_types = HashSet::new();
-    for (_, ty) in sig.value_params() {
-        collect_type_spec_callees(
-            ty,
-            checked,
-            &user_fns,
-            &mut seen_types,
-            &mut deps,
-            &mut queue,
-        );
-    }
-    collect_type_spec_callees(
-        &sig.ret,
-        checked,
-        &user_fns,
-        &mut seen_types,
-        &mut deps,
-        &mut queue,
-    );
-
-    // Transitive closure over helper bodies and contracts.
-    while let Some(name) = queue.pop_front() {
-        if let Some(helper_fn) = program.functions().find(|f| f.name == name) {
-            helper_fn.visit_exprs(&mut |e| {
-                if let Some(callee) = e.callee_name() {
-                    if user_fns.contains(callee) && deps.insert(callee.to_string()) {
-                        queue.push_back(callee.to_string());
-                    }
-                }
-            });
-            if let Some(hsig) = checked.fns.get(&name) {
-                for (_, ty) in hsig.value_params() {
-                    collect_type_spec_callees(
-                        ty,
-                        checked,
-                        &user_fns,
-                        &mut seen_types,
-                        &mut deps,
-                        &mut queue,
-                    );
-                }
-                collect_type_spec_callees(
-                    &hsig.ret,
-                    checked,
-                    &user_fns,
-                    &mut seen_types,
-                    &mut deps,
-                    &mut queue,
-                );
+        };
+        if parent.is_some() {
+            decl.visit_exprs(&mut record);
+        } else {
+            for expr in decl.requires.iter().chain(&decl.ensures) {
+                axiom_ast::visit::visit_expr(expr, &mut record);
             }
         }
+        if let Some(sig) = signature {
+            for (_, ty) in sig.value_params() {
+                collect_type_spec_callees(ty, checked, &mut seen_types, &mut record);
+            }
+            collect_type_spec_callees(&sig.ret, checked, &mut seen_types, &mut record);
+        }
+    };
+    visit(None, fn_decl, Some(sig), &mut queue);
+    while let Some(name) = queue.pop_front() {
+        if let Some(helper) = program.functions().find(|f| f.name == name) {
+            visit(Some(&name), helper, checked.fns.get(&name), &mut queue);
+        }
     }
-    deps
+    parents
 }
 
 fn collect_type_spec_callees(
     ty: &Type,
     checked: &CheckedProgram,
-    user_fns: &HashSet<&str>,
     seen_types: &mut HashSet<String>,
-    deps: &mut std::collections::BTreeSet<String>,
-    queue: &mut std::collections::VecDeque<String>,
+    record: &mut impl FnMut(&Expr),
 ) {
     match ty {
         Type::Named(name) => {
@@ -860,46 +831,34 @@ fn collect_type_spec_callees(
             }
             if let Some(alias) = checked.aliases.get(name) {
                 if let Some(pred) = &alias.predicate {
-                    axiom_ast::visit::visit_expr(pred, &mut |e| {
-                        if let Some(callee) = e.callee_name() {
-                            if user_fns.contains(callee) && deps.insert(callee.to_string()) {
-                                queue.push_back(callee.to_string());
-                            }
-                        }
-                    });
+                    axiom_ast::visit::visit_expr(pred, record);
                 }
-                collect_type_spec_callees(&alias.base, checked, user_fns, seen_types, deps, queue);
+                collect_type_spec_callees(&alias.base, checked, seen_types, record);
             } else if let Some(s) = checked.structs.get(name) {
                 for inv in &s.invariants {
-                    axiom_ast::visit::visit_expr(inv, &mut |e| {
-                        if let Some(callee) = e.callee_name() {
-                            if user_fns.contains(callee) && deps.insert(callee.to_string()) {
-                                queue.push_back(callee.to_string());
-                            }
-                        }
-                    });
+                    axiom_ast::visit::visit_expr(inv, record);
                 }
                 for (_, fty) in &s.fields {
-                    collect_type_spec_callees(fty, checked, user_fns, seen_types, deps, queue);
+                    collect_type_spec_callees(fty, checked, seen_types, record);
                 }
             } else if let Some(en) = checked.enums.get(name) {
                 for (_, payload) in &en.variants {
                     if let Some(pty) = payload {
-                        collect_type_spec_callees(pty, checked, user_fns, seen_types, deps, queue);
+                        collect_type_spec_callees(pty, checked, seen_types, record);
                     }
                 }
             }
         }
         Type::List(inner) | Type::Option(inner) | Type::Borrow { inner, .. } => {
-            collect_type_spec_callees(inner, checked, user_fns, seen_types, deps, queue);
+            collect_type_spec_callees(inner, checked, seen_types, record);
         }
         Type::Map(k, v) => {
-            collect_type_spec_callees(k, checked, user_fns, seen_types, deps, queue);
-            collect_type_spec_callees(v, checked, user_fns, seen_types, deps, queue);
+            collect_type_spec_callees(k, checked, seen_types, record);
+            collect_type_spec_callees(v, checked, seen_types, record);
         }
         Type::Result(o, e) => {
-            collect_type_spec_callees(o, checked, user_fns, seen_types, deps, queue);
-            collect_type_spec_callees(e, checked, user_fns, seen_types, deps, queue);
+            collect_type_spec_callees(o, checked, seen_types, record);
+            collect_type_spec_callees(e, checked, seen_types, record);
         }
         _ => {}
     }

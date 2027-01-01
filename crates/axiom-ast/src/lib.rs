@@ -673,6 +673,9 @@ pub struct Diagnostic {
     pub counterexample_inputs: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggested_fix_kind: Option<String>,
+    /// Approved function through the changed helper, in dependency order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spec_dependency_path: Option<Vec<String>>,
 }
 
 /// Only explicitly recognized failures count as evidence in CI.
@@ -710,6 +713,7 @@ impl Diagnostic {
             solver_counterexample: None,
             counterexample_inputs: None,
             suggested_fix_kind: None,
+            spec_dependency_path: None,
         }
     }
 

@@ -240,6 +240,7 @@ directly. Generated guards have no editable source span.
 - `AX-PROOF-011` / `AX-PROOF-012` indicate an unproved assertion or an unguarded extraction.
 - `AX-SPEC-001` / `AX-SPEC-002` / `AX-SPEC-003`: Contradictory preconditions, trivial postcondition warning, contradictory/unsatisfiable postconditions.
 - `AX-COMPAT-003` / `AX-COMPAT-004` / `AX-COMPAT-005` / `AX-COMPAT-006`: Capability escalated, precondition/nested-refinement tightened, postcondition/return-refinement weakened, or specification helper function changed (`spec_approval_required: true`).
+  AX-COMPAT-006 includes spec_dependency_path, an array of function names from the approved contract to the changed helper. Check the last function first. Do not edit a requirement to match a repair. When designing a contract, state the relation between inputs and outputs independently of the implementation. If a decision needs intermediate evidence, consider returning it in a record and constraining its fields. Changing an existing return type requires review.
 - `AX-SMT-001`..`AX-SMT-004`: Missing Z3, unknown proof result, solver error, `F64` used in specification.
 - `AX-SMT-005` indicates missing semantic information during verification. Treat it as a compiler failure.
 
