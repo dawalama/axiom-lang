@@ -264,7 +264,11 @@ pub fn verify_in_mode(
         let previous = baseline
             .and_then(|map| map.get(&f.name))
             .filter(|proofs| proofs.decls == builder.decls);
-        let (diags, proved, failed, unknown) = builder.finish(&mut session, previous);
+        let (diags, proved, failed, unknown) = builder.finish(
+            &mut session,
+            previous,
+            matches!(mode, ProofMode::Mutant { .. }),
+        );
         if let Some(map) = &mut recording {
             if failed == 0 && unknown == 0 && proved == builder.obligations.len() {
                 map.insert(
@@ -2443,10 +2447,57 @@ impl<'a> Builder<'a> {
 
     // -- discharging --------------------------------------------------------
 
+    // A changed guard or increment can break an invariant on a short list,
+    // while the overflow check alone may require a model near U64::MAX.
+    // Search for a violation on the same path with the arithmetic in bounds.
+    // Only a counterexample transfers. A miss leaves every goal outstanding.
+    fn loop_counterexample(&self, index: usize) -> Result<Option<Diagnostic>, String> {
+        let arithmetic = &self.obligations[index];
+        if !arithmetic
+            .assumptions
+            .iter()
+            .any(|a| a.contains("(forall ((all_index!"))
+        {
+            return Ok(None);
+        }
+        let Some(inv) = self.obligations[index + 1..]
+            .iter()
+            .take_while(|o| o.assumptions.starts_with(&arithmetic.assumptions))
+            .find(|o| o.kind == ObligationKind::LoopInvariantPreservation)
+        else {
+            return Ok(None);
+        };
+        let mut probe = inv.clone();
+        probe.assumptions.push(arithmetic.goal.clone().into());
+        let mut inputs = None;
+        let (output, part) = Z3Session::recover_counterexample(
+            self.options.timeout_ms,
+            &self.decls,
+            &probe,
+            |session| {
+                inputs = self.model_inputs(session)?;
+                Ok(())
+            },
+        )?;
+        let Outcome::Failed(mut model) = Self::interpret_query(Ok(output)) else {
+            return Ok(None);
+        };
+        decode_enum_tags(&mut model, &self.sig, self.checked);
+        let mut diagnostic = make_diagnostic(
+            inv,
+            part.map(|i| &inv.conjuncts[i]),
+            model,
+            self.options.file.clone(),
+        );
+        diagnostic.counterexample_inputs = inputs;
+        Ok(Some(diagnostic))
+    }
+
     fn finish(
         &self,
         session: &mut Z3Session,
         baseline: Option<&FunctionProofs>,
+        mutant: bool,
     ) -> (Vec<Diagnostic>, usize, usize, usize) {
         let mut diagnostics = self.pending.clone();
         let (mut proved, mut failed, mut unknown) = (0usize, 0usize, 0usize);
@@ -2666,6 +2717,24 @@ impl<'a> Builder<'a> {
                 proved += 1;
                 continue;
             }
+            if mutant && obligation.kind == ObligationKind::ArithmeticOverflow {
+                match self.loop_counterexample(index) {
+                    Ok(Some(diagnostic)) => {
+                        failed += 1;
+                        diagnostics.push(diagnostic);
+                        break;
+                    }
+                    Ok(None) => {}
+                    Err(reason) => {
+                        unknown += 1;
+                        diagnostics.push(
+                            Diagnostic::error("AX-SMT-003", "solver_error", reason)
+                                .at(obligation.node, obligation.span),
+                        );
+                        break;
+                    }
+                }
+            }
             let mut inputs = None;
             let output = session.check_obligation(
                 &self.decls,
@@ -2701,6 +2770,11 @@ impl<'a> Builder<'a> {
                         make_diagnostic(obligation, part, model, self.options.file.clone());
                     diagnostic.counterexample_inputs = inputs;
                     diagnostics.push(diagnostic);
+                    // A counterexample rejects this mutant. Never record skipped
+                    // goals as proved, or discard diagnostics already collected.
+                    if mutant {
+                        break;
+                    }
                 }
                 Outcome::Unknown(reason) => {
                     unknown += 1;

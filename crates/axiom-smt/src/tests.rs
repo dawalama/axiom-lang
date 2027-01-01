@@ -3251,3 +3251,67 @@ fn compatibility_tracks_optional_reads_by_list_index_and_payload() {
         );
     }
 }
+
+#[test]
+fn mutation_rejection_needs_a_counterexample_and_never_credits_skipped_goals() {
+    if skip_without_z3() {
+        return;
+    }
+    let proofs = AuditProofs::default();
+    let check = |src: &str, mode| {
+        let parsed = parse(src);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let typed = axiom_types::check(&parsed.program);
+        assert!(!typed.has_errors(), "{:?}", typed.diagnostics);
+        verify_in_mode(
+            &parsed.program,
+            &typed.program,
+            &typed.expr_types,
+            &VerifyOptions {
+                strict_termination: true,
+                prove_overflow: true,
+                ..Default::default()
+            },
+            mode,
+        )
+    };
+    let original = r#"fn scan(xs: List[U64]) -> U64
+        ensures (result == list_len(xs)) {
+        let i: U64 = 0;
+        while (i < list_len(xs))
+            invariant (i <= list_len(xs))
+            invariant (all_indices(i, k, xs[k] <= 18446744073709551615))
+            decreases (list_len(xs) - i)
+        { i = i + 1; }
+        return i;
+    }"#;
+    let standard = ProofMode::Standard(Some(&proofs));
+    let mutant = ProofMode::Mutant {
+        proofs: &proofs,
+        function: "scan",
+    };
+    let baseline = check(original, standard);
+    assert!(!baseline.has_errors(), "{baseline:?}");
+    let skipped = check(&original.replace("i + 1", "i + 2"), mutant);
+    assert_eq!((skipped.failed, skipped.unknown), (1, 0), "{skipped:?}");
+    assert!(skipped.proved < baseline.proved);
+    assert_eq!(skipped.diagnostics[0].id, "AX-PROOF-008", "{skipped:?}");
+    // A miss in the small domain still requires the full check.
+    let equivalent = check(&original.replace("i + 1", "1 + i"), mutant);
+    assert!(!equivalent.has_errors(), "{equivalent:?}");
+    assert_eq!(equivalent.proved, baseline.proved);
+    let late = check(
+        &original.replace(
+            "i = i + 1;",
+            "let offset = i + 18446744073709551607; i = i + 1;",
+        ),
+        mutant,
+    );
+    assert_eq!((late.failed, late.unknown), (1, 0), "{late:?}");
+    assert_eq!(late.diagnostics[0].id, "AX-PROOF-006");
+    let two_failures =
+        "fn scan(x: U64) -> U64 ensures (result == 0) ensures (result != 3) { return x; }";
+    let full = check(two_failures, ProofMode::Standard(None));
+    assert_eq!(full.failed, 2, "{full:?}");
+    assert_eq!(check(two_failures, mutant).failed, 1);
+}
