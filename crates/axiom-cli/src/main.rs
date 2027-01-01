@@ -38,10 +38,10 @@ const HELP: &str = "\
 axiomc - the Axiom compiler
 
 Usage:
-  axiomc check <file.ax> [--profile=dev|verified-release] [--compat-base <old.ax>] [--format=json|agent] [--replay-test] [--no-proofs] [--strict-termination] [--prove-overflow] [--timeout-ms N]
-  axiomc check-compat <old.ax> <new.ax> [--format=json] [--timeout-ms N]
-  axiomc review <file.ax> --base <approved.ax> [--unique=FUNCTION] [--explain-survivors] [--format=json]
-  axiomc diff <old.ax> <new.ax> [--format=json] [--timeout-ms N]
+  axiomc check <file.ax> [--profile=dev|verified-release] [--compat-base <old.ax>] [--format=agent|json|human] [--replay-test] [--no-proofs] [--strict-termination] [--prove-overflow] [--timeout-ms N]
+  axiomc check-compat <old.ax> <new.ax> [--format=agent|json|human] [--timeout-ms N]
+  axiomc review <file.ax> --base <approved.ax> [--unique=FUNCTION] [--explain-survivors] [--format=agent|json|human]
+  axiomc diff <old.ax> <new.ax> [--format=agent|json|human] [--timeout-ms N]
   axiomc query <summary|contract|callers|capabilities> <file.ax> [fn_name]
   axiomc edit <file.ax> <function[,function...]> [--snapshot <hash> --edits <changes.json|-> [--in-place]]
   axiomc patch <file.ax> --node <node_id> --expr <expr> [--expected-sha256 <hex>] [--in-place] [--format=json]
@@ -49,11 +49,14 @@ Usage:
   axiomc ast <file.ax>
   axiomc build <file> [--profile=dev|verified-release] [--compat-base <old.ax>] [--target=native|wasm|rust-lib|wasm-pkg] [--out-dir DIR] [--skip-proofs] [--prove-overflow]
   axiomc run <file>
-  axiomc test <file> [--profile=dev|verified-release] [--format=json] [--no-proofs]
-  axiomc audit --contracts <file.ax> [--unique=FUNCTION] [--format=json]
-  axiomc audit --mutations <file.ax> [--swap-args] [--explain-survivors] [--profile=dev|verified-release] [--limit N] [--min-coverage=PCT] [--fail-on-survivors] [--format=json]
+  axiomc test <file> [--profile=dev|verified-release] [--format=agent|json|human] [--no-proofs]
+  axiomc audit --contracts <file.ax> [--unique=FUNCTION] [--format=agent|json|human]
+  axiomc audit --mutations <file.ax> [--swap-args] [--explain-survivors] [--profile=dev|verified-release] [--limit N] [--min-coverage=PCT] [--fail-on-survivors] [--format=agent|json|human]
   axiomc viz <file.ax> [--compat-base <old.ax>] [--out <path>] [--format=html|json] [--otel-schema] [--metrics <otel.json>] [--profile=dev|verified-release] [--no-proofs] [--timeout-ms N] [--title TITLE]
   axiomc --version
+
+Verification commands default to structured output. Check samples diagnostics for agents.
+Use --format=json for all details or --format=human for text.
 
 Exit codes: 0 success, 1 diagnostics or build failure, 2 usage error or incomplete diff.
 ";
@@ -121,6 +124,8 @@ fn parse_flags(args: &[String], command: &str) -> Result<Flags, String> {
         target: "native".to_string(),
         profile: "dev".to_string(),
         run: command == "run",
+        agent: command == "check",
+        format_json: matches!(command, "check" | "test"),
         ..Flags::default()
     };
     let mut index = 0;
@@ -143,7 +148,8 @@ fn parse_flags(args: &[String], command: &str) -> Result<Flags, String> {
             "--format" => {
                 let value = take_value(&mut index)?;
                 flags.agent = command == "check" && value == "agent";
-                flags.format_json = value == "json" || flags.agent;
+                flags.format_json =
+                    value == "json" || flags.agent || (command == "test" && value == "agent");
                 if !flags.format_json && value != "human" {
                     return Err(format!("unknown format `{value}` for `{command}`"));
                 }
@@ -1070,12 +1076,7 @@ fn cmd_test(args: &[String]) -> i32 {
     };
     let program = match load_program(&file) {
         Ok(p) => p,
-        Err(diags) => {
-            for d in diags {
-                eprintln!("{d}");
-            }
-            return 1;
-        }
+        Err(diags) => return input_errors(&file, diags, flags.format_json),
     };
     let file_str = file.display().to_string();
     let mut outcome = check_program(
@@ -1322,7 +1323,7 @@ axiom-rt = {{ path = "axiom-rt" }}
 
 fn parse_compat_args(args: &[String]) -> Result<([PathBuf; 2], bool, u64), String> {
     let mut files = Vec::new();
-    let mut json = false;
+    let mut json = true;
     let mut timeout = 5000;
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
@@ -1337,7 +1338,7 @@ fn parse_compat_args(args: &[String]) -> Result<([PathBuf; 2], bool, u64), Strin
         match key {
             "--format" => {
                 json = match value()? {
-                    "json" => true,
+                    "json" | "agent" => true,
                     "human" => false,
                     f => return Err(format!("invalid format {f}")),
                 }
@@ -1364,6 +1365,35 @@ fn check_inputs(program: &Program) -> axiom_types::CheckResult {
     typed
 }
 
+fn comparison_input(program: &Program, path: &Path) -> axiom_types::CheckResult {
+    let mut typed = check_inputs(program);
+    for diagnostic in &mut typed.diagnostics {
+        diagnostic
+            .file
+            .get_or_insert_with(|| path.display().to_string());
+    }
+    typed
+}
+
+// Loading or type checking can fail before a comparison has any verdict.
+fn input_errors(file: &Path, diagnostics: Vec<Diagnostic>, json: bool) -> i32 {
+    if json {
+        report(
+            &CheckOutcome {
+                diagnostics,
+                ..Default::default()
+            },
+            &file.display().to_string(),
+            true,
+        );
+    } else {
+        for diagnostic in diagnostics {
+            eprintln!("{diagnostic}");
+        }
+    }
+    1
+}
+
 fn cmd_check_compat(args: &[String]) -> i32 {
     let (files, format_json, timeout_ms) = match parse_compat_args(args) {
         Ok(opts) => opts,
@@ -1374,33 +1404,21 @@ fn cmd_check_compat(args: &[String]) -> i32 {
     };
     let old_prog = match load_program(&files[0]) {
         Ok(p) => p,
-        Err(diags) => {
-            for d in diags {
-                eprintln!("{d}");
-            }
-            return 1;
-        }
+        Err(diags) => return input_errors(&files[0], diags, format_json),
     };
     let new_prog = match load_program(&files[1]) {
         Ok(p) => p,
-        Err(diags) => {
-            for d in diags {
-                eprintln!("{d}");
-            }
-            return 1;
-        }
+        Err(diags) => return input_errors(&files[1], diags, format_json),
     };
-    let old_typed = check_inputs(&old_prog);
-    let new_typed = check_inputs(&new_prog);
+    let old_typed = comparison_input(&old_prog, &files[0]);
+    let new_typed = comparison_input(&new_prog, &files[1]);
     if old_typed.has_errors() || new_typed.has_errors() {
-        for d in old_typed
+        let diagnostics = old_typed
             .diagnostics
-            .iter()
-            .chain(new_typed.diagnostics.iter())
-        {
-            eprintln!("{d}");
-        }
-        return 1;
+            .into_iter()
+            .chain(new_typed.diagnostics)
+            .collect();
+        return input_errors(&files[1], diagnostics, format_json);
     }
 
     let new_file = files[1].display().to_string();
@@ -1883,33 +1901,21 @@ fn cmd_diff(args: &[String]) -> i32 {
     };
     let (old_prog, old_sources) = match load_program_with_sources(&files[0]) {
         Ok(v) => v,
-        Err(diags) => {
-            for d in diags {
-                eprintln!("{d}");
-            }
-            return 1;
-        }
+        Err(diags) => return input_errors(&files[0], diags, format_json),
     };
     let (new_prog, new_sources) = match load_program_with_sources(&files[1]) {
         Ok(v) => v,
-        Err(diags) => {
-            for d in diags {
-                eprintln!("{d}");
-            }
-            return 1;
-        }
+        Err(diags) => return input_errors(&files[1], diags, format_json),
     };
-    let old_typed = check_inputs(&old_prog);
-    let new_typed = check_inputs(&new_prog);
+    let old_typed = comparison_input(&old_prog, &files[0]);
+    let new_typed = comparison_input(&new_prog, &files[1]);
     if old_typed.has_errors() || new_typed.has_errors() {
-        for d in old_typed
+        let diagnostics = old_typed
             .diagnostics
-            .iter()
-            .chain(new_typed.diagnostics.iter())
-        {
-            eprintln!("{d}");
-        }
-        return 1;
+            .into_iter()
+            .chain(new_typed.diagnostics)
+            .collect();
+        return input_errors(&files[1], diagnostics, format_json);
     }
 
     let old_fns: std::collections::BTreeMap<&str, &axiom_ast::FnDecl> =
@@ -2866,7 +2872,7 @@ fn cmd_audit(args: &[String]) -> i32 {
     let mut swap_args = false;
     let mut explain = false;
     let mut mutations = false;
-    let mut format_json = false;
+    let mut format_json = true;
     let mut fail_on_survivors = false;
     let mut min_coverage: Option<f64> = None;
     let mut profile = "verified-release".to_string();
@@ -2889,8 +2895,10 @@ fn cmd_audit(args: &[String]) -> i32 {
             swap_args = true;
         } else if a == "--mutations" {
             mutations = true;
-        } else if a == "--format=json" {
+        } else if a == "--format=json" || a == "--format=agent" {
             format_json = true;
+        } else if a == "--format=human" {
+            format_json = false;
         } else if a == "--fail-on-survivors" {
             fail_on_survivors = true;
         } else if let Some(val) = a.strip_prefix("--min-coverage=") {
@@ -2968,12 +2976,7 @@ fn cmd_audit(args: &[String]) -> i32 {
             );
             return 1;
         }
-        Err(diags) => {
-            for d in diags {
-                eprintln!("{d}");
-            }
-            return 1;
-        }
+        Err(diags) => return input_errors(Path::new(&file), diags, format_json),
     };
 
     let strict = profile == "verified-release";

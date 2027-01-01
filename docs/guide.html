@@ -91,9 +91,9 @@
         <pre><code id="cli-code">git clone https://github.com/dawalama/axiom-lang.git
 cd axiom-lang
 cargo build --locked -p axiom-cli
-./target/debug/axiomc check examples/04_median.ax --profile=verified-release</code></pre>
+./target/debug/axiomc check examples/04_median.ax --profile=verified-release --format=human</code></pre>
       </div>
-      <p>You should see two lines. Each proof checks a condition the compiler needs to establish, such as a promised result.</p>
+      <p>Verification commands return JSON by default. Here <code>--format=human</code> requests a two-line summary. Each proof checks a condition the compiler needs to establish, such as a promised result.</p>
       <pre><code>verification: 11 proved, 0 failed, 0 unknown
 examples/04_median.ax: ok</code></pre>
       <p>If the solver is unavailable, check that <code>z3 --version</code> works in this terminal. The release profile requires every proof to finish successfully.</p>
@@ -319,6 +319,7 @@ ensures (all_indices(list_len(result.states), k,
     all_indices(list_len(nodes[i].parents), j,
         nodes[i].parents[j] &lt; i))</code></pre>
       <p>A step with no parents passes the inner check. A separate routing guarantee makes a blocked root ready to run or puts it into a waiting state if it needs a signal. The host remains responsible for recording completed work and handling delivery retries.</p>
+      <p>Two workflows can have identical step states and different edit permissions. Imagine a publication that uses a transformed file and a separate approval. Editing the file can change what gets published. Flow follows both paths and protects the file when the paths meet. Disconnect the file from publication and the approval no longer protects it.</p>
       <p>When nested checks are slow, Axiom can search for a mistake in a small graph by checking every index in each short list. One counterexample is enough to reject a rule. A proof still has to cover every graph the contract allows.</p>
       <pre><code>./target/debug/axiomc audit --contracts flow/graph.ax</code></pre>
       <h3>Compare neighboring values</h3>

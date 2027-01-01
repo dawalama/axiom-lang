@@ -11,13 +11,14 @@ struct Options<'a> {
 }
 
 fn options(args: &[String]) -> Option<Options<'_>> {
-    let (mut file, mut base, mut unique, mut json) = (None, None, None, false);
+    let (mut file, mut base, mut unique, mut json) = (None, None, None, None);
     let mut explain = false;
     let mut args = args.iter().map(String::as_str);
     while let Some(arg) = args.next() {
         match arg {
             "--explain-survivors" if !explain => explain = true,
-            "--format=json" if !json => json = true,
+            "--format=json" | "--format=agent" if json.is_none() => json = Some(true),
+            "--format=human" if json.is_none() => json = Some(false),
             "--base" if base.is_none() => base = Some(args.next()?),
             _ if arg.starts_with("--base=") && base.is_none() => base = arg.strip_prefix("--base="),
             _ if arg.starts_with("--unique=") && unique.is_none() => {
@@ -35,7 +36,7 @@ fn options(args: &[String]) -> Option<Options<'_>> {
         file: file?,
         base,
         unique,
-        json,
+        json: json.unwrap_or(true),
         explain,
     })
 }
@@ -128,7 +129,7 @@ fn evaluate(opts: &Options, report: &mut Value) -> bool {
 
 pub(super) fn run(args: &[String]) -> i32 {
     let Some(opts) = options(args) else {
-        eprintln!("usage: axiomc review <file.ax> --base <approved.ax> [--unique=FUNCTION] [--explain-survivors] [--format=json]");
+        eprintln!("usage: axiomc review <file.ax> --base <approved.ax> [--unique=FUNCTION] [--explain-survivors] [--format=agent|json|human]");
         return 2;
     };
     let mut report = json!({"file":opts.file,"base":opts.base,"profile":"verified-release","unique":opts.unique,

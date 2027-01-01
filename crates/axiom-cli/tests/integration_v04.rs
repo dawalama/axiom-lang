@@ -2034,3 +2034,70 @@ fn argument_swaps_skip_specs_tests_unequal_types_and_identical_arguments() {
     assert_eq!(capped["argument_swaps"], 1);
     assert_eq!(capped["mutants_killed_by_contract"], 1);
 }
+
+#[test]
+fn verification_defaults_to_agent_reports_and_human_text_is_opt_in() {
+    let dir = unique_temp_dir("agent_default");
+    let path = dir.join("probe.ax");
+    for args in [
+        &["check", "probe.ax"][..],
+        &["test", "probe.ax"],
+        &["audit", "--contracts", "probe.ax"],
+        &["audit", "--mutations", "probe.ax"],
+        &["review", "probe.ax", "--base", "probe.ax"],
+        &["diff", "probe.ax", "probe.ax"],
+        &["check-compat", "probe.ax", "probe.ax"],
+    ] {
+        let run = |format: Option<&str>| {
+            Command::new(axiomc())
+                .current_dir(&dir)
+                .args(args)
+                .args(format)
+                .output()
+                .unwrap()
+        };
+        fs::write(
+            &path,
+            "pub fn below(x: U64) -> Bool ensures (result == (x < 2)) {return x < 2;}",
+        )
+        .unwrap();
+        let default = run(None);
+        assert!(default.status.success(), "{args:?}: {default:?}");
+        let parse = |out: &std::process::Output| {
+            serde_json::from_slice::<serde_json::Value>(&out.stdout)
+                .unwrap_or_else(|_| panic!("{args:?}: {out:?}"))
+        };
+        let report = parse(&default);
+        assert_eq!(report, parse(&run(Some("--format=agent"))));
+        if args[0] == "check" {
+            assert_eq!(report["omitted_diagnostics"], 0);
+        } else {
+            assert_eq!(report, parse(&run(Some("--format=json"))));
+        }
+        let text = run(Some("--format=human"));
+        assert_eq!(text.status, default.status);
+        assert!(!text.stdout.is_empty());
+        assert!(serde_json::from_slice::<serde_json::Value>(&text.stdout).is_err());
+        fs::write(&path, "fn broken(").unwrap();
+        let error = run(None);
+        assert!(!error.status.success());
+        assert_eq!(parse(&error)["status"], "error");
+    }
+}
+
+#[test]
+fn comparison_diagnostics_identify_the_invalid_baseline() {
+    let dir = unique_temp_dir("invalid_baseline");
+    fs::write(dir.join("base.ax"), "fn f() -> U64 { return false; }").unwrap();
+    fs::write(dir.join("candidate.ax"), "fn f() -> U64 { return 0; }").unwrap();
+    for command in ["diff", "check-compat"] {
+        let output = Command::new(axiomc())
+            .current_dir(&dir)
+            .args([command, "base.ax", "candidate.ax"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report["diagnostics"][0]["location"]["file"], "base.ax");
+    }
+}

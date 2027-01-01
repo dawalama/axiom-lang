@@ -175,7 +175,8 @@ directly. Generated guards have no editable source span.
   unless the file imports declarations or defines that name. The fixer leaves the file
   alone unless you pass `--in-place`. If syntax errors remain, it rejects the edits.
   Status `parsed` means syntax only. Check the edited source under verified-release.
-- For a short repair cycle, use `axiomc check file.ax --profile=verified-release --format=agent`.
+- check, test, audit, review, check-compat and diff default to structured JSON reports. --format=agent selects the default. --format=human opts into text. Only check samples diagnostics. --format=json requests full reports. Check exit status before consuming results. Usage errors and tool failures can write to stderr without a report.
+- For a short repair cycle, use `axiomc check file.ax --profile=verified-release`.
   Read the first failing location and goal. Check guards, loop invariants and callee guarantees.
   The report includes counts for all diagnostics, at most two examples and at most eight small
   model bindings per example. Use `--format=json` for complete diagnostics and CI.
@@ -195,7 +196,7 @@ directly. Generated guards have no editable source span.
   `axiomc build file.ax --profile=verified-release --target=rust-lib --out-dir ./pkg`
   `axiomc build file.ax --profile=verified-release --target=wasm-pkg --out-dir ./pkg`
 - On a failed proof, check `diagnostics[i].counterexample_inputs` for named entry arguments in JSON or agent output. The verifier observes the same failing model before leaving the solver scope. A complete example requires at least one argument and only direct Bool/U8/U32/U64/I64 values, nonempty records of these scalars without invariants, or lists of these scalars. Lists use JSON arrays in entry order. The diagnostic limit is 32 elements total across list arguments. Oversized lists, unavailable projections, unsupported types and out-of-range values suppress the whole input object. Never infer a prefix or an empty map. Use lossless integer parsing. The full JSON retains `solver_counterexample`. Replay the arguments before concluding the implementation fails at runtime, especially with abstract callee contracts or loop invariants.
-- To request one regression test, use `axiomc check file.ax --profile=verified-release --format=agent --replay-test` (also accepts --format=json). The verdict and exit code are unchanged. Top-level replay_test.status is "generated" or "unavailable". For a supported AX-PROOF-001 with complete inputs, replay_test.source contains a type-checked @test for replay_test.function and ast_node_id. It checks the original requires clauses and the full affected ensures clause. Keep the decoded source unchanged across body edits. Helpers still resolve against the program under test.
+- To request one regression test, use `axiomc check file.ax --profile=verified-release --replay-test` (also accepts --format=json). The verdict and exit code are unchanged. Top-level replay_test.status is "generated" or "unavailable". For a supported AX-PROOF-001 with complete inputs, replay_test.source contains a type-checked @test for replay_test.function and ast_node_id. It checks the original requires clauses and the full affected ensures clause. Keep the decoded source unchanged across body edits. Helpers still resolve against the program under test.
   Append the test to a working copy. On trusted code only, `axiomc test file.ax --no-proofs` runs all tests without proof checks. Generated tests report replay_test.runtime="not_run". Inspect setup failures and call failures separately from a failed final assertion. A passing replay covers one input. Always rerun verified-release.
 - Run `@test` functions:
   `axiomc test file.ax --profile=verified-release`

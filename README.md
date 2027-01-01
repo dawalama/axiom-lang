@@ -44,7 +44,9 @@ For `9, 2, 4`, only `4` lies between every pair. The first command after the bui
 proves the rule for all unsigned 64-bit inputs. The second runs examples with
 ties and boundary values.
 
-A successful check reports **11 proved, 0 failed, 0 unknown**. If a check fails,
+Verification commands return JSON by default. A successful check reports **11 proved,
+0 failed, 0 unknown**. Use `--format=human` for terminal text or `--format=json`
+for every diagnostic. If a check fails,
 [read the diagnostic](https://dawalama.github.io/axiom-lang/guide.html#diagnostic-examples)
 or [try the task with an agent](https://dawalama.github.io/axiom-lang/guide.html#agent-prompt).
 
