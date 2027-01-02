@@ -46,7 +46,8 @@ The generated README lists the verification and build commands.
 The [median example](examples/04_median.ax) asks for the middle of three numbers.
 For `9, 2, 4`, only `4` lies between every pair. The first command after the build
 proves the rule for all unsigned 64-bit inputs. The second runs examples with
-ties and boundary values.
+ties and boundary values. To call it from an agent or another program,
+[build a standalone JSON runner](https://dawalama.github.io/axiom-lang/guide.html#runner).
 
 Verification commands return JSON by default. A successful check reports **11 proved,
 0 failed, 0 unknown**. Use `--format=human` for terminal text or `--format=json`

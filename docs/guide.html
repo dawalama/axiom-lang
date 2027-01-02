@@ -45,6 +45,7 @@
           <a href="#mutation-audit">Audit a rule</a>
         </div>
         <div><strong>Integration</strong>
+          <a href="#runner">Call from JSON</a>
           <a href="#embedding">Call from Rust</a>
           <a href="#ci-action">Check pull requests</a>
           <a href="#visualize">Visualize a program</a>
@@ -430,6 +431,24 @@ return winner.index;</code></pre>
       <pre><code>./target/debug/axiomc audit --contracts examples/selection.ax
 ./target/debug/axiomc test examples/selection.ax --profile=verified-release</code></pre>
       <p>Imports resolve relative to the importing file. Keep the library source alongside your project. The compiler checks imported declarations together with the caller. Names share a single scope.</p>
+    </section>
+
+    <section id="runner">
+      <h2>Call a verified function with JSON</h2>
+      <p>Give the median function two triples. Each inner array supplies the arguments for one call, in declaration order. The compiler builds a standalone executable you can call from any language.</p>
+      <div class="copy-wrap">
+        <button class="copy-btn" data-copy="runner-code" aria-live="polite">Copy commands</button>
+        <pre><code id="runner-code">./target/debug/axiomc build examples/04_median.ax \
+  --profile=verified-release --target=runner --entry=median \
+  --out-dir target/median &amp;&amp;
+printf '%s\n' '[[9,2,4],[0,7,7]]' | target/median/target/debug/axiom-runner</code></pre>
+      </div>
+      <p>Look for <code>"results":[4,7]</code>. Run the executable with <code>--describe</code> to see the contract, argument types, proof counts and source hash. Rust and Z3 are build dependencies. The executable needs neither tool at runtime.</p>
+      <details>
+        <summary>Input limits and error handling</summary>
+        <p>Choose a public, pure function with an <code>ensures</code> clause in a single file without imports. The runner supports U8, U32, U64, I64, Bool, Str and lists of those types. Use a JSON library that preserves 64-bit integers. The runner buffers the batch in memory. Only execute trusted code.</p>
+        <p>A rejected argument or precondition fails the whole batch. Try <code>[[9,2,4],[0,-1,7]]</code>. The error identifies row 2 and argument 2. Check the exit status before using any result. Verify that the protocol, entry point and source hash match the program you intended to run.</p>
+      </details>
     </section>
 
     <section id="embedding">

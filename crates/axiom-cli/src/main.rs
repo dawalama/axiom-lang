@@ -17,6 +17,7 @@ mod edit;
 mod init;
 mod replay;
 mod review;
+mod runner;
 mod viz;
 
 const RUNTIME_LIB: &str = include_str!("../../../runtime/axiom-rt/src/lib.rs");
@@ -49,7 +50,7 @@ Usage:
   axiomc patch <file.ax> --node <node_id> --expr <expr> [--expected-sha256 <hex>] [--in-place] [--format=json]
   axiomc fix <file.ax> [--in-place] [--format=json]
   axiomc ast <file.ax>
-  axiomc build <file> [--profile=dev|verified-release] [--compat-base <old.ax>] [--target=native|wasm|rust-lib|wasm-pkg] [--out-dir DIR] [--skip-proofs] [--prove-overflow]
+  axiomc build <file> [--profile=dev|verified-release] [--compat-base <old.ax>] [--target=native|wasm|rust-lib|wasm-pkg|runner] [--entry FUNCTION] [--out-dir DIR] [--skip-proofs] [--prove-overflow]
   axiomc run <file>
   axiomc test <file> [--profile=dev|verified-release] [--format=agent|json|human] [--no-proofs]
   axiomc audit --contracts <file.ax> [--unique=FUNCTION] [--format=agent|json|human]
@@ -117,6 +118,7 @@ struct Flags {
     compat_base: Option<PathBuf>,
     timeout_ms: u64,
     target: String,
+    entry: Option<String>,
     out_dir: Option<PathBuf>,
     run: bool,
 }
@@ -182,11 +184,17 @@ fn parse_flags(args: &[String], command: &str) -> Result<Flags, String> {
                     .parse()
                     .map_err(|_| format!("invalid timeout `{value}`"))?;
             }
+            "--entry" if command == "build" => {
+                flags.entry = Some(take_value(&mut index)?);
+            }
             "--target" => {
                 let value = take_value(&mut index)?;
-                if !matches!(value.as_str(), "native" | "wasm" | "rust-lib" | "wasm-pkg") {
+                if !matches!(
+                    value.as_str(),
+                    "native" | "wasm" | "rust-lib" | "wasm-pkg" | "runner"
+                ) {
                     return Err(format!(
-                        "unknown target `{value}` (expected native, wasm, rust-lib, or wasm-pkg)"
+                        "unknown target `{value}` (expected native, wasm, rust-lib, wasm-pkg, or runner)"
                     ));
                 }
                 flags.target = value;
@@ -209,6 +217,15 @@ fn parse_flags(args: &[String], command: &str) -> Result<Flags, String> {
     }
     if flags.file.is_none() {
         return Err("missing input file".to_string());
+    }
+    if flags.target == "runner" {
+        if command != "build" || flags.profile != "verified-release" || flags.entry.is_none() {
+            return Err(
+                "--target=runner requires build --profile=verified-release --entry FUNCTION".into(),
+            );
+        }
+    } else if flags.entry.is_some() {
+        return Err("--entry requires --target=runner".into());
     }
     if flags.profile == "verified-release" {
         if flags.no_proofs {
@@ -815,11 +832,11 @@ fn cmd_build(args: &[String], run: bool) -> i32 {
     if outcome.has_errors() {
         return 1;
     }
-    let manifest_json = build_artifact_manifest(&flags, &outcome, &sources, compat_summary);
+    let metadata = build_artifact_manifest(&flags, &outcome, &sources, compat_summary);
     let (Some(checked), Some(expr_types)) = (outcome.checked, outcome.expr_types) else {
         return 1;
     };
-    let is_lib_target = matches!(flags.target.as_str(), "rust-lib" | "wasm-pkg");
+    let is_lib_target = matches!(flags.target.as_str(), "rust-lib" | "wasm-pkg" | "runner");
     if !is_lib_target && !program.functions().any(|f| f.name == "main") {
         eprintln!("axiomc build: program has no `main` function (use --target=rust-lib or --target=wasm-pkg for libraries)");
         return 1;
@@ -851,6 +868,7 @@ fn cmd_build(args: &[String], run: bool) -> i32 {
         crate_name
     };
 
+    let manifest_json = serde_json::to_string_pretty(&metadata).expect("serialize JSON manifest");
     if is_lib_target {
         let generated = axiom_codegen_rust::generate_lib(&program, &checked, &expr_types);
         let lib_dir = flags.out_dir.clone().unwrap_or_else(|| {
@@ -858,6 +876,18 @@ fn cmd_build(args: &[String], run: bool) -> i32 {
                 .join(".axiom-build")
                 .join(format!("{crate_name}-{}", flags.target))
         });
+        if let Some(entry) = &flags.entry {
+            return match runner::build(&lib_dir, entry, &program, &checked, &generated, metadata) {
+                Ok(()) => {
+                    println!("built {} (runner)", lib_dir.display());
+                    0
+                }
+                Err(error) => {
+                    eprintln!("axiomc build: {error}");
+                    1
+                }
+            };
+        }
         if let Err(error) = write_lib_project(
             &lib_dir,
             &crate_name,
@@ -867,6 +897,7 @@ fn cmd_build(args: &[String], run: bool) -> i32 {
             } else {
                 None
             },
+            None,
         ) {
             eprintln!("axiomc build: {error}");
             return 1;
@@ -1267,6 +1298,7 @@ fn write_lib_project(
     crate_name: &str,
     lib_rs: &str,
     index_dts: Option<&str>,
+    runner: Option<&str>,
 ) -> Result<(), String> {
     let src = dir.join("src");
     let runtime_src = dir.join("axiom-rt").join("src");
@@ -1278,6 +1310,18 @@ fn write_lib_project(
         .map_err(|e| format!("cannot write runtime manifest: {e}"))?;
     let crate_type = if index_dts.is_some() {
         "crate-type = [\"cdylib\", \"rlib\"]\n"
+    } else {
+        ""
+    };
+    let runner_config = if let Some(code) = runner {
+        fs::write(src.join("axiom_runner.rs"), code)
+            .map_err(|e| format!("cannot write runner: {e}"))?;
+        r#"serde_json = "1"
+
+[[bin]]
+name = "axiom-runner"
+path = "src/axiom_runner.rs"
+"#
     } else {
         ""
     };
@@ -1295,7 +1339,7 @@ path = "src/lib.rs"
 {crate_type}
 [dependencies]
 axiom-rt = {{ path = "axiom-rt" }}
-"#
+{runner_config}"#
     );
     fs::write(dir.join("Cargo.toml"), cargo_toml)
         .map_err(|e| format!("cannot write Cargo.toml: {e}"))?;
@@ -1461,6 +1505,34 @@ fn cmd_check_compat(args: &[String]) -> i32 {
     }
 }
 
+fn fn_json(sig: &axiom_types::FnSig) -> serde_json::Value {
+    let params: Vec<serde_json::Value> = sig
+        .params
+        .iter()
+        .map(|p| match p {
+            axiom_types::ParamInfo::Value { name, ty } => serde_json::json!({
+                "kind": "value", "name": name, "type": ty.to_string()
+            }),
+            axiom_types::ParamInfo::Cap { name, cap } => serde_json::json!({
+                "kind": "cap", "name": name, "cap": cap
+            }),
+            axiom_types::ParamInfo::Region { name } => serde_json::json!({
+                "kind": "region", "name": name
+            }),
+        })
+        .collect();
+    serde_json::json!({
+        "name": sig.name,
+        "node_id": sig.decl_id,
+        "params": params,
+        "returns": sig.ret.to_string(),
+        "capabilities": sig.caps,
+        "pure": sig.caps.is_empty(),
+        "requires": sig.requires.iter().map(|e| e.to_source()).collect::<Vec<_>>(),
+        "ensures": sig.ensures.iter().map(|e| e.to_source()).collect::<Vec<_>>(),
+    })
+}
+
 fn cmd_query(args: &[String]) -> i32 {
     if args.len() < 2 {
         eprintln!("axiomc query: usage: axiomc query <summary|contract|callers|capabilities> <file.ax> [fn_name]");
@@ -1486,34 +1558,6 @@ fn cmd_query(args: &[String]) -> i32 {
         }
         return 1;
     }
-
-    let fn_json = |sig: &axiom_types::FnSig| {
-        let params: Vec<serde_json::Value> = sig
-            .params
-            .iter()
-            .map(|p| match p {
-                axiom_types::ParamInfo::Value { name, ty } => serde_json::json!({
-                    "kind": "value", "name": name, "type": ty.to_string()
-                }),
-                axiom_types::ParamInfo::Cap { name, cap } => serde_json::json!({
-                    "kind": "cap", "name": name, "cap": cap
-                }),
-                axiom_types::ParamInfo::Region { name } => serde_json::json!({
-                    "kind": "region", "name": name
-                }),
-            })
-            .collect();
-        serde_json::json!({
-            "name": sig.name,
-            "node_id": sig.decl_id,
-            "params": params,
-            "returns": sig.ret.to_string(),
-            "capabilities": sig.caps,
-            "pure": sig.caps.is_empty(),
-            "requires": sig.requires.iter().map(|e| e.to_source()).collect::<Vec<_>>(),
-            "ensures": sig.ensures.iter().map(|e| e.to_source()).collect::<Vec<_>>(),
-        })
-    };
 
     let output = match kind {
         "summary" => {
@@ -1840,7 +1884,7 @@ fn build_artifact_manifest(
     outcome: &CheckOutcome,
     sources: &[(PathBuf, String)],
     compat: Option<serde_json::Value>,
-) -> String {
+) -> serde_json::Value {
     let mut proved_statically = vec![
         "type_safety",
         "match_exhaustiveness",
@@ -1875,7 +1919,7 @@ fn build_artifact_manifest(
         .iter()
         .map(|(p, h)| serde_json::json!({ "path": p.display().to_string(), "sha256": h }))
         .collect();
-    let manifest = serde_json::json!({
+    serde_json::json!({
         "schema_version": "1.0",
         "profile": flags.profile,
         "target": flags.target,
@@ -1893,8 +1937,7 @@ fn build_artifact_manifest(
             "checked_at_runtime": checked_at_runtime,
             "not_checked": not_checked,
         }
-    });
-    serde_json::to_string_pretty(&manifest).expect("serialize JSON manifest")
+    })
 }
 
 fn cmd_diff(args: &[String]) -> i32 {

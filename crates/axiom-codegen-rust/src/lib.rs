@@ -23,6 +23,27 @@ pub struct GeneratedSource {
 pub struct GeneratedLib {
     pub lib_rs: String,
     pub index_dts: String,
+    wrappers: HashSet<String>,
+}
+
+impl GeneratedLib {
+    /// Rust symbol and whether its boundary returns a Result.
+    pub fn boundary(&self, function: &str) -> (String, bool) {
+        let name = exported_name(function);
+        if self.wrappers.contains(function) {
+            (format!("{name}_checked"), true)
+        } else {
+            (name, false)
+        }
+    }
+}
+
+fn exported_name(name: &str) -> String {
+    if name == "main" {
+        "axiom_main".into()
+    } else {
+        rust_ident(name)
+    }
 }
 
 pub fn generate(
@@ -48,6 +69,7 @@ pub fn generate_lib(
     GeneratedLib {
         lib_rs: generator.out,
         index_dts,
+        wrappers: generator.wrappers,
     }
 }
 
@@ -523,11 +545,7 @@ impl<'a> Generator<'a> {
     fn generate_fn(&mut self, f: &FnDecl) {
         self.cap_names.clear();
         self.region_kinds.clear();
-        let name = if f.name == "main" {
-            "axiom_main".to_string()
-        } else {
-            rust_ident(&f.name)
-        };
+        let name = exported_name(&f.name);
         let ret = type_from_expr(self.checked, &f.ret);
         let ret_rust = self.rust_type(&ret);
         let params = self.rust_params(f, false);

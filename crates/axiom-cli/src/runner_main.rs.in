@@ -1,0 +1,59 @@
+#![forbid(unsafe_code)]
+use serde_json::{json, Value};
+
+#[allow(dead_code)]
+fn precondition(error: axiom_rt::BoundaryErr) -> Value {
+    json!({"code": "precondition", "message": error.message})
+}
+
+fn batch() -> Result<Vec<Value>, Value> {
+    let rows: Vec<Value> = serde_json::from_reader(std::io::stdin().lock())
+        .map_err(|_| json!({"code":"invalid_batch"}))?;
+    let mut results = Vec::with_capacity(rows.len());
+    for (index, row) in rows.into_iter().enumerate() {
+        let Value::Array(args) = row else {
+            return Err(json!({"code":"invalid_row","row":index+1}));
+        };
+        if args.len() != WIDTH {
+            return Err(json!({"code":"arity","expected":WIDTH,"row":index+1}));
+        }
+        match invoke(args.into_iter()) {
+            Ok(result) => results.push(result),
+            Err(mut error) => {
+                error["row"] = json!(index + 1);
+                return Err(error);
+            }
+        }
+    }
+    Ok(results)
+}
+
+fn main() {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.len() == 1 && args[0] == "--describe" {
+        println!("{DESCRIPTION}");
+        return;
+    }
+    let metadata: Value = serde_json::from_str(DESCRIPTION).unwrap();
+    let mut reply = json!({
+        "protocol": metadata["runner"]["protocol"],
+        "entry": metadata["runner"]["contract"]["name"],
+        "sha256": metadata["sources"][0]["sha256"]
+    });
+    let outcome = if args.is_empty() {
+        batch()
+    } else {
+        Err(json!({"code":"usage"}))
+    };
+    match outcome {
+        Ok(results) => {
+            reply["results"] = Value::Array(results);
+            println!("{reply}");
+        }
+        Err(error) => {
+            reply["error"] = error;
+            println!("{reply}");
+            std::process::exit(1);
+        }
+    }
+}
