@@ -478,6 +478,20 @@ fn protects_review(g: Graph) -> Bool
 "#;
     let flags = ["audit", "--contracts"];
     audit(&format!("{graph}{caller}"), &flags, true);
+    // A different obligation may be inconclusive. Only a witnessed
+    // postcondition failure for the caller counts as a rejection here.
+    let require_caller_failure = |fail: &Value| {
+        assert!(
+            fail["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["id"] == "AX-PROOF-001"
+                    && d["expected_predicate"] == "result"
+                    && d["solver_counterexample"].is_object()),
+            "{fail}"
+        );
+    };
     // Keep the implementation and invalid-graph fallback. Without a public
     // rule for valid graphs, a caller cannot prove a review protects itself.
     let (helpers, plan) = graph.split_once("pub fn plan(").unwrap();
@@ -491,14 +505,7 @@ fn protects_review(g: Graph) -> Bool
         &flags,
         false,
     );
-    assert!(
-        fail["diagnostics"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|d| d["id"] == "AX-PROOF-001" && d["expected_predicate"] == "result"),
-        "{fail}"
-    );
+    require_caller_failure(&fail);
     // Empty output used to satisfy every per-state guarantee.
     let (spec, _) = graph.split_once("\n{\n    let t = trace(g);").unwrap();
     let fail = audit(&format!("{spec}\n{{ return invalid(); }}"), &flags, false);
@@ -559,8 +566,9 @@ fn protects_review(g: Graph) -> Bool
         "g.nodes[k].state == 0 or",
         "g.nodes[k].state == 0 or g.nodes[k].state == 3 or",
     );
+    assert_ne!(weak, graph);
     let fail = audit(&format!("{weak}{caller}"), &flags, false);
-    assert_eq!(fail["diagnostics"][0]["id"], "AX-PROOF-001", "{fail}");
+    require_caller_failure(&fail);
 }
 
 #[test]
