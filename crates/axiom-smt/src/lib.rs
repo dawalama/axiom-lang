@@ -6,6 +6,7 @@
 //! can act on.
 
 mod builtins;
+mod cache;
 mod compat;
 mod contracts;
 mod equivalence;
@@ -2699,6 +2700,7 @@ impl<'a> Builder<'a> {
                 }
             }
         }
+        let mut proofs = cache::Proofs::default();
         let mut previous: &[Arc<str>] = &[];
         let mut started = false;
         let witness = format!("(and true {})", self.list_witnesses.join(" "));
@@ -2735,6 +2737,10 @@ impl<'a> Builder<'a> {
                     }
                 }
             }
+            if proofs.contains(&obligation.assumptions, &obligation.goal) {
+                proved += 1;
+                continue;
+            }
             let mut inputs = None;
             let output = session.check_obligation(
                 &self.decls,
@@ -2762,7 +2768,10 @@ impl<'a> Builder<'a> {
             started = true;
             previous = &obligation.assumptions;
             match Self::interpret_query(output) {
-                Outcome::Proved => proved += 1,
+                Outcome::Proved => {
+                    proofs.record(&obligation.assumptions, &obligation.goal);
+                    proved += 1;
+                }
                 Outcome::Failed(mut model) => {
                     failed += 1;
                     decode_enum_tags(&mut model, &self.sig, self.checked);
