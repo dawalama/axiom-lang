@@ -502,11 +502,18 @@ fn protects_review(g: Graph) -> Bool
     // Empty output used to satisfy every per-state guarantee.
     let (spec, _) = graph.split_once("\n{\n    let t = trace(g);").unwrap();
     let fail = audit(&format!("{spec}\n{{ return invalid(); }}"), &flags, false);
-    assert_eq!(fail["diagnostics"][0]["id"], "AX-PROOF-001", "{fail}");
-    assert!(fail["diagnostics"][0]["expected_predicate"]
-        .as_str()
-        .unwrap()
-        .contains("valid_graph"));
+    // Other obligations can emit diagnostics first. Require the specific
+    // counterexample even when a different query is inconclusive.
+    assert!(
+        fail["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["id"] == "AX-PROOF-001"
+                && d["expected_predicate"]
+                    == "valid_graph(g.nodes) == (list_len(result.states) > 0)"),
+        "{fail}"
+    );
     // The edit and review paths can meet after different numbers of hops.
     // Swapping their input flags loses protection without changing states.
     let swapped = graph.replacen("reviews[p], changes[p]", "changes[p], reviews[p]", 1);
@@ -543,8 +550,7 @@ fn protects_review(g: Graph) -> Bool
             .any(|d| d["id"] == "AX-PROOF-008"
                 && d["expected_predicate"]
                     .as_str()
-                    .unwrap()
-                    .contains("nodes[k].state")),
+                    .is_some_and(|e| e.contains("nodes[k].state"))),
         "{fail}"
     );
     // A weaker public postcondition still describes the implementation,
