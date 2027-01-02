@@ -100,11 +100,11 @@ Axiom does not prove execution time, memory consumption or floating-point roundi
 
 [Supported features and limits](https://dawalama.github.io/axiom-lang/roadmap.html) · [Reproduce the benchmarks](benchmarks/README.md) · [Check contract strength](https://dawalama.github.io/axiom-lang/guide.html#mutation-audit) · [Library audits](https://dawalama.github.io/axiom-lang/audits.html)
 
-For a change to existing code, [preview a function edit](https://dawalama.github.io/axiom-lang/guide.html#edit). The compiler checks the proposed code against the existing contracts before saving it.
+For a change to existing code, [preview a function edit](https://dawalama.github.io/axiom-lang/agents.html#edit). The compiler checks the proposed code against the existing contracts before saving it.
 
 ## How do AI agents perform?
 
-The [AI coding benchmarks](https://dawalama.github.io/axiom-lang/agents.html) compare Axiom, Python, Rust and
+The [AI coding benchmarks](https://dawalama.github.io/axiom-lang/agent-benchmarks.html) compare Axiom, Python, Rust and
 TypeScript as agents add features to a calendar and a sorted lookup library.
 See first-draft accuracy, repair calls and token use by model. A separate
 experiment checks whether independently written requirements preserve earlier

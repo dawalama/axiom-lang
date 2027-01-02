@@ -15,11 +15,11 @@
       </a>
       <nav>
         <a href="index.html">Overview</a>
-        <a href="guide.html">Developer guide</a>
-        <a href="agents.html">Agents</a>
-        <a href="benchmarks.html" class="active">Benchmarks</a>
-        <a href="audits.html">Audits</a>
-        <a href="roadmap.html">Readiness &amp; limits</a>
+        <a href="guide.html">Quickstart</a>
+        <a href="agents.html">Agent workflow</a>
+        <a href="llms.txt">Reference</a>
+        <a href="benchmarks.html" class="active" aria-current="page">Benchmarks &amp; audits</a>
+        <a href="roadmap.html">Limits</a>
         <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener" class="gh-link">GitHub &nearr;</a>
       </nav>
     </div>
@@ -27,12 +27,12 @@
 
   <main>
     <section class="audit-intro">
-      <span class="eyebrow">Benchmarks · Axiom v0.11.0</span>
+      <span class="eyebrow">Benchmarks &amp; audits · Regression suite on Axiom v0.11.0</span>
       <h1>What does Axiom catch?</h1>
       <p class="lead">We introduce 24 bugs into two working programs, one change at a time. Axiom rejects all 24 during verification. Rust unit tests catch all 24. TypeScript unit tests miss one change to the way a store calculates tax.</p>
       <div class="cards evidence">
         <a class="card" href="#checkout"><span>Code changes</span><strong>24 regressions</strong>Compare contracts and unit tests on hand-written programs.</a>
-        <a class="card" href="agents.html"><span>AI coding</span><strong>First drafts &amp; repairs</strong>Compare model accuracy, retries and token use by task.</a>
+        <a class="card" href="agent-benchmarks.html"><span>AI coding</span><strong>First drafts &amp; repairs</strong>Compare model accuracy, retries and token use by task.</a>
         <a class="card" href="audits.html"><span>Open source</span><strong>10 library audits</strong>See which inputs produce different results in upstream code.</a>
       </div>
       <div class="toc-bar" aria-label="Benchmark sections">
@@ -115,11 +115,13 @@
 
     <section id="tests">
       <h2>Reproduce the results</h2>
+      <details><summary>Commands and continuous integration</summary>
       <p>Use <a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/README.md">the benchmark commands</a> for the full comparisons, including the Rust and TypeScript test suites. To check Dispatch from the repository root with Rust, Python and Z3 installed, run</p>
       <pre><code>cargo build --locked -p axiom-cli
 python3 -B benchmarks/agent-build-eval/check_scheduler.py</code></pre>
       <p>CI runs <code>cargo test --workspace</code>, checks Rust 1.85 compatibility and verifies the examples under <code>verified-release</code>. The tests cover parsing, types, capabilities, proof obligations, generated code and calls from Rust.</p>
       <p><a href="https://github.com/dawalama/axiom-lang/actions">View CI results</a></p>
+      </details>
     </section>
 
     <p id="audits"><a href="audits.html">Explore library comparisons and upstream reports &rarr;</a></p>

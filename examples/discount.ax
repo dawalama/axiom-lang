@@ -1,0 +1,16 @@
+pub fn discount(price: U64, pct: U64) -> U64
+    requires (price <= 10000)
+    requires (pct <= 20)
+    ensures (result == price - (price * pct) / 100)
+{
+    let off: U64 = (price * pct) / 100;
+    return price - off;
+}
+
+@test
+fn discount_examples() -> Unit {
+    assert(discount(10000, 20) == 8000);
+    assert(discount(999, 10) == 900);
+    assert(discount(1, 0) == 1);
+    return ();
+}

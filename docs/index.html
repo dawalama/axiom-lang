@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="See Axiom catch a pricing bug, inspect the contract and try a verified program with your coding agent." />
+  <meta name="description" content="See how Axiom catches a stale retry even when an agent changes the rule, then prove a pricing function." />
   <title>Axiom — A language for verifiable software</title>
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -15,12 +15,12 @@
         <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.12.0</span></span>
       </a>
       <nav>
-        <a href="index.html" class="active">Overview</a>
-        <a href="guide.html">Developer guide</a>
-        <a href="agents.html">Agents</a>
-        <a href="benchmarks.html">Benchmarks</a>
-        <a href="audits.html">Audits</a>
-        <a href="roadmap.html">Readiness &amp; limits</a>
+        <a href="index.html" class="active" aria-current="page">Overview</a>
+        <a href="guide.html">Quickstart</a>
+        <a href="agents.html">Agent workflow</a>
+        <a href="llms.txt">Reference</a>
+        <a href="benchmarks.html">Benchmarks &amp; audits</a>
+        <a href="roadmap.html">Limits</a>
         <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener" class="gh-link">GitHub &nearr;</a>
       </nav>
     </div>
@@ -31,8 +31,8 @@
       <div class="hero-split">
         <div>
           <span class="eyebrow">A programming language for AI agents</span>
-          <h1>Write the rule.<br>Check every input.</h1>
-          <p class="lead">Tell your agent what must stay true. Axiom checks the code for every allowed input. Compare versions to spot weaker guarantees.</p>
+          <h1>Write the rules.<br>Let AI write the code.</h1>
+          <p class="lead">Axiom checks business logic against your rules for every allowed input. Compare edits to catch weaker guarantees, then build a Rust library or prepare a WebAssembly package.</p>
           <div class="starter">
             <div class="starter-bar" hidden>
               <div role="group" aria-label="Get started">
@@ -43,7 +43,7 @@
             </div>
             <div id="agent-start">
               <noscript>Agent prompt</noscript>
-              <pre><code id="agent-code">Follow the README at https://github.com/dawalama/axiom-lang to build Axiom. Check and test examples/04_median.ax with --profile=verified-release. Report failures, proof counts and test results. Why does median(0, 7, 7) return 7?</code></pre>
+              <pre><code id="agent-code">Follow the README at https://github.com/dawalama/axiom-lang to build Axiom. Check and test examples/discount.ax with --profile=verified-release. Report failures, proof counts and test results. Why does discount(999, 10) return 900?</code></pre>
               <p><a href="guide.html#agent-prompt">Ask your agent to write a function &rarr;</a></p>
             </div>
             <div id="terminal-start">
@@ -52,56 +52,32 @@
               <pre><code id="terminal-code">git clone --depth 1 https://github.com/dawalama/axiom-lang.git &amp;&amp;
 cd axiom-lang &amp;&amp;
 cargo build --locked -p axiom-cli &amp;&amp;
-./target/debug/axiomc check examples/04_median.ax \
+./target/debug/axiomc check examples/discount.ax \
   --profile=verified-release --format=human</code></pre>
-              <p>Expect <strong>11 proved, 0 failed, 0 unknown</strong>. <a href="guide.html#exercise">Run tests &rarr;</a></p>
+              <p>Expect <strong>14 proved, 0 failed, 0 unknown</strong>. <a href="guide.html#exercise">Run tests &rarr;</a></p>
             </div>
           </div>
-          <p class="dispatch-links"><a href="llms.txt">Language reference</a> <a href="agents.html">Agent benchmarks</a> <a href="dispatch.html">Try Dispatch</a></p>
+          <p class="dispatch-links"><a href="llms.txt">Language reference (llms.txt)</a> <a href="agents.html">Agent workflow</a> <a href="#demo">Try the discount lab</a></p>
         </div>
-        <div class="order-demo" aria-label="Order simulation" role="region">
-          <div class="dispatch-line"><strong>Order #1042</strong><span>Pre-verified replay</span></div>
-          <h2>The box is packed. Can it ship?</h2>
-          <p>The customer cancels the payment just before pickup. Try it and see which steps change.</p>
-          <div aria-live="polite" aria-atomic="true">
-            <ol id="order-steps">
-              <li>Payment <strong>Paid</strong></li>
-              <li>Packing <strong>Done</strong></li>
-              <li>Shipping <strong>Ready</strong></li>
-            </ol>
-            <p id="decision">Payment and packing are complete. Shipping can start.</p>
-          </div>
-          <div class="dispatch-line">
-            <button type="button" class="btn btn-primary" id="advance-order" hidden>Cancel payment</button>
-            <a href="#rule">See the rule ↓</a>
-          </div>
+        <div class="rule-preview">
+          <span class="eyebrow">Dispatch · Reviewing a retry</span>
+          <h2>Can a late reply finish the wrong job attempt?</h2>
+          <p>A worker times out and gets the same job again. An agent drops the ticket check. Now the first reply can finish the second attempt.</p>
+          <pre><code>fn current(job: Job, worker: U64, ticket: U64) -&gt; Bool =
+    not job.done and job.owner == worker
+    <del>and job.attempt == ticket</del>;</code></pre>
+          <p><span class="pill ok">check passes</span> The contract uses this helper too.</p>
+          <p><span class="pill err">diff flags a change</span> The approved rule rejects stale tickets.</p>
+          <a href="agents.html#retry">Reproduce the edit &rarr;</a> &middot; <a href="dispatch.html">Try Dispatch</a>
         </div>
+      </div>
+      <div class="pipeline" role="navigation" aria-label="From rule to library">
+        <a class="stage" href="guide.html#predicates"><span class="stage-num">01</span> Write the rule</a>
+        <a class="stage" href="agents.html#edit"><span class="stage-num">02</span> Preview an edit</a>
+        <a class="stage" href="agents.html#review"><span class="stage-num">03</span> Review and test</a>
+        <a class="stage" href="guide.html#embedding"><span class="stage-num">04</span> Build a library</a>
       </div>
     </div>
-
-    <section id="rule">
-      <span class="eyebrow">Inside the decision</span>
-      <h2>“Packed” doesn’t mean “paid”</h2>
-      <p class="lead">Shipping depends on packing. Packing depends on payment. Checking only the last step would let an unpaid order ship. Dispatch follows the whole chain, even through a step that already finished.</p>
-      <div class="cards">
-        <div class="card">
-          <h3>Cancelled</h3>
-          <p>The box stays packed. A cancelled payment blocks shipping, regardless of shipping priority.</p>
-        </div>
-        <div class="card">
-          <h3>Retry requested</h3>
-          <p>The next job is to collect payment again. Shipping must wait for confirmation.</p>
-        </div>
-        <div class="card">
-          <h3>Payment confirmed</h3>
-          <p>Shipping is ready again. The warehouse keeps the work it already finished.</p>
-        </div>
-      </div>
-      <p>The scheduler represents a blocked prerequisite with a failure flag. This line of Axiom rules out a ready result (4) whenever that flag is set.</p>
-      <pre><code>ensures (not flags.failed or result != 4)</code></pre>
-      <p>Axiom proves this rule for the function that chooses a job’s status. A separate reference checks that the complete scheduler follows dependencies correctly on the tested graphs. The simulation replays three checked snapshots locally.</p>
-      <p><a href="https://github.com/dawalama/axiom-lang/blob/main/examples/dispatch/schedule.ax">Read the scheduler &nearr;</a> &middot; <a href="benchmarks.html#scheduler">Explore the checks</a> &middot; <a href="dispatch.html">Inspect a worker race</a></p>
-    </section>
 
     <section id="demo">
       <span class="eyebrow">Recorded compiler results &bull; Axiom v0.12.0</span>
@@ -113,7 +89,7 @@ cargo build --locked -p axiom-cli &amp;&amp;
             <button class="tab-btn" aria-pressed="true" aria-controls="discount">Incorrect price</button>
             <button class="tab-btn" aria-pressed="false" aria-controls="fixed">Verified discount</button>
             <button class="tab-btn" aria-pressed="false" aria-controls="restricted">Restricted inputs</button>
-            <button class="tab-btn" aria-pressed="false" aria-controls="ambiguous">Ambiguous rule</button>
+            <button class="tab-btn" aria-pressed="false" aria-controls="ambiguous">Underspecified rule</button>
           </div>
           <span class="lab-meta">Recorded CLI output</span>
         </div>
@@ -293,6 +269,63 @@ cargo build --locked -p axiom-cli &amp;&amp;
       <p><a href="guide.html#diagnostic-examples">Explore title validation, side effects and buffer bounds in the guide &rarr;</a></p>
     </section>
 
+    <section id="coverage">
+      <h2>What catches a pricing mistake?</h2>
+      <p>These checks answer different questions. A proof covers the rules you express. Tests can also capture examples you forgot to specify.</p>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Pricing checks">
+        <table>
+          <thead><tr><th scope="col">Question</th><th scope="col">Unit tests</th><th scope="col">Rust or TypeScript types</th><th scope="col">Axiom</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Is the price numeric?</th><td>Check sample values</td><td>Declare the numeric type</td><td>Use unsigned cents</td></tr>
+            <tr><th scope="row">Does rounding match policy?</th><td>Exercise selected purchases</td><td>Both rounding choices can type-check</td><td>Prove the formula for allowed inputs</td></tr>
+            <tr><th scope="row">Can multiplication overflow?</th><td>Try large amounts</td><td>Depends on representation and operations</td><td>Prove integer bounds in verified-release</td></tr>
+            <tr><th scope="row">Can the rate limit shrink?</th><td>Retain a 20% case</td><td>The parameter type can stay the same</td><td>Compare requirements with the approved version</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="rule">
+      <span class="eyebrow">Dispatch · Inside the decision</span>
+      <h2>“Packed” doesn’t mean “paid”</h2>
+      <p class="lead">Shipping depends on packing. Packing depends on payment. Checking only the last step would let an unpaid order ship. Dispatch follows the whole chain, even through a step that already finished.</p>
+        <div class="order-demo" aria-label="Order simulation" role="region">
+          <div class="dispatch-line"><strong>Order #1042</strong><span>Pre-verified replay</span></div>
+          <h2>The box is packed. Can it ship?</h2>
+          <p>The customer cancels the payment just before pickup. Try it and see which steps change.</p>
+          <div aria-live="polite" aria-atomic="true">
+            <ol id="order-steps">
+              <li>Payment <strong>Paid</strong></li>
+              <li>Packing <strong>Done</strong></li>
+              <li>Shipping <strong>Ready</strong></li>
+            </ol>
+            <p id="decision">Payment and packing are complete. Shipping can start.</p>
+          </div>
+          <div class="dispatch-line">
+            <button type="button" class="btn btn-primary" id="advance-order" hidden>Cancel payment</button>
+            <a href="dispatch.html">Try Dispatch &rarr;</a>
+          </div>
+        </div>
+      <div class="cards">
+        <div class="card">
+          <h3>Cancelled</h3>
+          <p>The box stays packed. A cancelled payment blocks shipping, regardless of shipping priority.</p>
+        </div>
+        <div class="card">
+          <h3>Retry requested</h3>
+          <p>The next job is to collect payment again. Shipping must wait for confirmation.</p>
+        </div>
+        <div class="card">
+          <h3>Payment confirmed</h3>
+          <p>Shipping is ready again. The warehouse keeps the work it already finished.</p>
+        </div>
+      </div>
+      <p>The scheduler represents a blocked prerequisite with a failure flag. This line of Axiom rules out a ready result (4) whenever that flag is set.</p>
+      <pre><code>ensures (not flags.failed or result != 4)</code></pre>
+      <p>Axiom proves this rule for the function that chooses a job’s status. A separate reference checks that the complete scheduler follows dependencies correctly on the tested graphs. The simulation replays three checked snapshots locally.</p>
+      <p><a href="https://github.com/dawalama/axiom-lang/blob/main/examples/dispatch/schedule.ax">Read the scheduler &nearr;</a> &middot; <a href="benchmarks.html#scheduler">Explore the checks</a> &middot; <a href="dispatch.html">Inspect a worker race</a></p>
+    </section>
+
     <section id="pillars">
       <h2>Where can I use Axiom?</h2>
       <p class="lead">Put rules for pricing, permissions or job retries in a verified library. Keep the interface, database and network calls in your application. Axiom also builds native programs and WebAssembly.</p>
@@ -309,7 +342,7 @@ cargo build --locked -p axiom-cli &amp;&amp;
           <strong>Library audits &rarr;</strong>
           <span>See where ten open-source libraries agree with a model and where their behavior differs.</span>
         </a>
-        <a class="cta-card" href="agents.html">
+        <a class="cta-card" href="agent-benchmarks.html">
           <strong>AI coding benchmarks &rarr;</strong>
           <span>Compare first attempts, repairs and tokens per working solution by model and task.</span>
         </a>

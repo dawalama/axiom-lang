@@ -15,11 +15,11 @@
       </a>
       <nav>
         <a href="index.html">Overview</a>
-        <a href="guide.html">Developer guide</a>
-        <a href="agents.html">Agents</a>
-        <a href="benchmarks.html">Benchmarks</a>
-        <a href="audits.html">Audits</a>
-        <a href="roadmap.html" class="active">Readiness &amp; limits</a>
+        <a href="guide.html">Quickstart</a>
+        <a href="agents.html">Agent workflow</a>
+        <a href="llms.txt">Reference</a>
+        <a href="benchmarks.html">Benchmarks &amp; audits</a>
+        <a href="roadmap.html" class="active" aria-current="page">Limits</a>
         <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener" class="gh-link">GitHub &nearr;</a>
       </nav>
     </div>
@@ -63,7 +63,7 @@
     <section id="review">
       <h2>How can I review an agent’s changes?</h2>
       <p>Use <a href="guide.html#visualize"><code>axiomc viz</code></a> to trace calls and read the contracts an edit affects. A caller’s proof can depend on the body of a helper, even when the helper’s contract stays the same. Check the full program with its imports and test the behavior your contracts leave open.</p>
-      <p>The <a href="agents.html">AI coding benchmarks</a> measure how often agents deliver a correct change on the first attempt, how many repairs they need and how many tokens they use. Results depend on the task, model and requirements supplied to the agent.</p>
+      <p>The <a href="agent-benchmarks.html">AI coding benchmarks</a> measure how often agents deliver a correct change on the first attempt, how many repairs they need and how many tokens they use. Results depend on the task, model and requirements supplied to the agent.</p>
     </section>
 
     <section id="responsibilities">

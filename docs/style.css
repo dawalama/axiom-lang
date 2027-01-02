@@ -824,3 +824,19 @@ footer {
 #terminal-start p:first-of-type { padding: 12px 14px 0; }
 .starter strong { color: var(--accent); }
 .guide #quickstart { margin-top: 24px; }
+
+.rule-preview {
+  padding: clamp(14px, 2vw, 22px);
+  background: var(--bg-code);
+  border: 1px solid var(--border-bright);
+  border-radius: 15px;
+}
+.rule-preview pre { padding: 0; border: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rule-preview .pill { margin-right: 6px; }
+#intro .stage { font-size: .94rem; font-weight: 600; }
+#intro .stage-num { margin-right: 5px; }
+#rule .order-demo { margin-bottom: 20px; }
+#coverage table { min-width: 660px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.rule-preview del { color: var(--danger); text-decoration-thickness: 2px; }
+.rule-preview h2 { font-size: 1.4rem; margin: 10px 0; }

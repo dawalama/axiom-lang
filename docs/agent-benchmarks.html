@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI coding benchmarks — Axiom</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <div class="nav-inner">
+      <a class="brand" href="index.html">
+        <span class="brand-badge">Ax</span>
+        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.12.0</span></span>
+      </a>
+      <nav>
+        <a href="index.html">Overview</a>
+        <a href="guide.html">Quickstart</a>
+        <a href="agents.html">Agent workflow</a>
+        <a href="llms.txt">Reference</a>
+        <a href="benchmarks.html" class="active">Benchmarks &amp; audits</a>
+        <a href="roadmap.html">Limits</a>
+        <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener" class="gh-link">GitHub &nearr;</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="agent-results">
+    <a href="benchmarks.html">&larr; All benchmarks</a>
+    <h1>How often do AI agents get it right?</h1>
+    <p class="lead">Can an agent add a feature without breaking earlier behavior? Start with first drafts, then check how many retries and tokens it took to reach a working program.</p>
+    <div class="toc-bar" aria-label="Agent experiments">
+      <a href="#calendar">Calendar</a>
+      <a href="#lookup">Sorted lookup</a>
+      <a href="#decisions">Decision functions</a>
+      <a href="#workflows">Editing strategies</a>
+    </div>
+    <h2>Adding features in three stages</h2>
+    <p>Each model gets the same requirements and behavior tests in each language. Axiom must also pass strict verification. A build error, a failed public test or a response cut short allows one retry per stage. Hidden tests supply no hints.</p>
+    <p>Each model runs once per language and workflow. A separate Axiom run supplies a contract. Compare it with the full-file runs to see how much the starting material matters.</p>
+    <p class="run-label">Axiom 0.10.0 development build <a href="https://github.com/dawalama/axiom-lang/commit/46aeb6f763e0e27fea287e930b4f313d731500c8">46aeb6f</a> &middot; Z3 5.5.0 &middot; <a href="https://github.com/dawalama/axiom-lang/tree/26d51ee8b0958614f8a0c7fb4b0b59ab1d6bcd49/benchmarks/agent-build-eval#reproduce-the-calendar-and-sorted-lookup-measurements">Reproduce these runs</a></p>
+
+    <section id="calendar">
+      <h2>Calendar arithmetic</h2>
+      <p>The agent calculates month length, adds date validation, then returns the day of the year. Python’s standard library supplies the expected answers. The final stage includes 15,450 hidden cases. All four languages pass every stage after at most one repair.</p>
+      <div class="table-wrap"><table>
+        <caption>Four models × three stages. Each agent writes a complete file.</caption>
+        <thead><tr><th scope="col">Language</th><th scope="col">First draft</th><th scope="col">Final passes</th><th scope="col">Retries</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Axiom</th><td data-label="First draft">11/12</td><td data-label="Final passes">12/12</td><td data-label="Retries">1</td></tr>
+          <tr><th scope="row">Python</th><td data-label="First draft">12/12</td><td data-label="Final passes">12/12</td><td data-label="Retries">0</td></tr>
+          <tr><th scope="row">Rust</th><td data-label="First draft">12/12</td><td data-label="Final passes">12/12</td><td data-label="Retries">0</td></tr>
+          <tr><th scope="row">TypeScript</th><td data-label="First draft">12/12</td><td data-label="Final passes">12/12</td><td data-label="Retries">0</td></tr>
+        </tbody>
+      </table></div>
+      <p>DeepSeek reaches the response limit on the second Axiom stage and succeeds on repair. Every other first draft passes. A passing stage requires all public and hidden cases to succeed.</p>
+      <h3>What changes when the requirements grow with the code?</h3>
+      <p>In a separate run, the agent writes only the function body. The runner adds a formal requirement for each new operation and keeps every earlier clause. All 12 stages pass on the first draft. The compiler flags no contract changes for review, and the mutation audit catches all 349 mutations it tries. These checks cannot establish that the requirements cover every intended behavior.</p>
+      <p>When agents write their own contracts, the compiler flags all eight stage transitions for review. The reported examples involve new operations or inputs outside the requested range. Earlier behavioral tests still pass.</p>
+      <p>All four models use fewer tokens on the calendar task when the runner supplies the Axiom rules. The totals exclude writing those rules.</p>
+      <div class="table-wrap"><table>
+        <caption>Input and output tokens across all three stages, including repairs</caption>
+        <thead><tr><th scope="col">Model</th><th scope="col">Axiom</th><th scope="col">Python</th><th scope="col">Rust</th><th scope="col">TypeScript</th><th scope="col">Axiom with supplied rules</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">GPT-6.3 Astra</th><td data-label="Axiom">42,909</td><td data-label="Python">38,694</td><td data-label="Rust">38,848</td><td data-label="TypeScript">38,375</td><td data-label="Axiom with supplied rules">40,387</td></tr>
+          <tr><th scope="row">Claude Opus 5.5</th><td data-label="Axiom">17,076</td><td data-label="Python">2,448</td><td data-label="Rust">2,852</td><td data-label="TypeScript">3,210</td><td data-label="Axiom with supplied rules">6,202</td></tr>
+          <tr><th scope="row">DeepSeek V4.1 Flash</th><td data-label="Axiom">62,132</td><td data-label="Python">3,403</td><td data-label="Rust">3,823</td><td data-label="TypeScript">5,318</td><td data-label="Axiom with supplied rules">12,154</td></tr>
+          <tr><th scope="row">Kimi K3.1 Pro</th><td data-label="Axiom">37,195</td><td data-label="Python">3,990</td><td data-label="Rust">4,749</td><td data-label="TypeScript">4,092</td><td data-label="Axiom with supplied rules">14,087</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+
+    <section id="lookup">
+      <h2>Sorted lookup</h2>
+      <p>The agent finds an insertion point, counts duplicates, then adds range counts and nearest matches. DeepSeek and Kimi pass all three stages on the first draft in every language. GLM accounts for all three missed Axiom stages.</p>
+      <div class="table-wrap"><table>
+        <caption>Each row covers three models × three stages. Final passes include first-draft passes. Each retry is one additional attempt.</caption>
+        <thead><tr><th scope="col">Language and setup</th><th scope="col">First draft</th><th scope="col">Final passes</th><th scope="col">Retries</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Axiom, agent writes rules</th><td data-label="First draft">6/9</td><td data-label="Final passes">6/9</td><td data-label="Retries">3</td></tr>
+          <tr><th scope="row">Python</th><td data-label="First draft">9/9</td><td data-label="Final passes">9/9</td><td data-label="Retries">0</td></tr>
+          <tr><th scope="row">Rust</th><td data-label="First draft">9/9</td><td data-label="Final passes">9/9</td><td data-label="Retries">0</td></tr>
+          <tr><th scope="row">TypeScript</th><td data-label="First draft">9/9</td><td data-label="Final passes">9/9</td><td data-label="Retries">0</td></tr>
+          <tr><th scope="row">Axiom, supplied rules</th><td data-label="First draft">8/9</td><td data-label="Final passes">9/9</td><td data-label="Retries">1</td></tr>
+        </tbody>
+      </table></div>
+      <p>When GLM writes its own Axiom rules, all three first drafts and all three retries hit the 32,768-token output limit. None produces a complete program to check. In the separate run with supplied rules, GLM hits the limit once, succeeds on retry and passes the next two stages on the first draft. Each attempt still asks for a complete file.</p>
+      <h3>What does the supplied contract miss?</h3>
+      <p>The contract checks the insertion point on sorted inputs and bounds the result for every operation. It leaves ties unspecified. For example, when looking for the value closest to <code>4</code> in <code>[2, 2, 6]</code>, all three values are equally close. The task requires the earliest index, <code>0</code>.</p>
+      <p>All three original programs with supplied rules pass. We then change each one to choose the <em>last</em> tied index, <code>2</code> in this example. Each altered program still verifies, but fails this public example and 303 of the 584 hidden nearest-match cases. The full final suite contains 4,672 hidden cases.</p>
+      <p>Supplying the lookup contract roughly halves GLM’s token use, including repairs. The missing tie rule still matters.</p>
+      <div class="table-wrap"><table>
+        <caption>Input and output tokens across all three stages, including repairs</caption>
+        <thead><tr><th scope="col">Model</th><th scope="col">Axiom</th><th scope="col">Python</th><th scope="col">Rust</th><th scope="col">TypeScript</th><th scope="col">Axiom with supplied rules</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">DeepSeek V4.1 Flash</th><td data-label="Axiom">36,291</td><td data-label="Python">5,850</td><td data-label="Rust">5,584</td><td data-label="TypeScript">7,657</td><td data-label="Axiom with supplied rules">21,883</td></tr>
+          <tr><th scope="row">Kimi K3.1 Pro</th><td data-label="Axiom">52,086</td><td data-label="Python">6,703</td><td data-label="Rust">5,866</td><td data-label="TypeScript">6,619</td><td data-label="Axiom with supplied rules">27,710</td></tr>
+          <tr><th scope="row">GLM-5.3</th><td data-label="Axiom">200,895</td><td data-label="Python">9,627</td><td data-label="Rust">16,317</td><td data-label="TypeScript">10,678</td><td data-label="Axiom with supplied rules">100,152</td></tr>
+        </tbody>
+      </table></div>
+      <details><summary>How to read the token totals</summary>
+        <p>Compare columns within one model. Tokens include cached input, reported reasoning and unsuccessful attempts. Providers use different tokenizers and system prompts. Codex includes its session context. Writing the supplied contracts and running the compiler are outside these counts.</p>
+        <p>Tinfoil allows 32,768 completion tokens per request in these runs. OpenRouter requests high reasoning effort and allows 16,384 for Opus. Astra uses the Codex CLI defaults. A response limit counts as a failed attempt even if no source arrives.</p>
+      </details>
+    </section>
+
+    <h2 id="decisions">Small decision functions</h2>
+    <p>For badge access and shipping quotes, each model gets one request per language and up to one repair. The filters below apply only to these tasks.</p>
+    <p class="run-label">32 trials &middot; 51 model calls &middot; Axiom development build <a href="https://github.com/dawalama/axiom-lang/commit/46aeb6f763e0e27fea287e930b4f313d731500c8">46aeb6f</a></p>
+
+    <section aria-labelledby="results">
+      <h2 id="results">Axiom vs. Python with one initial reply</h2>
+      <p>The Axiom reply contains a rule describing the required result and the code that computes it. The Python reply contains a function. Both run against the same 10,000 input combinations per task. Axiom must also prove the rule and its implementation.</p>
+      <div class="filters" hidden>
+        <label>Model
+          <select id="model">
+            <option value="">Both models</option>
+            <option value="gemma4-31b">Gemma 4 31B</option>
+            <option value="gpt-oss-120b">GPT-OSS 120B</option>
+          </select>
+        </label>
+        <label>Task
+          <select id="task">
+            <option value="">Both tasks</option>
+            <option value="badge">Badge access</option>
+            <option value="shipping">Shipping quotes</option>
+          </select>
+        </label>
+      </div>
+      <div class="table-wrap">
+        <table aria-describedby="metrics">
+          <caption class="scope">Both models · Both tasks · 8 trials per row</caption>
+          <thead><tr>
+            <th scope="col">Language</th>
+            <th scope="col">No repair</th>
+            <th scope="col">Final passes</th>
+            <th scope="col">Repair calls</th>
+            <th scope="col">All calls</th>
+            <th scope="col">All tokens</th>
+            <th scope="col">Tokens per pass</th>
+          </tr></thead>
+          <tbody>
+            <tr data-arm="joint"><th scope="row">Axiom</th><td data-label="No repair">7/8</td><td data-label="Final passes">8/8</td><td data-label="Repair calls">1</td><td data-label="All calls">9</td><td data-label="All tokens">11,422</td><td data-label="Tokens per pass">1,428</td></tr>
+            <tr data-arm="python"><th scope="row">Python</th><td data-label="No repair">5/8</td><td data-label="Final passes">8/8</td><td data-label="Repair calls">3</td><td data-label="All calls">11</td><td data-label="All tokens">10,950</td><td data-label="Tokens per pass">1,369</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p id="metrics"><strong>No repair</strong> counts complete solutions before corrective feedback. <strong>Final passes</strong> includes those successes and any recovered with one repair. <strong>Tokens per pass</strong> divides all input and output tokens, including failed attempts and repairs, by final passes. We round to the nearest token. A dash means no solution passed.</p>
+      <p><strong>Across all trials in this table,</strong> both languages deliver 8 working solutions. Axiom takes 9 calls. Python takes 11 calls and uses 472 fewer tokens overall.</p>
+      <p><strong>Formatting affects the first attempt.</strong> Three Python answers include explanations around working code. The runner expects source only. Extracting those code blocks brings Python to 8/8 without repair. The table uses the original scores.</p>
+    </section>
+
+    <section id="workflows">
+      <h2>How does the Axiom workflow affect results?</h2>
+      <p>For example, a shipping rule says to choose the cheapest affordable carrier. The implementation calculates the prices and picks a carrier. We vary how the model receives or writes that rule.</p>
+      <ul class="readiness-list">
+        <li><strong>One reply.</strong> The model writes the rule and the code in one response. This is the same Axiom row as above.</li>
+        <li><strong>Two replies.</strong> The model writes the rule first. The compiler checks it against independent requirements. If it passes, the runner locks the rule and asks the same model for code in a new request.</li>
+        <li><strong>Rule supplied.</strong> The model receives the benchmark’s fixed contract and writes only the code. This takes one initial request. Tokens include the supplied contract. The cost of authoring it is outside the measurement.</li>
+      </ul>
+      <div class="table-wrap">
+        <table aria-describedby="metrics">
+          <caption class="scope">Both models · Both tasks · 8 trials per row</caption>
+          <thead><tr>
+            <th scope="col">Axiom workflow</th>
+            <th scope="col">No repair</th>
+            <th scope="col">Final passes</th>
+            <th scope="col">Repair calls</th>
+            <th scope="col">All calls</th>
+            <th scope="col">All tokens</th>
+            <th scope="col">Tokens per pass</th>
+          </tr></thead>
+          <tbody>
+            <tr data-arm="joint"><th scope="row">One reply</th><td data-label="No repair">7/8</td><td data-label="Final passes">8/8</td><td data-label="Repair calls">1</td><td data-label="All calls">9</td><td data-label="All tokens">11,422</td><td data-label="Tokens per pass">1,428</td></tr>
+            <tr data-arm="separate"><th scope="row">Two replies</th><td data-label="No repair">3/8</td><td data-label="Final passes">5/8</td><td data-label="Repair calls">5</td><td data-label="All calls">20</td><td data-label="All tokens">16,437</td><td data-label="Tokens per pass">3,287</td></tr>
+            <tr data-arm="provided"><th scope="row">Rule supplied</th><td data-label="No repair">5/8</td><td data-label="Final passes">7/8</td><td data-label="Repair calls">3</td><td data-label="All calls">11</td><td data-label="All tokens">12,413</td><td data-label="Tokens per pass">1,773</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The second planned reply is part of the two-reply workflow. Only a request to correct an error counts as a repair. A trial can use its one repair on the rule and end before the model writes any code.</p>
+      <p>In the full sample, all three unsuccessful two-reply trials fail the format check. Models sometimes return a whole function where the runner expects a single expression. These small samples cannot establish a general advantage for any workflow.</p>
+    </section>
+
+    <section>
+      <h2>What counts as correct?</h2>
+      <p>Each implementation must pass 10,000 input combinations for its task. A separately written program computes the expected answers. One wrong output fails the trial.</p>
+      <div class="two-col">
+        <div class="card">
+          <h3>Badge access</h3>
+          <p>Decide whether a badge grants access at a given minute. Include opening time, exclude closing time and account for midnight, expiration and invalid minutes.</p>
+        </div>
+        <div class="card">
+          <h3>Shipping quotes</h3>
+          <p>Pick the cheaper affordable carrier after a surcharge. Break ties in favor of the first. Handle prices that exceed the largest unsigned 64-bit integer.</p>
+        </div>
+      </div>
+      <p>For model-written rules, the compiler first proves that the rule meets the independent requirements, then proves that the implementation satisfies the rule. With a supplied contract, the compiler checks the code directly against those requirements. Python has the same behavioral tests and no proof requirement.</p>
+      <p>The Axiom prompt supplies syntax guidance and restricts answers to expressions. Python uses a shorter prompt. A single surrounding code fence is accepted for either language. A repair includes the prior response and feedback. No test vectors are supplied.</p>
+      <details>
+        <summary>Reproduce the measurement</summary>
+        <p>The run uses <code>gemma4-31b</code> and <code>gpt-oss-120b</code> via Tinfoil at temperature 0.2. Each model gets two trials per task and workflow. Repeated answers can be identical. Tokens come from provider usage reports. Tokenizers differ across models, so compare within one model when assessing efficiency.</p>
+        <p>The compiler is Axiom 0.10.0 development revision <a href="https://github.com/dawalama/axiom-lang/commit/46aeb6f763e0e27fea287e930b4f313d731500c8">46aeb6f</a> with Z3 5.5.0. This experiment needs conditional expressions, which the 0.10.0 release lacks. The totals exclude local compiler work and human time spent writing requirements.</p>
+        <p><a href="https://github.com/dawalama/axiom-lang/tree/327de6d2ec247a647f5b2526d0729a4180a46a26/benchmarks/agent-build-eval#measure-a-specification-first-workflow">Run the benchmark</a> or <a href="https://github.com/dawalama/axiom-lang/blob/327de6d2ec247a647f5b2526d0729a4180a46a26/benchmarks/agent-build-eval/decisions.py">inspect the prompts, rules and grading code</a>. Fresh model responses can change the scores.</p>
+      </details>
+    </section>
+  <script type="application/json" id="measurements">
+    [
+      {"model": "gemma4-31b", "task": "badge", "arm": "joint", "trials": 2, "first": 2, "passed": 2, "repairs": 0, "calls": 2, "tokens": 1262},
+      {"model": "gemma4-31b", "task": "badge", "arm": "separate", "trials": 2, "first": 0, "passed": 0, "repairs": 2, "calls": 6, "tokens": 3464},
+      {"model": "gemma4-31b", "task": "badge", "arm": "provided", "trials": 2, "first": 2, "passed": 2, "repairs": 0, "calls": 2, "tokens": 1090},
+      {"model": "gemma4-31b", "task": "badge", "arm": "python", "trials": 2, "first": 2, "passed": 2, "repairs": 0, "calls": 2, "tokens": 826},
+      {"model": "gemma4-31b", "task": "shipping", "arm": "joint", "trials": 2, "first": 2, "passed": 2, "repairs": 0, "calls": 2, "tokens": 892},
+      {"model": "gemma4-31b", "task": "shipping", "arm": "separate", "trials": 2, "first": 0, "passed": 2, "repairs": 2, "calls": 6, "tokens": 2882},
+      {"model": "gemma4-31b", "task": "shipping", "arm": "provided", "trials": 2, "first": 2, "passed": 2, "repairs": 0, "calls": 2, "tokens": 958},
+      {"model": "gemma4-31b", "task": "shipping", "arm": "python", "trials": 2, "first": 2, "passed": 2, "repairs": 0, "calls": 2, "tokens": 502},
+      {"model": "gpt-oss-120b", "task": "badge", "arm": "joint", "trials": 2, "first": 2, "passed": 2, "repairs": 0, "calls": 2, "tokens": 4296},
+      {"model": "gpt-oss-120b", "task": "badge", "arm": "separate", "trials": 2, "first": 1, "passed": 1, "repairs": 1, "calls": 4, "tokens": 4928},
+      {"model": "gpt-oss-120b", "task": "badge", "arm": "provided", "trials": 2, "first": 0, "passed": 1, "repairs": 2, "calls": 4, "tokens": 6011},
+      {"model": "gpt-oss-120b", "task": "badge", "arm": "python", "trials": 2, "first": 0, "passed": 2, "repairs": 2, "calls": 4, "tokens": 7312},
+      {"model": "gpt-oss-120b", "task": "shipping", "arm": "joint", "trials": 2, "first": 1, "passed": 2, "repairs": 1, "calls": 3, "tokens": 4972},
+      {"model": "gpt-oss-120b", "task": "shipping", "arm": "separate", "trials": 2, "first": 2, "passed": 2, "repairs": 0, "calls": 4, "tokens": 5163},
+      {"model": "gpt-oss-120b", "task": "shipping", "arm": "provided", "trials": 2, "first": 1, "passed": 2, "repairs": 1, "calls": 3, "tokens": 4354},
+      {"model": "gpt-oss-120b", "task": "shipping", "arm": "python", "trials": 2, "first": 1, "passed": 2, "repairs": 1, "calls": 3, "tokens": 2310}
+    ]
+  </script>
+  <script>
+    const samples = JSON.parse(document.getElementById('measurements').textContent);
+    const model = document.getElementById('model');
+    const task = document.getElementById('task');
+    const format = n => n.toLocaleString('en-US');
+    function updateScores() {
+      const selected = samples.filter(s => (!model.value || s.model === model.value)
+        && (!task.value || s.task === task.value));
+      for (const row of document.querySelectorAll('[data-arm]')) {
+        const group = selected.filter(s => s.arm === row.dataset.arm);
+        const sum = key => group.reduce((total, s) => total + s[key], 0);
+        const passes = sum('passed');
+        const values = [sum('first') + '/' + sum('trials'), passes + '/' + sum('trials'),
+          sum('repairs'), sum('calls'), format(sum('tokens')),
+          passes ? format(Math.round(sum('tokens') / passes)) : '—'];
+        row.querySelectorAll('td').forEach((td, i) => { td.textContent = values[i]; });
+      }
+      const count = selected.filter(s => s.arm === 'joint').reduce((n, s) => n + s.trials, 0);
+      const caption = model.selectedOptions[0].text
+        + ' · ' + task.selectedOptions[0].text + ' · ' + count + ' trials per row';
+      document.querySelectorAll('.scope').forEach(el => { el.textContent = caption; });
+    }
+    document.querySelector('.filters').hidden = false;
+    model.addEventListener('change', updateScores);
+    task.addEventListener('change', updateScores);
+    updateScores();
+  </script>
+    <footer>
+      <span>Axiom v0.12.0 &bull; <a href="index.html">Overview</a> &bull; <a href="guide.html">Developer guide</a> &bull; <a href="roadmap.html">Readiness &amp; limits</a></span>
+      <span><a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener">github.com/dawalama/axiom-lang</a></span>
+    </footer>
+  </main>
+</body>
+</html>

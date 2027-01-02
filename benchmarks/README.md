@@ -2,7 +2,7 @@
 
 | Question | Results | Reproduce |
 | --- | --- | --- |
-| Do agents produce correct code on their first attempt? | [Agent accuracy and tokens](https://dawalama.github.io/axiom-lang/agents.html) | [Agent harness](agent-build-eval/README.md) |
+| Do agents produce correct code on their first attempt? | [Agent accuracy and tokens](https://dawalama.github.io/axiom-lang/agent-benchmarks.html) | [Agent harness](agent-build-eval/README.md) |
 | Which edits break existing rules? | [Checkout and workflow](https://dawalama.github.io/axiom-lang/benchmarks.html) | [Regression checks](#run-the-verification-benchmarks) |
 | Does Dispatch schedule the right job? | [Scheduling cases](https://dawalama.github.io/axiom-lang/benchmarks.html#scheduler) | [Scheduler oracle](agent-build-eval/README.md#check-job-scheduling) |
 | Where do libraries differ from their models? | [Library audits](https://dawalama.github.io/axiom-lang/audits.html) | [Audit checks](#upstream-behavior) |

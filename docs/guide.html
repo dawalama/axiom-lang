@@ -15,11 +15,11 @@
       </a>
       <nav>
         <a href="index.html">Overview</a>
-        <a href="guide.html" class="active">Developer guide</a>
-        <a href="agents.html">Agents</a>
-        <a href="benchmarks.html">Benchmarks</a>
-        <a href="audits.html">Audits</a>
-        <a href="roadmap.html">Readiness &amp; limits</a>
+        <a href="guide.html" class="active" aria-current="page">Quickstart</a>
+        <a href="agents.html">Agent workflow</a>
+        <a href="llms.txt">Reference</a>
+        <a href="benchmarks.html">Benchmarks &amp; audits</a>
+        <a href="roadmap.html">Limits</a>
         <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener" class="gh-link">GitHub &nearr;</a>
       </nav>
     </div>
@@ -27,7 +27,7 @@
 
   <main class="guide">
     <h1>Verify your first Axiom function</h1>
-    <p class="lead">Find the middle of three numbers. Prove the answer is right even for ties, then <a href="#bad-edit">try a change that breaks the rule</a>. You can also <a href="#agent-prompt">give your agent a task</a>.</p>
+    <p class="lead">Prove a discount rule for every allowed purchase, then <a href="#bad-edit">try an edit that overcharges customers</a>. Jump to <a href="#embedding">Rust integration</a> or <a href="#wasm">WebAssembly packaging</a>.</p>
 
     <details class="guide-links">
       <summary>Browse the guide</summary>
@@ -40,7 +40,7 @@
         </div>
         <div><strong>With an agent</strong>
           <a href="#agent-prompt">Starter prompt</a>
-          <a href="#edit">Edit a function</a>
+          <a href="agents.html#edit">Edit a function</a>
           <a href="#governance">Review changes</a>
           <a href="#mutation-audit">Audit a rule</a>
         </div>
@@ -72,65 +72,52 @@
         <pre><code id="cli-code">git clone --depth 1 https://github.com/dawalama/axiom-lang.git &amp;&amp;
 cd axiom-lang &amp;&amp;
 cargo build --locked -p axiom-cli &amp;&amp;
-./target/debug/axiomc check examples/04_median.ax \
-  --profile=verified-release --format=human</code></pre>
+export PATH="$PWD/target/debug:$PATH" &amp;&amp;
+axiomc check examples/discount.ax --profile=verified-release --format=human</code></pre>
       </div>
-      <p>The first build downloads dependencies and puts the compiler in <code>target/debug</code>. Look for these two lines at the end.</p>
-      <pre><code>verification: 11 proved, 0 failed, 0 unknown
-examples/04_median.ax: ok</code></pre>
-      <p>The compiler proved 11 conditions covering every allowed input. The release profile rejects failed or unfinished proofs. Omit <code>--format=human</code> for structured output.</p>
+      <p>Continue in this shell at the repository root. Look for <code>examples/discount.ax: ok</code>. The release profile rejects failed and unfinished proofs.</p>
     </section>
 
     <section id="predicates">
-      <h2>2. Read the rule</h2>
-      <p>The <a href="https://github.com/dawalama/axiom-lang/blob/main/examples/04_median.ax">median function</a> finds the middle of three numbers. For 9, 2 and 4, the answer is 4. It lies in all three intervals, including their endpoints.</p>
-      <pre><code>fn between(x: U64, a: U64, b: U64) -&gt; Bool =
-    (a &lt;= x and x &lt;= b) or (b &lt;= x and x &lt;= a);</code></pre>
-      <p>This is a <strong>predicate</strong>, a function that answers a yes-or-no question. The example file spells out its guarantee in a block. The shorter form above lets the compiler derive the same guarantee from the expression.</p>
-      <pre><code>pub fn median(a: U64, b: U64, c: U64) -&gt; U64
-    ensures (between(result, a, b))
-    ensures (between(result, b, c))
-    ensures (between(result, a, c))
+      <h2>2. Read the pricing rule</h2>
+      <p>Prices are whole cents. The requirements admit purchases up to $100 and discounts up to 20%. The guarantee fixes the rounding policy. Drop any fractional cent from the discount before subtracting it.</p>
+      <pre><code>pub fn discount(price: U64, pct: U64) -&gt; U64
+    requires (price &lt;= 10000)
+    requires (pct &lt;= 20)
+    ensures (result == price - (price * pct) / 100)
 {
-    if (between(a, b, c)) { return a; }
-    if (between(b, a, c)) { return b; }
-    return c;
+    let off: U64 = (price * pct) / 100;
+    return price - off;
 }</code></pre>
-      <p>Each <code>ensures</code> adds a requirement. All three must hold, even for ties. The body uses the same predicate to select the answer.</p>
-      <h3>Return a number from a single expression</h3>
-      <p>For a small calculation, write the rule once. This function returns the smaller of two numbers.</p>
-      <pre><code>fn smaller(a: U64, b: U64) -&gt; U64 =
-    if (a &lt;= b) { a } else { b };</code></pre>
-      <p>The compiler gives callers the exact result of that expression. You can add <code>requires</code> and <code>ensures</code> before the equals sign. Axiom still checks arithmetic safety and any extra guarantees you write.</p>
+      <p>For 999 cents at 10% off, the discount is 99 cents. The customer pays 900 cents. If the store rounds to the nearest cent instead, the contract itself needs review.</p>
     </section>
 
     <section id="exercise">
-      <h2>3. Test your understanding</h2>
-      <p>Predict the middle value of 0, 7 and 7. Then run the tests in the example file.</p>
+      <h2>3. Test rounding and boundaries</h2>
       <div class="copy-wrap">
-        <button class="copy-btn" data-copy="test-code" aria-live="polite">Copy command</button>
-        <pre><code id="test-code">./target/debug/axiomc test examples/04_median.ax --profile=verified-release --format=human</code></pre>
+        <button class="copy-btn" data-copy="test-code" aria-live="polite">Copy commands</button>
+        <pre><code id="test-code">axiomc test examples/discount.ax --profile=verified-release</code></pre>
       </div>
-      <p>Look for <code>test median_examples ... ok</code>. One test runs four examples.</p>
-      <details>
-        <summary>Why does the function return 7?</summary>
-        <p>The pair (7, 7) leaves just one possible value. Both other pairs include it. A test checks that one example at runtime, while the proof checks the rule for every allowed triple.</p>
-      </details>
+      <p>One test function checks three purchases, including a zero discount and the maximum price and rate.</p>
     </section>
 
     <section id="bad-edit">
-      <h2>4. Catch a wrong answer</h2>
-      <p>What if an agent returns <code>b</code> when only <code>c</code> can be the middle number? After <a href="#quickstart">building Axiom</a>, preview that edit from the repository root with Python 3. The original file stays intact.</p>
+      <h2>4. Catch an overcharge</h2>
+      <p>Make a scratch copy that returns the full price. The original stays intact. Expect the check to fail with <code>AX-PROOF-001</code>.</p>
       <div class="copy-wrap">
         <button class="copy-btn" data-copy="bad-edit-code" aria-live="polite">Copy commands</button>
-        <pre><code id="bad-edit-code">file=examples/04_median.ax
-snapshot=$(./target/debug/axiomc edit "$file" median |
-  python3 -c 'import json, sys; print(json.load(sys.stdin)["snapshot"])')
-printf '%s\n' '[["return c;", "return b;"]]' |
-  ./target/debug/axiomc edit "$file" median --snapshot "$snapshot" --edits -</code></pre>
+        <pre><code id="bad-edit-code">sed 's/return price - off;/return price;/' examples/discount.ax &gt; target/overcharge.ax
+axiomc check target/overcharge.ax --profile=verified-release --format=json --replay-test</code></pre>
       </div>
-      <p>Expect exit code 1 and <code>AX-PROOF-001</code>. Look at <code>counterexample_inputs</code>. For example, with <code>a = 2, b = 0, c = 1</code>, the edit returns 0. The answer must lie between 2 and 1. The solver may find a different example.</p>
-      <p><a href="#edit">Try a valid edit</a> or <a href="#governance">see how Axiom detects a changed contract</a>.</p>
+      <p>Inspect <code>counterexample_inputs</code> when available. At 20% off $100 the customer pays $20 too much. The solver can choose another purchase.</p>
+      <h3>Did the rule change?</h3>
+      <div class="copy-wrap">
+        <button class="copy-btn" data-copy="compare-code" aria-live="polite">Copy commands</button>
+        <pre><code id="compare-code">axiomc diff examples/discount.ax target/overcharge.ax --format=json
+axiomc audit --mutations examples/discount.ax --profile=verified-release --format=json</code></pre>
+      </div>
+      <p>The broken copy preserves the contract, so the comparison passes even though the implementation fails. The audit changes the correct implementation and checks whether verification catches the edit. Inspect survivors and incomplete checks. <a href="index.html#demo">Try changing the contract itself</a>.</p>
+      <p id="edit"><a href="agents.html#edit">Preview an agent edit</a> or <a href="agents.html#review">review a pull request</a>.</p>
     </section>
 
     <section id="agent-prompt">
@@ -151,48 +138,16 @@ Report exit codes, proof counts, test results and any errors. Keep the contracts
       </div>
     </section>
 
-    <section id="edit">
-      <h2>Give an agent one function to edit</h2>
-      <p>Start with the smallest change that solves the problem. Run <code>axiomc edit</code> to get the function source and a snapshot of the file and its imports. Ask the agent for exact text replacements. The compiler can then check the result before anything is written.</p>
-      <p>For a small edit, give the agent the function, the types and helpers it uses, and a concrete example of the required behavior. Include any old behavior that must stay intact. This short prompt covers edits to branches and records. Use the <a href="llms.txt">language reference</a> for loops, collections and other features.</p>
-      <div class="copy-wrap">
-        <button class="copy-btn" data-copy="edit-prompt" aria-live="polite">Copy edit prompt</button>
-        <pre><code id="edit-prompt">Keep the existing contracts. Return only a JSON array of
-["old fragment", "new fragment"] pairs in source order.
-Each old fragment must match exactly once in the selected function.
-
-Axiom verified-release
-Use if (condition) { return value; } and return value;
-Use and, or, not, == and != for conditions.
-Read record.field and construct Type { field: value, ... }.
-Declare locals with let name: Type = expression;
-Use decimal literals for U64. Call helpers with positional arguments.
-Avoid field assignment and shadowing.</code></pre>
-      </div>
-      <p>Try renaming a local variable in <code>restock</code>. From the repository root, run these commands with Python 3 and Z3 available.</p>
-      <div class="copy-wrap">
-        <button class="copy-btn" data-copy="edit-code" aria-live="polite">Copy commands</button>
-        <pre><code id="edit-code">file=examples/05_stock.ax
-snapshot=$(./target/debug/axiomc edit "$file" restock |
-  python3 -c 'import json, sys; print(json.load(sys.stdin)["snapshot"])')
-printf '%s\n' '[["let item:", "let stock:"], ["id, item);", "id, stock);"]]' |
-  ./target/debug/axiomc edit "$file" restock --snapshot "$snapshot" --edits -</code></pre>
-      </div>
-      <p>Look for <code>"status":"preview"</code> and review the returned source. To save the change, repeat the last pipeline with the same snapshot and add <code>--in-place</code>. If the file or an import changes, inspect again and review the new source.</p>
-      <p>Each original fragment must match exactly once, in source order. If two functions need to change together, select both by name, for example <code>free,reserve</code>. The compiler checks the changes together. It preserves the signature and existing contracts and allows additional <code>ensures</code> clauses.</p>
-      <p>The original program must type-check. The edited file and its imports must pass <code>verified-release</code> and contract compatibility checks. Check each caller separately. If a caller uses the helper in its contract, changing the helper’s body can change what the caller promises. Run <code>axiomc diff</code> on the caller as well. Run tests and a mutation audit to catch behavior the contracts leave open.</p>
-    </section>
-
     <section id="diagnostic-examples">
       <h2>Diagnose a failed check</h2>
       <p>Read the first error and find the condition the compiler could not prove. If you see a counterexample, trace those inputs through the function. Check the intended rule before changing the code.</p>
       <details>
         <summary>How do I turn a failed proof into a test?</summary>
         <p>For a failed postcondition, ask the compiler for a test you can keep while you edit the function.</p>
-        <pre><code>axiomc check order.ax --profile=verified-release --format=json --replay-test</code></pre>
+        <pre><code>axiomc check target/overcharge.ax --profile=verified-release --format=json --replay-test</code></pre>
         <p>The check still exits with an error. If <code>replay_test.status</code> is <code>generated</code>, copy the decoded <code>replay_test.source</code> into a working copy of the program. The test checks the original preconditions, calls the function with the solver’s inputs and asserts the original failing clause.</p>
-        <p>On trusted code, run <code>axiomc test order.ax --no-proofs</code> to observe the behavior while the proof is failing. This runs every test in the file. Inspect any failure to see whether the inputs, the call or the final assertion failed. After a repair, run <code>axiomc test order.ax --profile=verified-release</code> to check all inputs covered by the contracts and run the tests.</p>
-        <p>If the test is unavailable, look for <strong>Model inputs</strong>. In this example, pass <code>11495</code> as <code>cost</code> and rebuild the record <code>s</code> with all five fields.</p>
+        <p>On trusted code, run <code>axiomc test target/overcharge.ax --no-proofs</code> to observe the behavior while the proof is failing. This runs every test in the file. Inspect any failure to see whether the inputs, the call or the final assertion failed. After a repair, run <code>axiomc test target/overcharge.ax --profile=verified-release</code> to check all inputs covered by the contracts and run the tests.</p>
+        <p>If the test is unavailable, look for <strong>Model inputs</strong>. For example, in a separate order model, pass <code>11495</code> as <code>cost</code> and rebuild the record <code>s</code> with all five fields.</p>
         <pre><code>{
   "cost": 11495,
   "s": {
@@ -394,27 +349,7 @@ ensures (all_indices(list_len(result.states), k,
     <section id="ci-action">
       <h2>Check pull requests automatically</h2>
       <p>The <a href="https://github.com/dawalama/axiom-lang/blob/main/.github/actions/axiom-verify/action.yml">GitHub Action</a> runs verification and compares contracts with the base branch. Adjust the file paths and coverage threshold for your project.</p>
-      <details><summary>Show the workflow</summary>
-      <div class="copy-wrap">
-        <button class="copy-btn" data-copy="action-code">Copy</button>
-        <pre><code id="action-code"># .github/workflows/axiom-pr.yml
-name: Axiom Verification Gate
-on: [pull_request]
-jobs:
-  verify:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: dawalama/axiom-lang/.github/actions/axiom-verify@main
-        with:
-          files: "src/billing.ax src/policy.ax"
-          base-ref: ${{ github.base_ref }}
-          min-coverage: "90"
-          fail-on-spec-change: "true"</code></pre>
-      </div>
-      </details>
+      <p>For a combined contract, compatibility and mutation check, use the <a href="agents.html#review">review workflow</a>.</p>
     </section>
 
     <section id="selection">
@@ -453,11 +388,11 @@ printf '%s\n' '[[9,2,4],[0,7,7]]' | target/median/target/debug/axiom-runner</cod
 
     <section id="embedding">
       <h2>Call a verified discount function from Rust</h2>
-      <p>The <a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/checkout-evolution/axiom/checkout_v24.ax">checkout library</a> accepts a subtotal of up to 1 billion cents and a discount from 0% to 100%. What happens if a request asks for 101%?</p>
+      <p>Use the same pricing rule. What happens when a customer requests 21% off?</p>
       <p>From the repository root, build the library. The compiler verifies the Axiom source and writes the proof results to <code>target/guide-checkout/axiom.manifest.json</code>.</p>
       <div class="copy-wrap">
         <button class="copy-btn" data-copy="embed-code">Copy command</button>
-        <pre><code id="embed-code">./target/debug/axiomc build benchmarks/checkout-evolution/axiom/checkout_v24.ax \
+        <pre><code id="embed-code">./target/debug/axiomc build examples/discount.ax \
   --profile=verified-release --target=rust-lib --out-dir target/guide-checkout</code></pre>
       </div>
       <p>Run both requests through the generated <code>_checked</code> wrapper. This creates a Rust example inside the build directory.</p>
@@ -465,11 +400,11 @@ printf '%s\n' '[[9,2,4],[0,7,7]]' | target/median/target/debug/axiom-runner</cod
         <button class="copy-btn" data-copy="rust-call">Copy commands</button>
         <pre><code id="rust-call">mkdir -p target/guide-checkout/examples
 cat &gt; target/guide-checkout/examples/discount.rs &lt;&lt;'RS'
-use checkout_v24::apply_pct_discount_checked;
+use discount::discount_checked;
 
 fn main() {
-    for pct in [20, 101] {
-        match apply_pct_discount_checked(10_000, pct) {
+    for pct in [20, 21] {
+        match discount_checked(10_000, pct) {
             Ok(cents) =&gt; println!("{pct}% → {cents} cents"),
             Err(_) =&gt; println!("{pct}% → rejected"),
         }
@@ -479,9 +414,18 @@ RS
 cargo run --quiet --manifest-path target/guide-checkout/Cargo.toml --example discount</code></pre>
       </div>
       <pre><code>20% → 8000 cents
-101% → rejected</code></pre>
-      <p>The proof covers accepted inputs. At runtime the wrapper returns <code>Err(BoundaryErr)</code> for 101%, so your app can reject the request. Calling the plain Rust function directly with that input can panic.</p>
+21% → rejected</code></pre>
+      <p>The proof covers accepted inputs. At runtime the wrapper returns <code>Err(BoundaryErr)</code> for 21%, so your app can reject the request. Calling the plain Rust function directly with that input can panic.</p>
       <p>See how the <a href="https://github.com/dawalama/axiom-lang/tree/main/examples/checkout-app">Rust checkout app</a> adds the crate as a path dependency, or <a href="#ci-action">check contract changes on pull requests</a>.</p>
+    </section>
+
+    <section id="wasm">
+      <h2>Prepare a WebAssembly package</h2>
+      <div class="copy-wrap">
+        <button class="copy-btn" data-copy="wasm-code" aria-live="polite">Copy commands</button>
+        <pre><code id="wasm-code">./target/debug/axiomc build examples/discount.ax --profile=verified-release --target=wasm-pkg --out-dir target/guide-wasm</code></pre>
+      </div>
+      <p>Inspect <code>target/guide-wasm/index.d.ts</code>. The checked function accepts two <code>bigint</code> arguments. Your build still needs to compile the generated Rust crate to WebAssembly and supply JavaScript bindings. Handle errors before displaying a price.</p>
     </section>
 
     <section id="auditing">
@@ -521,7 +465,7 @@ pub fn restock(catalog: Map[U64, Stock], id: U64, units: U64) -&gt; Map[U64, Sto
       <ul>
         <li><a href="dispatch.html#dispatch">Dispatch</a> runs two workers against a verified job policy. <a href="dispatch.html#trace">Inspect the messages</a> and try a different reply, or <a href="https://github.com/dawalama/axiom-lang/tree/main/examples/dispatch">run the Rust host</a> to capture your own trace.</li>
         <li><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/evolution-eval/step1_transfer.ax">Balance transfer</a> proves that the two balances add up to the same total after a transfer.</li>
-        <li><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/checkout-evolution/axiom/checkout_v24.ax">Checkout</a> applies discounts, splits payments and limits refunds.</li>
+        <li><a href="https://github.com/dawalama/axiom-lang/blob/main/examples/discount.ax">Checkout</a> applies discounts, splits payments and limits refunds.</li>
         <li><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/workflow-eval/axiom/workflow_v8.ax">Workflow</a> limits retries and prevents duplicate step completion.</li>
         <li><a href="https://github.com/dawalama/axiom-lang/blob/main/examples/checkout-app/README.md">Rust checkout app</a> calls a generated Axiom library.</li>
         <li><a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/governor-audit/README.md">Governor audit</a> compares rate limits against the Rust library.</li>
