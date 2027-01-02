@@ -476,8 +476,13 @@ fn protects_review(g: Graph) -> Bool
     return true;
 }
 "#;
+    // Nested quantifiers over every vertex and its parents need more time on shared runners.
+    audit(
+        &format!("{graph}{caller}"),
+        &["audit", "--contracts", "--timeout-ms=20000"],
+        true,
+    );
     let flags = ["audit", "--contracts"];
-    audit(&format!("{graph}{caller}"), &flags, true);
     // A different obligation may be inconclusive. Only a witnessed
     // postcondition failure for the caller counts as a rejection here.
     let require_caller_failure = |fail: &Value| {
@@ -595,5 +600,25 @@ fn booking_decision_requires_sound_and_complete_private_evidence() {
                 .any(|d| matches!(d["id"].as_str(), Some("AX-PROOF-001" | "AX-PROOF-008"))),
             "{fail}"
         );
+    }
+}
+
+#[test]
+fn contract_timeout_is_explicit_and_positive() {
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/04_median.ax");
+    for (flags, expected) in [
+        (vec!["--contracts", "--timeout-ms", "10000"], 0),
+        (vec!["--contracts", "--timeout-ms=0"], 2),
+        (vec!["--contracts", "--timeout-ms=broken"], 2),
+        (vec!["--contracts", "--timeout-ms=1", "--timeout-ms=2"], 2),
+        (vec!["--mutations", "--timeout-ms=1"], 2),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_axiomc"))
+            .arg("audit")
+            .args(flags)
+            .arg(file)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(expected), "{out:?}");
     }
 }

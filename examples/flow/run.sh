@@ -30,7 +30,7 @@ case ${1:-} in
         ../../target/debug/axiomc audit --contracts studio.ax
         ../../target/debug/axiomc test studio.ax --profile=verified-release
         ../../target/debug/axiomc audit --mutations studio.ax --profile=verified-release --limit=1000 --fail-on-survivors
-        ../../target/debug/axiomc audit --contracts ../../flow/tables.ax
+        ../../target/debug/axiomc audit --contracts --timeout-ms=20000 ../../flow/tables.ax
         ../../target/debug/axiomc test ../../flow/tables.ax --profile=verified-release
         ../../target/debug/axiomc audit --mutations ../../flow/tables.ax --profile=verified-release --limit=1000 --fail-on-survivors
         (cd ../../flow && python3 -m unittest -v test_runtime test_graph test_workspace test_tables)

@@ -53,7 +53,7 @@ Usage:
   axiomc build <file> [--profile=dev|verified-release] [--compat-base <old.ax>] [--target=native|wasm|rust-lib|wasm-pkg|runner] [--entry FUNCTION] [--out-dir DIR] [--skip-proofs] [--prove-overflow]
   axiomc run <file>
   axiomc test <file> [--profile=dev|verified-release] [--format=agent|json|human] [--no-proofs]
-  axiomc audit --contracts <file.ax> [--unique=FUNCTION] [--format=agent|json|human]
+  axiomc audit --contracts <file.ax> [--unique=FUNCTION] [--timeout-ms N] [--format=agent|json|human]
   axiomc audit --mutations <file.ax> [--swap-args] [--explain-survivors] [--profile=dev|verified-release] [--limit N] [--min-coverage=PCT] [--fail-on-survivors] [--format=agent|json|human]
   axiomc viz <file.ax> [--compat-base <old.ax>] [--out <path>] [--format=html|json] [--otel-schema] [--metrics <otel.json>] [--profile=dev|verified-release] [--no-proofs] [--timeout-ms N] [--title TITLE]
   axiomc --version
@@ -2920,6 +2920,7 @@ fn mutations_for(
 
 fn cmd_audit(args: &[String]) -> i32 {
     let mut contracts = false;
+    let mut contract_timeout = None;
     let mut unique = None;
     let mut limited = false;
     let mut swap_args = false;
@@ -2937,6 +2938,19 @@ fn cmd_audit(args: &[String]) -> i32 {
         let a = &args[i];
         if a == "--contracts" {
             contracts = true;
+        } else if a == "--timeout-ms" || a.starts_with("--timeout-ms=") {
+            let value = a.strip_prefix("--timeout-ms=").or_else(|| {
+                i += 1;
+                args.get(i).map(String::as_str)
+            });
+            let Some(ms) = value.and_then(|v| v.parse::<std::num::NonZeroU32>().ok()) else {
+                eprintln!("expected a positive solver timeout in milliseconds");
+                return 2;
+            };
+            if contract_timeout.replace(u64::from(ms.get())).is_some() {
+                eprintln!("expected one solver timeout");
+                return 2;
+            }
         } else if let Some(name) = a.strip_prefix("--unique=") {
             if name.is_empty() || unique.replace(name).is_some() {
                 eprintln!("expected one function name");
@@ -3001,7 +3015,7 @@ fn cmd_audit(args: &[String]) -> i32 {
                 || limited
                 || min_coverage.is_some()
                 || fail_on_survivors))
-        || (mutations && unique.is_some())
+        || (mutations && (unique.is_some() || contract_timeout.is_some()))
     {
         eprintln!("choose --contracts [--unique=FUNCTION] with verified-release or --mutations with mutation options");
         return 2;
@@ -3035,7 +3049,15 @@ fn cmd_audit(args: &[String]) -> i32 {
     let strict = profile == "verified-release";
     if contracts {
         let mode = axiom_smt::ProofMode::Contracts { unique };
-        let outcome = check_program_with_proofs(&program, &file, false, 5000, true, true, mode);
+        let outcome = check_program_with_proofs(
+            &program,
+            &file,
+            false,
+            contract_timeout.unwrap_or(5000),
+            true,
+            true,
+            mode,
+        );
         emit(
             &outcome,
             &file,
