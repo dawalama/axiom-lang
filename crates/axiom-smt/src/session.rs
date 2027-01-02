@@ -10,6 +10,12 @@ pub(super) struct Z3Session {
     stdout: BufReader<ChildStdout>,
 }
 
+#[derive(Clone, Copy)]
+enum Tactic {
+    Default,
+    Simplify,
+}
+
 enum Search<'a> {
     Quick,
     Full(Option<&'a str>),
@@ -165,17 +171,8 @@ impl Z3Session {
         let Some(path) = super::finite::restrict(path) else {
             return Ok(("unknown".into(), None));
         };
-        let mut fresh = Self::spawn(timeout_ms.min(500))?;
-        let result = fresh.solve_observed(
-            &format!(
-                "(push 1)\n{}\n(assert (and true {}))\n(assert (not {}))\n(check-sat)\n",
-                decls.join("\n"),
-                path.assumptions.join(" "),
-                path.goal
-            ),
-            &path.conjuncts,
-            observe,
-        )?;
+        let result =
+            Self::check_isolated(timeout_ms.min(500), Tactic::Default, decls, &path, observe)?;
         if result.0.lines().next().map(str::trim) == Some("sat") {
             Ok(result)
         } else {
@@ -185,14 +182,21 @@ impl Z3Session {
 
     fn check_isolated(
         timeout_ms: u64,
+        tactic: Tactic,
         decls: &[String],
         path: &super::Obligation,
         observe: impl FnOnce(&mut Self) -> Result<(), String>,
     ) -> Result<(String, Option<usize>), String> {
+        let check = match tactic {
+            Tactic::Default => "(check-sat)",
+            Tactic::Simplify => "(check-sat-using (then simplify solve-eqs smt))",
+        };
         Self::spawn(timeout_ms)?.solve_observed(
             &format!(
-                "(push 1)\n{}\n(assert (and true {}))\n(assert (not {}))\n(check-sat-using (then simplify solve-eqs smt))\n",
-                decls.join("\n"), path.assumptions.join(" "), path.goal
+                "(push 1)\n{}\n(assert (and true {}))\n(assert (not {}))\n{check}\n",
+                decls.join("\n"),
+                path.assumptions.join(" "),
+                path.goal
             ),
             &path.conjuncts,
             observe,
@@ -238,19 +242,31 @@ impl Z3Session {
         // Incremental instantiations can hinder proofs about several related
         // lists. Simplify equalities in a clean solver with the *original*
         // path, including every assumption and no finite range constraints.
-        let isolated = Self::check_isolated(self.timeout_ms.min(1000), decls, path, &mut observe)?;
+        let isolated = Self::check_isolated(
+            self.timeout_ms.min(1000),
+            Tactic::Simplify,
+            decls,
+            path,
+            &mut observe,
+        )?;
         if isolated.0.trim() != "unknown" {
             return Ok(isolated);
         }
         // The first attempt popped just the goal, leaving this path active.
-        self.check_path(
+        let full = self.check_path(
             None,
             (&path.assumptions, &path.assumptions),
             &path.goal,
             &path.conjuncts,
             Search::Full(witness),
-            observe,
-        )
+            &mut observe,
+        )?;
+        if full.0.trim() != "unknown" {
+            return Ok(full);
+        }
+        // Retry the unrestricted formula once with the normal tactic and no
+        // accumulated quantifier instantiations. Propagate unknown and errors.
+        Self::check_isolated(self.timeout_ms, Tactic::Default, decls, path, observe)
     }
 
     // Scope declarations once per function. Each path assumption owns a frame,
@@ -354,19 +370,23 @@ mod tests {
             node: 0, span: Default::default(), expected: String::new(),
             fix: String::new(), returned_helper: None, conjuncts: vec![],
         };
-        let mut seen = vec![];
-        let failed = Z3Session::check_isolated(1000, &decls, &path, |s| {
-            seen = s.values(&["n".into()])?;
-            Ok(())
-        })
-        .unwrap();
-        assert_eq!(failed.0.lines().next(), Some("sat"));
-        assert_eq!(seen, vec![serde_json::json!(100)]);
-        path.assumptions = vec!["(= n 99)".into()];
-        let proved =
-            Z3Session::check_isolated(1000, &decls, &path, |_| panic!("unexpected counterexample"))
-                .unwrap();
-        assert_eq!(proved.0.trim(), "unsat");
+        for tactic in [Tactic::Default, Tactic::Simplify] {
+            let mut seen = vec![];
+            path.assumptions = vec!["(= n 100)".into()];
+            let failed = Z3Session::check_isolated(1000, tactic, &decls, &path, |s| {
+                seen = s.values(&["n".into()])?;
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(failed.0.lines().next(), Some("sat"));
+            assert_eq!(seen, vec![serde_json::json!(100)]);
+            path.assumptions = vec!["(= n 99)".into()];
+            let proved = Z3Session::check_isolated(1000, tactic, &decls, &path, |_| {
+                panic!("unexpected counterexample")
+            })
+            .unwrap();
+            assert_eq!(proved.0.trim(), "unsat");
+        }
     }
 
     #[test]
