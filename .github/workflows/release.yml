@@ -1,0 +1,88 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.12.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            archive: axiomc-x86_64-linux.tar.gz
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            archive: axiomc-aarch64-linux.tar.gz
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            archive: axiomc-x86_64-darwin.tar.gz
+          - os: macos-15
+            target: aarch64-apple-darwin
+            archive: axiomc-aarch64-darwin.tar.gz
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Build axiomc
+        run: cargo build --release --locked -p axiom-cli --target ${{ matrix.target }}
+      - name: Package archive
+        run: |
+          mkdir -p dist/stage
+          cp "target/${{ matrix.target }}/release/axiomc" dist/stage/axiomc
+          chmod +x dist/stage/axiomc
+          cp LICENSE README.md dist/stage/
+          tar -czf "dist/${{ matrix.archive }}" -C dist/stage axiomc LICENSE README.md
+          (cd dist && shasum -a 256 "${{ matrix.archive }}" > "${{ matrix.archive }}.sha256")
+      - name: Check the packaged compiler and installer
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: sh scripts/test-install.sh "dist/${{ matrix.archive }}" "$RELEASE_TAG"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.archive }}
+          path: dist/${{ matrix.archive }}*
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Combine checksums
+        run: |
+          cd dist
+          cat *.sha256 > SHA256SUMS.txt
+          test "$(wc -l < SHA256SUMS.txt)" -eq 4
+          sha256sum -c SHA256SUMS.txt
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          files: |
+            dist/axiomc-*.tar.gz
+            dist/SHA256SUMS.txt
