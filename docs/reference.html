@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Language reference — Axiom v0.12.0</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <div class="nav-inner">
+      <a class="brand" href="index.html">
+        <span class="brand-badge">Ax</span>
+        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.12.0</span></span>
+      </a>
+      <nav>
+        <a href="index.html">Overview</a>
+        <a href="guide.html">Quickstart</a>
+        <a href="agents.html">Agent workflow</a>
+        <a href="adopt.html">Integration</a>
+        <a href="reference.html" class="active" aria-current="page">Reference</a>
+        <a href="benchmarks.html">Benchmarks &amp; audits</a>
+        <a href="roadmap.html">Limits</a>
+        <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener" class="gh-link">GitHub &nearr;</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="reference">
+    <h1>Language reference</h1>
+    <p class="lead">Find syntax, builtins, CLI commands and diagnostics. For coding agents, use the <a href="llms.txt">plain-text reference</a>.</p>
+    <div id="search-box" hidden>
+      <label for="reference-search">Search the reference</label>
+      <input id="reference-search" type="search" placeholder="Try list_get, --unique or AX-COMPAT-005" autocomplete="off" />
+      <span id="matches-count" role="status"></span>
+    </div>
+    <div class="reference-layout">
+      <aside aria-label="Reference sections">
+        <a href="#behavior">Specifying behavior</a>
+        <a href="#syntax">Syntax</a>
+        <a href="#types">Types and refinements</a>
+        <a href="#contracts">Contracts and capabilities</a>
+        <a href="#builtins">Builtin functions</a>
+        <a href="#commands">CLI commands</a>
+        <a href="#diagnostics">Diagnostic codes</a>
+        <a href="#governance">Agent approval</a>
+      </aside>
+      <div id="entries">
+        <!-- Generated from docs/llms.txt by scripts/render-reference.py -->
+        <section id="behavior"><h2>Expressing behavior</h2>
+        <p>Start from the caller’s requirements. Use <code>requires</code> for the valid input domain and
+<code>ensures</code> for the observable outcome. For each allowed input, ask whether two different
+answers could satisfy the contract. If only one should be valid, specify what selects it.
+For a state change, include what stays unchanged. For a fallible operation, specify
+when it succeeds and what each outcome contains. Parameter names in <code>ensures</code> refer
+to the values supplied by the caller, even after reassignment in the body.</p>
+        <p>Keep search evidence private when callers only need a decision. In examples/booking.ax,
+conflict(xs, i) returns a real conflicting index below i or proves that none exists
+when it returns i. The public reserve contract states the rule over the input batch
+independently of conflict. Use audit --contracts to check that the caller can rely
+on the helper guarantees alone. The index is an ordinary runtime value.</p>
+        </section>
+        <section id="syntax"><h2>Syntax</h2>
+        <p>In a parameter list, <code>cap log: Logger</code> declares a capability. The marker
+<code>cap</code> is contextual. <code>cap: U64</code> declares an ordinary value named <code>cap</code>.</p>
+        <p>In type position, <code>own[r] T</code> and <code>borrow[r] T</code> refer to region <code>r</code>. The words
+<code>own</code> and <code>borrow</code> are also valid local names outside those qualifiers.</p>
+        <p>Give function parameters and results explicit types. A local can infer its type from its initializer, as in <code>let n = list_len(xs);</code> or <code>let first = list_get(xs, 0);</code>. Annotate bare integers, empty collections, <code>None</code>, <code>Ok</code> and <code>Err</code> when the type is ambiguous. Later uses do not determine the type. Reassign directly, as in <code>let i: U64 = 0; i = 1;</code>. There is no <code>let mut</code>.</p>
+        <p>In block bodies, explicitly return a value on every path (use <code>return ();</code> for <code>Unit</code>). For a pure Boolean or integer function, use <code>fn name(x: U64) -&gt; Bool = x &lt; 10;</code> or <code>fn twice(x: U64) -&gt; U64 requires (x &lt;= 100) = x * 2;</code>.</p>
+        <p>Parenthesize all conditions. Use <code>not (A) or (B)</code> for implication.<br>• <code>match (value) { Some(x) =&gt; { return x; }, None =&gt; { return 0; } }</code><br>• As a statement, <code>if (cond) { return x; } else { return y; }</code>.<br>• As a value, <code>let n: U64 = if (enabled) { 1 } else { 0 };</code>. Each branch contains a single expression without a semicolon. Supply an <code>else</code>. Both values must be Bool or the same integer type. Only the selected branch evaluates. Use this form in predicates and contracts too, for example <code>ensures (result == (if (enabled) { 1 } else { 0 }))</code>.<br>• <code>while (cond) invariant (inv) decreases (metric) { ... }</code></p>
+        <p>Forbidden constructs: no <code>null</code>, no ternary <code>?:</code>, no <code>++</code>/<code>--</code>, no variable shadowing,
+   no method calls (<code>x.len()</code> is invalid; use builtins like <code>utf8_len(s)</code>, <code>list_len(xs)</code>).</p>
+        <p>Error propagation: use <code>?</code> for <code>Result[T, E]</code> and <code>Option[T]</code>.</p>
+        <p>Exhaustive <code>match</code>: every <code>match</code> on <code>Option</code>, <code>Result</code>, <code>Bool</code>, or <code>enum</code> must cover all variants.
+   Trailing commas after block-bodied match arms are optional.</p>
+        <p>Unary minus <code>-</code> is only valid on signed types (<code>I64</code>, <code>F64</code>); rejected on <code>U8</code>/<code>U32</code>/<code>U64</code>.</p>
+        <p><code>F64</code> is uninterpreted in SMT and forbidden inside <code>requires</code>/<code>ensures</code>/<code>invariant</code>/<code>where</code>.</p>
+        <p>No recursive call graphs (<code>AX-PROOF-010</code>); use bounded <code>while</code> loops with <code>invariant</code> + <code>decreases</code>.
+   The metric must be non-negative. It must strictly decrease on every path that finishes the body while the condition is still true. A path that makes the condition false, and a <code>break</code>, do not have to decrease it. A <code>continue</code> does.</p>
+        <h3>Transitions on two integers</h3>
+        <p>For a state machine, write one row per accepted (event, state) pair. Keep a
+default for everything else. For example, event 7 advances two states differently.</p>
+        <pre><code>let next: U64 = state;
+match (event, state) {
+    (7, 1) =&gt; { next = 2; },
+    (7, 3) =&gt; { next = 4; },
+    _ =&gt; {}
+}</code></pre>
+        <p>Use two distinct integer variable names and 1 to 32 unique pairs of nonnegative
+integer literals. The final <code>_ =&gt; { ... }</code> is mandatory. No partial wildcards,
+ranges or calls in the header. Only the matching block runs. A fallback can
+still hide an omitted transition, so specify the required outcomes in <code>ensures</code>.
+The AST shows nested <code>if</code> statements. Patch source literals and arm bodies
+directly. Generated guards have no editable source span.</p>
+        </section>
+        <section id="types"><h2>Types, Refinements, Structs &amp; Enums</h2>
+        <p>Primitives: <code>U8</code>, <code>U32</code>, <code>U64</code>, <code>I64</code>, <code>F64</code>, <code>Bool</code>, <code>Str</code>, <code>Bytes</code>, <code>Unit</code>.</p>
+        <p>Collections: <code>List[T]</code>, <code>Map[K, V]</code>, <code>Option[T]</code> (<code>Some(v)</code>, <code>None</code>), <code>Result[T, E]</code> (<code>Ok(v)</code>, <code>Err(e)</code>).</p>
+        <p>Refinement types:
+  <code>type Percentage = U64 where (self &lt;= 100);</code>
+  <code>type Title = Str where (utf8_len(self) &gt;= 1 and utf8_len(self) &lt;= 200);</code></p>
+        <p>Structs with invariants &amp; JSON boundary parsers:</p>
+        <pre><code>@boundary(json)
+struct Order {
+    unit_price: U64,
+    qty: U64,
+} invariant (self.qty &gt;= 1 and self.unit_price &lt;= 1000000000 and self.qty &lt;= 10000)
+// Order_parse_json(raw: Bytes) -&gt; Result[Order, Str]
+// Order_to_json(value: Order) -&gt; Str</code></pre>
+        <p>A JSON boundary generates both directions. Rust hosts can use Order::parse_json_value(&amp;value) and order.to_json_value(). Use scalar fields, Bytes, nested @boundary(json) records, List[T] and Option[T]. Missing or null optional fields decode to None. All records require an object. Extra keys are ignored. AX-TYPE-017 identifies an unsupported field, including maps, results, enums, records without @boundary(json) and adjacent options that would collapse to null. A proof of the typed result does not cover serialization. Exercise round trips in @test functions. See examples/flow/studio.ax for a typed response with a list of nested records.</p>
+        <p>Enums:</p>
+        <pre><code>enum State { Pending, Running, Done, Failed }</code></pre>
+        <p>For sequence reduction, import <code>../lib/reduce.ax</code> from examples/. <code>without_span(ids, first, end)</code> removes [first, end) from List[U64] with first &lt;= end &lt;= list_len(ids). It preserves the order of all remaining IDs. The caller must replay the reduced input to check whether the failure persists.</p>
+        <p>Multi-file imports: <code>import "types.ax";</code></p>
+        <h3>Source library: ranked selection</h3>
+        <p>From a file in examples/, use <code>import "../lib/rank.ax";</code> before declarations. Adjust the path relative to the caller. This is a source file, not a builtin. Imported names share scope.</p>
+        <p><code>rank_empty(fallback: U64) -&gt; Ranked</code> starts with eligible=false and index=fallback.</p>
+        <p><code>rank_offer(current: Ranked, eligible: Bool, primary: RankKey, secondary: RankKey, index: U64) -&gt; Ranked</code> considers eligible candidates. Construct each key with <code>highest(value)</code> or <code>lowest(value)</code> for a U64. Compare primary first, then secondary, then smaller index. Returned .index equals current.index or index. When scanning n items with fallback n, maintain <code>invariant (best.index &lt;= n)</code>.</p>
+        <p><code>rank_select(current: Ranked, candidate: Ranked) -&gt; Ranked</code> combines two choices under the same ordering. Keep the left entry if both are ineligible or tie on every key.</p>
+        <p>For lowest fee then highest reliability, write <code>rank_offer(best, eligible, lowest(fee), highest(reliability), i)</code>. State the desired order independently in the caller's ensures. See examples/selection.ax.</p>
+        </section>
+        <section id="contracts"><h2>Contracts &amp; Capabilities</h2>
+        <p>Pure by default: a function with no <code>cap</code> parameter cannot perform I/O or call impure functions.</p>
+        <p>Declared capabilities:<br>• <code>cap log: Logger</code> -&gt; <code>log(s)</code>, <code>log_warn(s)</code><br>• <code>cap clock: Clock</code> -&gt; <code>clock_now()</code><br>• <code>cap fs_r: FsRead</code> -&gt; <code>fs_read(path)</code><br>• <code>cap fs_w: FsWrite</code> -&gt; <code>fs_write(path, data)</code><br>• <code>cap rng: Random</code> -&gt; <code>random_u64()</code></p>
+        <p>All contract expressions, type predicates, invariants and decreases metrics must be pure.</p>
+        <p>Use <code>pub fn</code> for library entry points. Rust guards validate nested arguments and preconditions.</p>
+        <p>Share a pure expression between code and contracts with <code>fn ... -&gt; T = expression;</code>. T must be Bool, U8, U32, U64 or I64. Use <code>and</code>, <code>or</code>, <code>not</code> for Boolean logic.</p>
+        <pre><code>fn smaller(x: U64, y: U64) -&gt; U64 = if (x &lt;= y) { x } else { y };
+fn in_range(x: U64, lo: U64, hi: U64) -&gt; Bool = lo &lt;= x and x &lt;= hi;
+fn available(x: U64, open: Bool) -&gt; Bool = open and in_range(x, 1, 10);</code></pre>
+        <p>The compiler derives <code>ensures (result == (expression))</code> and returns the same expression.
+  Use a non-test function with value parameters only. Reserve <code>result</code> for postconditions. Put any <code>requires</code>
+  and additional <code>ensures</code> before <code>=</code>. Each caller must prove the preconditions.</p>
+        <p>Function contracts:</p>
+        <pre><code>fn withdraw(balance: U64, amount: U64) -&gt; U64
+    requires (amount &lt;= balance)
+    ensures (result == balance - amount)
+{
+    return balance - amount;
+}</code></pre>
+        <p>Result/Option helpers in specs: <code>is_ok(r)</code>, <code>is_err(r)</code>, <code>unwrap_ok(r)</code>, <code>is_some(o)</code>, <code>is_none(o)</code>, <code>unwrap_some(o)</code>.</p>
+        <p>Prove <code>is_ok(r)</code> or <code>is_some(o)</code> before extraction, including in specifications.</p>
+        <p>Assertions require proof except in private runtime tests. Only the test runner calls tests.</p>
+        <p>Unit tests: <code>@test fn test_name() -&gt; Unit { assert(expr); return (); }</code></p>
+        </section>
+        <section id="builtins"><h2>Builtin Functions</h2>
+        <p>Strings &amp; Bytes: <code>utf8_len(s: Str) -&gt; U64</code>, <code>int_to_str(n: I64) -&gt; Str</code>, <code>u64_to_str(n: U64) -&gt; Str</code>,
+  <code>bytes_len(b: Bytes) -&gt; U64</code>, <code>bytes_get(b: Bytes, i: U64) -&gt; Option[U8]</code>, <code>bytes_slice(b: Bytes, start: U64, end: U64) -&gt; Option[Bytes]</code>,
+  <code>parse_u64_bytes(b: Bytes) -&gt; Result[U64, Str]</code>. Compare strings with <code>a == b</code> or <code>a != b</code>.</p>
+        <p>Lists and maps have value semantics. When building a collection in a loop, use
+  <code>xs = list_push(xs, item);</code> or <code>m = map_insert(m, key, item);</code>. The Rust backend
+  reuses the local collection for these updates. Previously saved values stay unchanged.</p>
+        <p>Lists: <code>list_new() -&gt; List[T]</code>, <code>list_push(xs: List[T], v: T) -&gt; List[T]</code>,
+  <code>list_get(xs: List[T], i: U64) -&gt; Option[T]</code>, <code>list_len(xs: List[T]) -&gt; U64</code>. Empty lists have length zero.
+  A push preserves prior items and appends at the old length when growth fits U64. Out-of-range lookup returns <code>None</code>.
+  <code>list_remove_at(xs: List[T], i: U64) -&gt; List[T]</code> removes one item at zero-based index i, preserving the order of all other items. An out-of-range index leaves the list unchanged.
+  For List[U64], use xs[i] when i &lt; list_len(xs) is provable. Otherwise use list_get and handle None. The verifier relates xs[i] to unwrap_some(list_get(xs, i)).
+  <code>list_prefix_lt(xs: List[U64], end: U64, bound: U64) -&gt; Bool</code> means end &lt;= list_len(xs) and every xs[j] with j &lt; end is strictly below bound.
+  <code>list_prefix_le(xs: List[U64], end: U64, bound: U64) -&gt; Bool</code> uses &lt;= bound. Both accept end == 0 and reject end &gt; list_len(xs). No sortedness assumption.
+  For the first position at or above key, use <code>ensures (list_prefix_lt(xs, result, key))</code> then <code>ensures (result == list_len(xs) or xs[result] &gt;= key)</code>. Maintain <code>invariant (list_prefix_lt(xs, i, key))</code> when scanning from zero. See examples/lower_bound.ax.
+  For a maximum, <code>list_prefix_le(xs, list_len(xs), best)</code> proves an upper bound. Also prove best equals an input reading for nonempty xs. Prefix predicates scan up to end items in executable expressions. In contracts and invariants they add no runtime traversal.
+  <code>all_indices(end, j, predicate)</code> returns Bool. It is true iff predicate holds for every U64 j in [0, end). True for end == 0. Use a fresh identifier j scoped to predicate. It cannot shadow an existing binding or use result or self. end is U64 and predicate is Bool.
+  Both expressions support U64 and Bool literals, variables, scalar fields of named values, comparisons, and/or/not, if expressions, list_len and indexed reads of List[U64] or List[Bool]. The list can be a variable or a direct field of a named record, including result.states. For a list of records, read a direct U64 or Bool field such as rows[j].enabled or g.nodes[j].state. The list source and the index must also satisfy these restrictions. For example, <code>ensures (all_indices(list_len(result.states), k, result.states[k] &lt;= 6))</code> lets a caller use that bound at every valid index. The predicate supports U64 addition and subtraction. Every evaluated intermediate must fit U64, even in specifications. Guard offsets, e.g. <code>all_indices(list_len(xs), j, j == 0 or xs[j - 1] &lt;= xs[j])</code>. No multiplication, division, remainder or user calls. Prove bounds for every evaluated read. Use short-circuit guards where needed.
+  Nested all_indices may refer to outer indices. Use distinct binders. A list field of an indexed record may supply the inner length and elements, e.g. <code>all_indices(list_len(nodes), i, all_indices(list_len(nodes[i].parents), j, nodes[i].parents[j] &lt; i))</code>. Both bounds and predicates require checked U64 arithmetic. An empty inner list satisfies its own predicate. State nonemptiness separately when required.
+  For equal-length lists, use <code>ensures (result == all_indices(list_len(xs), j, xs[j] &lt;= limits[j]))</code> and <code>invariant (all_indices(i, j, xs[j] &lt;= limits[j]))</code> over the checked prefix. See examples/limits.ax. Executable all_indices stops at the first false predicate. Contracts and invariants add no runtime scan. If a quantified query stalls, the verifier can search for a counterexample by enumerating short ranges under explicit size constraints. Only a counterexample can resolve the query this way. Proofs cover the unrestricted ranges. Unresolved queries are inconclusive.</p>
+        <p>Maps (SMT array theory): <code>map_new() -&gt; Map[K, V]</code>, <code>map_insert(m: Map[K, V], k: K, v: V) -&gt; Map[K, V]</code>,
+  <code>map_get(m: Map[K, V], k: K) -&gt; Option[V]</code>, <code>map_contains(m: Map[K, V], k: K) -&gt; Bool</code>,
+  <code>map_remove(m: Map[K, V], k: K) -&gt; Map[K, V]</code>, <code>map_len(m: Map[K, V]) -&gt; U64</code>.
+  For a struct with only Bool, U8, U32, U64, I64, Str or Bytes fields, use
+  <code>ensures (map_get(result, key) == Some(item))</code> to require presence and equality of every field.
+  <code>map_contains</code> alone checks only presence. Use <code>ensures (result == map_insert(m, key, item))</code>
+  to require the entire update, including preservation of other keys. See examples/05_stock.ax.
+  For nested payloads, check presence and the specific fields explicitly.</p>
+        <p>Integer conversions:<br>• Infallible widening: <code>u8_to_u32</code>, <code>u8_to_u64</code>, <code>u8_to_i64</code>, <code>u32_to_u64</code>, <code>u32_to_i64</code>.<br>• Checked narrowing/signedness (return <code>Option[Target]</code>): <code>u64_to_i64</code>, <code>i64_to_u64</code>, <code>u64_to_u32</code>, <code>u64_to_u8</code>, <code>u32_to_u8</code>, <code>i64_to_u32</code>, <code>i64_to_u8</code>.</p>
+        <p>Assertions: <code>assert(cond: Bool) -&gt; Unit</code>.</p>
+        </section>
+        <section id="commands"><h2>CLI Commands &amp; Agent Workflow</h2>
+        <p>All proof runs require Z3. In dev, <code>--no-proofs</code> explicitly skips SMT verification.</p>
+        <p>Preview mechanical edits with <code>axiomc fix file.ax --format=json</code>. The fixer can close
+  generic types with <code>]</code>, remove trailing semicolons after control blocks, loop clauses,
+  <code>requires</code> or <code>ensures</code>, remove <code>mut</code> from a binding, and expand a standalone
+  increment. It translates
+  <code>!</code>, <code>&amp;&amp;</code> and <code>||</code> to <code>not</code>, <code>and</code> and <code>or</code>. In repair mode, <code>A ==&gt; B</code> and <code>A implies B</code> become
+  <code>not (A) or B</code>. Implication binds more loosely than <code>or</code> and groups from the right.
+  Lowercase primitive type names such as <code>bool</code> are capitalized in type positions
+  unless the file imports declarations or defines that name. The fixer leaves the file
+  alone unless you pass <code>--in-place</code>. If syntax errors remain, it rejects the edits.
+  Status <code>parsed</code> means syntax only. Check the edited source under verified-release.</p>
+        <p>check, test, audit, review, check-compat and diff default to structured JSON reports. --format=agent selects the default. --format=human opts into text. Only check samples diagnostics. --format=json requests full reports. Check exit status before consuming results. Usage errors and tool failures can write to stderr without a report.</p>
+        <p>Start a project with <code>axiomc init my-rules --template rust-lib</code>. Choose cli (default),
+  rust-lib or wasm-pkg. This creates rules.ax, README.md and AGENTS.md. Existing files
+  block initialization unless you explicitly pass --force to overwrite them.</p>
+        <p>For a short repair cycle, use <code>axiomc check file.ax --profile=verified-release</code>.
+  Read the first failing location and goal. Check guards, loop invariants and callee guarantees.
+  The report includes counts for all diagnostics, at most two examples and at most eight small
+  model bindings per example. Use <code>--format=json</code> for complete diagnostics and CI.
+  Both formats list <code>public_without_ensures</code> after parsing. A helper's contract does not
+  specify the public wrapper's result. An empty list alone does not prove specification adequacy.</p>
+        <p>Fast dev verification (JSON):
+  <code>axiomc check file.ax --format=json</code></p>
+        <p>Strict release verification (overflow + termination + fail-closed Z3):
+  <code>axiomc check file.ax --profile=verified-release --format=json</code></p>
+        <p>Visualize calls, contracts, capabilities and enum references offline. HTML includes source.
+  <code>axiomc viz file.ax --profile=verified-release --out flow.html</code>
+  <code>axiomc viz file.ax --format=json --out graph.json</code>
+  Graph JSON includes flow, states, otel and summary. Require exit 0 and summary.status == "verified" for a verified graph. Check summary.profile separately. "error" exits 1 and can still write a diagram. "skipped" means dev --no-proofs and carries no proof evidence. Enum references are inferred from postconditions, not a reachability proof. Use axiomc check for the verification gate.
+  <code>axiomc viz file.ax --otel-schema --out otel-schema.json</code> writes the axiom-otel/v1 metric description instead of a graph.
+  <code>axiomc viz file.ax --metrics snapshot.json --out measured.html</code> overlays a local snapshot, e.g. {"functions":{"f":{"calls":5,"errors":0,"p95_ms":0.5}},"edges":{"fn:f-&gt;fn:g":2}}. No telemetry is collected. Do not combine --metrics and --otel-schema.</p>
+        <p>Standalone verified function, one source without imports, public pure entry with ensures, U8/U32/U64/I64/Bool/Str/List values:
+  <code>axiomc build file.ax --target=runner --entry=FUNCTION --profile=verified-release --out-dir pkg</code>
+  After build exit 0, <code>pkg/target/debug/axiom-runner --describe</code> prints the manifest including runner.contract. Pass a JSON array of positional argument arrays on stdin, one batch per process. Preserve integer precision. Require exit 0, protocol "axiom.batch.v1", expected entry and sha256, and one result per row in results. Failure rejects the batch. error.row and error.argument are one-based when present.</p>
+        <p>Build a Rust crate. The wasm-pkg scaffold includes TypeScript declarations and requires separate Wasm compilation and bindings.
+  <code>axiomc build file.ax --profile=verified-release --target=rust-lib --out-dir ./pkg</code>
+  <code>axiomc build file.ax --profile=verified-release --target=wasm-pkg --out-dir ./pkg</code></p>
+        <p>On a failed proof, check <code>diagnostics[i].counterexample_inputs</code> for named entry arguments in JSON or agent output. The verifier observes the same failing model before leaving the solver scope. A complete example requires at least one argument and only direct Bool/U8/U32/U64/I64 values, nonempty records of these scalars without invariants, or lists of these scalars. Lists use JSON arrays in entry order. The diagnostic limit is 32 elements total across list arguments. Oversized lists, unavailable projections, unsupported types and out-of-range values suppress the whole input object. Never infer a prefix or an empty map. Use lossless integer parsing. The full JSON retains <code>solver_counterexample</code>. Replay the arguments before concluding the implementation fails at runtime, especially with abstract callee contracts or loop invariants.</p>
+        <p>To request one regression test, use <code>axiomc check file.ax --profile=verified-release --replay-test</code> (also accepts --format=json). The verdict and exit code are unchanged. Top-level replay_test.status is "generated" or "unavailable". For a supported AX-PROOF-001 with complete inputs, replay_test.source contains a type-checked @test for replay_test.function and ast_node_id. It checks the original requires clauses and the full affected ensures clause. Keep the decoded source unchanged across body edits. Helpers still resolve against the program under test.
+  Append the test to a working copy. On trusted code only, <code>axiomc test file.ax --no-proofs</code> runs all tests without proof checks. Generated tests report replay_test.runtime="not_run". Inspect setup failures and call failures separately from a failed final assertion. A passing replay covers one input. Always rerun verified-release.</p>
+        <p>Run <code>@test</code> functions:
+  <code>axiomc test file.ax --profile=verified-release</code></p>
+        <p>Combined review: <code>axiomc review head.ax --base approved.ax [--unique=FUNCTION] [--explain-survivors] [--format=json]</code>. Use a trusted baseline. Requires verified-release, compatibility, modular contract verification and a mutation audit with argument swaps. Uniqueness runs only if requested and has the same limits as audit --contracts. Tests run separately. Require exit 0, status "ok" and passed=true for verification, compatibility, contracts and mutations. A null stage did not finish. Require compatibility.comparison_complete=true and compatibility.spec_approval_required=false. Any survivors, inconclusive or skipped sites (limit 1000), or zero total sites fail review. Inspect mutations.specified_without_mutants for individual functions without sites.</p>
+        <p>Visual comparison: <code>axiomc viz head.ax --compat-base approved.ax --profile=verified-release --out review.html</code>. A failed comparison can emit a diagnostic diagram with nonzero exit. Check the exit code. Cannot combine baseline with --no-proofs or --otel-schema.</p>
+        <p>Semantic PR diff (contract preservation + capability escalation + approval gate):
+  <code>axiomc diff base.ax head.ax --format=json</code>
+  Use the last reviewed specification as the baseline. Require <code>comparison_complete: true</code> and a matching exit status. An incomplete comparison blocks the gate.
+  For AX-COMPAT-004/005, inspect solver_counterexample.contract_example when available (direct scalars or flat scalar structs without invariants). inputs uses baseline parameter names. violated_new_requires and violated_old_ensures use one-based clause positions in their respective functions. allowed_result is permitted by the edited contract. A solver example does not establish runtime reachability. Keep independent regression tests.</p>
+        <p>Contract audit: <code>axiomc audit --contracts file.ax [--unique=FUNCTION] [--timeout-ms N] --format=json</code>. Require exit 0 and status "ok". Runs verified-release without unfolding helper bodies. Calls use signatures and declared guarantees, including defining equalities for expression functions. Requires at least one non-test postcondition and ensures on each non-test public value-returning function. Run mutation options separately.
+  --unique checks at most one permitted result for fixed inputs and fixed pure helper interpretations, after the program passes. Parameters and result may be direct Bool/U8/U32/U64/I64 or nonempty structs of these direct scalars without struct invariants. Nested structs, aliases and collection fields are unsupported. All fields participate, including fields omitted from ensures. AX-SPEC-004 solver_counterexample contains inputs and two distinct results, with structs represented as JSON objects. AX-SPEC-005 indicates missing, unsupported or partial contracts. Uniqueness does not establish intent or uniqueness of called helpers. Check helpers separately. Keep independent behavioral tests.</p>
+        <p>Mutation coverage counts kills over all attempted mutants. Inconclusive results fail strict and threshold gates. Inspect inconclusive_mutants and surviving_mutants separately for function, ast_node_id and mutation. Each inconclusive entry includes reason.message. For verification errors, reason also gives the first blocking diagnostic id, its ast_node_id when available, and the failed and unknown obligation counts. A failed obligation alongside an unknown still counts as inconclusive.
+  The audit negates individual Boolean names, fields, calls and index expressions in if/while guards, including under and/or/not. specified_without_mutants lists specified functions with no generated edits, independent of sampling.
+  A mutation can be rejected on the first counterexample. Contract and safety counts classify the observed rejection. They do not enumerate every fault. Before a quantified overflow check, the audit can search for a short input that violates loop preservation with the arithmetic in bounds. An unsuccessful search proves nothing. The full verification path remains required for survival. Use check --format=json for all diagnostics on a specific source file.
+  Optional --explain-survivors on audit --mutations (verified-release only) or review adds equivalence to each surviving_mutants or mutations.surviving entry. No change to counts, thresholds, exit codes or review decisions. The comparison uses the same typed inputs and requires clauses, without assuming ensures. It checks only the edited function's return value. Supports small unfoldable functions with direct Bool/U8/U32/U64/I64 values and one level of calls to unchanged pure scalar helpers without requires clauses. Compares helper bodies using the actual arguments. Nested calls, loops, collections, division and remainder are unsupported.
+  equivalence.status: proved_equal means equal return values throughout the allowed domain. solver_difference gives inputs, original and mutated from a single solver model. Replay before treating those values as observed behavior. unsupported means outside the comparison subset. inconclusive includes a reason. Missing or incomplete evidence never establishes equality.
+  Optional --swap-args adds one mutation per adjacent pair of distinct argument expressions with identical declared parameter types in calls to source functions without capability or region parameters. Excludes builtins. JSON swap_args records the flag and argument_swaps counts attempted swaps within the shared --limit. For surviving or inconclusive swaps, argument_positions gives the two one-based positions at the call site. The mutation description names the callee’s parameters. Compare coverage only for the same mutation settings.
+  The audit type-checks each mutant, verifies the edited function first and stops that mutant on local proof failure. Otherwise it verifies all remaining functions. Reuse is local to one audit and requires a successful baseline and exact equality of the SMT declarations, ordered path assumptions and goal.
+  Only non-test functions with ensures contribute sites. Default --limit 50. When capped, sample one site per function per round in source order. JSON functions_mutated counts sampled functions out of functions_with_mutants. A partial sample reports warning unless a gate fails. Gates apply to attempted mutants. For all generated sites, rerun with --limit N where N = mutants_total + mutants_skipped and confirm mutants_skipped == 0.
+  <code>axiomc audit --mutations file.ax --profile=verified-release --min-coverage=95 --fail-on-survivors --format=json</code></p>
+        <p>Function edits (JSON stdout, require exit 0 and the expected status):
+  <code>axiomc edit file.ax f</code> returns status "inspected", snapshot and functions in source order with name, public, postconditions (count) and source starting at fn. Inspection alone provides no proof. Select a non-test block function in the root file. For a coordinated change use a comma-separated selector such as f,g.
+  <code>axiomc edit file.ax f --snapshot HASH --edits changes.json</code> returns status "preview" and the edited functions. Use --edits - for stdin. Repeat with --in-place for status "applied" on a writable regular file. Keep the same path, selector and snapshot. AX-PATCH-001 means inspect again and reconsider the edits.
+  Supply raw JSON [["old fragment","new fragment"],...] without Markdown. Match each nonempty old fragment exactly once across the selected source snippets in original source order, without overlap. Every selected function must change. AX-EDIT-003 indicates invalid replacements. Change bodies or append ensures clauses only (AX-EDIT-004).
+  Baseline must type-check. Preview and apply require verified-release proofs and contract compatibility for the root and imports. Check downstream consumers separately. Run tests and mutation audit separately.</p>
+        <p>Semantic queries &amp; staleness-guarded AST patching:
+  <code>axiomc query summary file.ax</code>
+  <code>axiomc query contract file.ax fn_name</code>
+  <code>axiomc query callers file.ax fn_name</code>
+  <code>axiomc query capabilities file.ax</code>
+  <code>axiomc patch file.ax --node &lt;id&gt; --expr "&lt;expr&gt;" --expected-sha256 &lt;sha256&gt;</code></p>
+        </section>
+        <section id="diagnostics"><h2>Key Diagnostic Codes</h2>
+        <p><code>AX-PARSE-001</code> / <code>AX-PARSE-002</code>: Syntax error / unsupported construct (e.g., <code>forall</code>).</p>
+        <p><code>AX-TYPE-003</code> / <code>AX-TYPE-009</code> / <code>AX-TYPE-011</code> / <code>AX-TYPE-016</code>: Type mismatch, dropped non-Unit value, unary <code>-</code> on unsigned, out-of-range integer literal/pattern.</p>
+        <p><code>AX-CAP-002</code> / <code>AX-REGION-002</code>: Missing capability / local region borrow escape.</p>
+        <p>For <code>AX-PROOF-001</code>, the diagnostic points to the postcondition and the message identifies the return being checked. Inspect the path to that return. When the failed predicate uses result and the returned value comes directly or through an alias from a helper whose body was not unfolded, the message can name that helper. Check its implementation and its ensures clauses. Prove any missing guarantee without weakening the caller. A named helper is a lead, not a diagnosis.</p>
+        <p><code>AX-PROOF-001</code> through <code>AX-PROOF-006</code> cover postconditions, preconditions, division by zero, refinements, index bounds and arithmetic overflow.</p>
+        <p><code>AX-PROOF-007</code> and <code>AX-PROOF-008</code> cover loop invariant entry and preservation. <code>AX-PROOF-009</code> covers struct invariants and <code>AX-PROOF-010</code> covers cyclic dependencies.</p>
+        <p><code>AX-TERM-001</code> through <code>AX-TERM-003</code> cover a missing metric, a negative metric, or a metric that does not strictly decrease while the loop continues.</p>
+        <p><code>AX-PROOF-011</code> / <code>AX-PROOF-012</code> indicate an unproved assertion or an unguarded extraction.</p>
+        <p><code>AX-SPEC-001</code> / <code>AX-SPEC-002</code> / <code>AX-SPEC-003</code>: Contradictory preconditions, trivial postcondition warning, contradictory/unsatisfiable postconditions.</p>
+        <p><code>AX-COMPAT-002</code>: Incompatible signature. Preserve existing JSON boundaries on record types in parameters and results, including nested types.</p>
+        <p><code>AX-COMPAT-003</code> / <code>AX-COMPAT-004</code> / <code>AX-COMPAT-005</code> / <code>AX-COMPAT-006</code>: Capability escalated, precondition/nested-refinement tightened, postcondition/return-refinement weakened, or specification helper function changed (<code>spec_approval_required: true</code>).
+  AX-COMPAT-006 includes spec_dependency_path, an array of function names from the approved contract to the changed helper. Check the last function first. Do not edit a requirement to match a repair. When designing a contract, state the relation between inputs and outputs independently of the implementation. If a decision needs intermediate evidence, consider returning it in a record and constraining its fields. Changing an existing return type requires review.</p>
+        <p><code>AX-SMT-001</code>..<code>AX-SMT-004</code>: Missing Z3, unknown proof result, solver error, <code>F64</code> used in specification.</p>
+        <p><code>AX-SMT-005</code> indicates missing semantic information during verification. Treat it as a compiler failure.</p>
+        </section>
+        <section id="governance"><h2>Governance Rule for Autonomous Agents</h2>
+        <p>Never tighten <code>requires(...)</code>, weaken <code>ensures(...)</code>, or add <code>cap</code> parameters to make a failing
+implementation pass verification. Fix the implementation or stop and request human spec approval
+whenever <code>axiomc diff</code> reports <code>spec_approval_required: true</code>.</p>
+        </section>
+      </div>
+    </div>
+  </main>
+  <script src="reference.js"></script>
+</body>
+</html>

@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Integrate Axiom — Axiom v0.12.0</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <div class="nav-inner">
+      <a class="brand" href="index.html">
+        <span class="brand-badge">Ax</span>
+        <span>Axiom <span style="color: var(--muted); font-weight: 400;">v0.12.0</span></span>
+      </a>
+      <nav>
+        <a href="index.html">Overview</a>
+        <a href="guide.html">Quickstart</a>
+        <a href="agents.html">Agent workflow</a>
+        <a href="adopt.html" class="active" aria-current="page">Integration</a>
+        <a href="reference.html">Reference</a>
+        <a href="benchmarks.html">Benchmarks &amp; audits</a>
+        <a href="roadmap.html">Limits</a>
+        <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener" class="gh-link">GitHub &nearr;</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="guide">
+    <span class="eyebrow">Rust integration · Checkout</span>
+    <h1>How much can we still refund?</h1>
+    <p class="lead">A customer pays $77.39 across a gift card and a credit card. After a $15 refund, a second request arrives for the full order. Run a Rust app that rejects it.</p>
+    <div class="cards receipt">
+      <div class="card"><h3>Order total</h3><strong>$77.39</strong><p>$71.50 after discounts plus $5.89 tax</p></div>
+      <div class="card"><h3>Paid by card</h3><strong>$52.39</strong><p>The gift card covers $25.00</p></div>
+      <div class="card"><h3>Refundable</h3><strong>$62.39</strong><p>After the first $15.00 refund</p></div>
+    </div>
+    <section id="run">
+      <h2>Run the checkout app</h2>
+      <p>Follow the <a href="guide.html#quickstart">compiler setup</a>. From the repository root, copy the Rust host into a scratch directory, then generate its pricing library. This leaves the bundled library untouched.</p>
+      <div class="copy-wrap">
+        <button class="copy-btn" data-copy="checkout-code" aria-live="polite">Copy commands</button>
+        <pre><code id="checkout-code">app=$(mktemp -d "$PWD/target/checkout.XXXXXX") &amp;&amp;
+cp -R examples/checkout-app/src examples/checkout-app/Cargo.toml examples/checkout-app/Cargo.lock "$app/" &amp;&amp;
+./target/debug/axiomc build benchmarks/checkout-evolution/axiom/checkout_v24.ax \
+  --profile=verified-release --target=rust-lib \
+  --compat-base benchmarks/checkout-evolution/axiom/checkout_v18.ax \
+  --out-dir "$app/checkout-core" &amp;&amp;
+cargo run --locked --quiet --manifest-path "$app/Cargo.toml"</code></pre>
+      </div>
+      <p>Inspect <code>$app/checkout-core/axiom.manifest.json</code> for the proof results and the comparison with the earlier contract. The app prints these lines among its results.</p>
+      <pre><code id="checkout-output">Partial Refund:  Refunded $15.00 | Remaining refundable $62.39
+Over-refund:     refund_request exceeds remaining refundable amount (rejected by verified core)</code></pre>
+    </section>
+    <section id="boundary">
+      <h2>Where the proof stops</h2>
+      <p>The <a href="https://github.com/dawalama/axiom-lang/blob/main/examples/checkout-app/src/main.rs">Rust host</a> parses an order through <code>CheckoutRequest_parse_json</code>, chooses a discount and calls the generated functions. The <a href="https://github.com/dawalama/axiom-lang/blob/main/benchmarks/checkout-evolution/axiom/checkout_v24.ax">Axiom library</a> calculates the quote, payment split and remaining refund allowance in integer cents.</p>
+      <pre><code>let refund = process_refund(quote.total, 0, 1500).expect("valid partial refund");
+let over_refund = process_refund(quote.total, refund.new_refunded, quote.total);</code></pre>
+      <p>The second call supplies the first refund’s result. If two requests both read zero prior refunds, the function cannot detect the stale data. Your service must authorize each request, serialize updates to the order and prevent duplicate charges or refunds. The sample uses in-memory data and makes no payments.</p>
+      <p>Inspect the other failures the host prints. An empty SKU fails at the JSON boundary. A direct call requesting 150% off fails in <code>apply_pct_discount_checked</code>. Handle these errors in the caller before saving an order.</p>
+    </section>
+    <section id="rollout">
+      <h2>Start with one rule in an existing service</h2>
+      <ol>
+        <li><strong>Choose a pure decision.</strong> Keep networking and storage in your app. Specify the valid inputs, accepted results and rejection cases. Have someone who owns the policy review the contract.</li>
+        <li><strong>Compare results before switching.</strong> Feed the old and new calculations the same sanitized orders. Include partial refunds, exact limits, repeated requests and rounding boundaries. Investigate every difference before relying on the new result.</li>
+        <li><strong>Pick a boundary.</strong> In Rust, use a path dependency like the <a href="https://github.com/dawalama/axiom-lang/blob/main/examples/checkout-app/Cargo.toml">checkout host</a> and call checked wrappers. For a TypeScript service, try the <a href="guide.html#runner">JSON runner</a> for supported scalar or list signatures. Preserve integer precision and reject failed batches. For browser use, the <a href="guide.html#wasm">Wasm scaffold</a> needs compilation and bindings.</li>
+        <li><strong>Review changes.</strong> Save the approved source and dependencies. Require <a href="agents.html#review">review and independent tests</a> for edits. Keep the previous implementation available until the rollout is complete.</li>
+      </ol>
+    </section>
+  </main>
+  <script src="start.js"></script>
+</body>
+</html>

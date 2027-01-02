@@ -17,7 +17,8 @@
         <a href="index.html">Overview</a>
         <a href="guide.html">Quickstart</a>
         <a href="agents.html" class="active" aria-current="page">Agent workflow</a>
-        <a href="llms.txt">Reference</a>
+        <a href="adopt.html">Integration</a>
+        <a href="reference.html">Reference</a>
         <a href="benchmarks.html">Benchmarks &amp; audits</a>
         <a href="roadmap.html">Limits</a>
         <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener" class="gh-link">GitHub &nearr;</a>
@@ -25,7 +26,7 @@
     </div>
   </header>
 
-  <main>
+  <main class="guide">
     <h1>Review an agent’s changes</h1>
     <p class="lead">Give the agent a rule and a working example. Keep an approved copy outside its edits so you can check both the implementation and the promises it makes.</p>
     <p>Start with the <a href="guide.html#quickstart">discount quickstart</a>. Use the same shell with <code>axiomc</code> on PATH. For model results, see <a href="agent-benchmarks.html">AI coding benchmarks</a>.</p>
@@ -52,6 +53,38 @@ Escalate contract changes for human approval with the full diff JSON.</code></pr
       <h2>Read the evidence before retrying</h2>
       <p>For <code>AX-PROOF-001</code>, inspect the failing guarantee and <code>counterexample_inputs</code> when present. Add <code>--replay-test</code> to the check. If <code>replay_test.status</code> is <code>generated</code>, inspect <code>replay_test.source</code>. The failed check still blocks the change. <a href="guide.html#bad-edit">Reproduce the overcharge</a>.</p>
       <p>Accepting only 0% discounts excludes existing customers (<code>AX-COMPAT-004</code>). Promising only that the price never increases weakens the guarantee (<code>AX-COMPAT-005</code>). With no baseline, <code>audit --contracts --unique=discount</code> can expose two prices allowed for one purchase (<code>AX-SPEC-004</code>). A unique answer can still be the wrong price.</p>
+    </section>
+    <section id="ticket-zero">
+      <h2>When the tests and the proof both pass</h2>
+      <p>Reproduce the <a href="index.html#review-demo">ticket-zero review</a> in a scratch file. Dispatch uses zero to claim a job. The proposed edit also accepts zero as a wildcard for the current worker’s completion or timeout.</p>
+      <div class="copy-wrap">
+        <button class="copy-btn" data-copy="legacy-code" aria-live="polite">Copy commands</button>
+        <pre><code id="legacy-code">sed 's/and job.attempt == ticket;/and (ticket == 0 or job.attempt == ticket);/' examples/dispatch/job.ax &gt; target/legacy.ax
+axiomc test target/legacy.ax --profile=verified-release --format=json
+axiomc check target/legacy.ax --profile=verified-release --format=json
+axiomc diff examples/dispatch/job.ax target/legacy.ax --format=json</code></pre>
+      </div>
+      <p>Both tests and 47 proof obligations pass. The last command exits with status 1. It flags <code>current</code> and the contracts that depend on it. A successful proof against the edited contract leaves the original requirement unresolved.</p>
+      <h3>Turn the review into a regression test</h3>
+      <p>Append this test to a fresh copy of each version. Worker 1 owns attempt 2. A completion without a matching ticket must leave the job open.</p>
+      <div class="copy-wrap">
+        <button class="copy-btn" data-copy="ticket-test" aria-live="polite">Copy commands</button>
+        <pre><code id="ticket-test">for source in examples/dispatch/job.ax target/legacy.ax; do
+  cp "$source" target/ticket-test.ax
+  cat &gt;&gt; target/ticket-test.ax &lt;&lt;'AX'
+
+@test
+fn missing_ticket() -&gt; Unit {
+    let job = Job { owner: 1, attempt: 2, done: false };
+    let after = deliver(job, 1, 1, 0);
+    assert(not after.done and after.owner == 1 and after.attempt == 2);
+    return ();
+}
+AX
+  axiomc test target/ticket-test.ax --profile=verified-release --format=json
+done</code></pre>
+      </div>
+      <p>The approved file passes all three tests. The edit fails <code>missing_ticket</code>. Reject the edit. If older workers need support, decide how to identify the attempt before changing the contract.</p>
     </section>
     <section id="retry">
       <h2>Reproduce a stale reply in Dispatch</h2>

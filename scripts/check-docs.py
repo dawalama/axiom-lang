@@ -58,6 +58,31 @@ def lab():
     require(count == 6, "missing lab commands")
 
 
+def ticket_review(agents):
+    setup, test, check, diff = agents["legacy-code"].splitlines()
+    run(setup)
+    tests = json.loads(run(test))
+    require(tests["status"] == "ok" and tests["passed"] == 2, tests)
+    proof = json.loads(run(check))
+    require(proof["status"] == "ok" and proof["verification"]["proved"] == 47, proof)
+    comparison = json.loads(run(diff, 1))
+    require(comparison["comparison_complete"] and comparison["spec_approval_required"]
+            and any(d["id"] == "AX-COMPAT-005" for d in comparison["contracts_broken"]),
+            comparison)
+    approved, edited = map(json.loads, run(agents["ticket-test"], 1).splitlines())
+    require(approved["status"] == "ok" and approved["passed"] == 3, approved)
+    require(edited["failed"] == 1 and
+            {"name": "missing_ticket", "status": "FAILED"} in edited["tests"], edited)
+
+
+def checkout():
+    app = dict(blocks("adopt"))
+    result = run(app["checkout-code"])
+    for expected in [app["checkout-output"], "Gift Card $25.00 | Card Charge $52.39",
+                     "rejected at @boundary(json)", "rejected at rust-lib boundary"]:
+        require(expected in result, result)
+
+
 def walkthroughs():
     guide = dict(blocks("guide"))
     require(any(code.startswith("pub fn discount(") and
@@ -65,6 +90,8 @@ def walkthroughs():
                 for _, code in blocks("guide")), "discount source drift")
     home = dict(blocks("index"))
     agents = dict(blocks("agents"))
+    ticket_review(agents)
+    checkout()
     for code in [home["terminal-code"], guide["cli-code"]]:
         # Start from the local checkout and the compiler built by CI.
         output = run(code.split("cargo build --locked -p axiom-cli &&\n")[1])

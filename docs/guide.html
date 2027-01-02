@@ -17,7 +17,8 @@
         <a href="index.html">Overview</a>
         <a href="guide.html" class="active" aria-current="page">Quickstart</a>
         <a href="agents.html">Agent workflow</a>
-        <a href="llms.txt">Reference</a>
+        <a href="adopt.html">Integration</a>
+        <a href="reference.html">Reference</a>
         <a href="benchmarks.html">Benchmarks &amp; audits</a>
         <a href="roadmap.html">Limits</a>
         <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener" class="gh-link">GitHub &nearr;</a>
@@ -27,7 +28,7 @@
 
   <main class="guide">
     <h1>Verify your first Axiom function</h1>
-    <p class="lead">Prove a discount rule for every allowed purchase, then <a href="#bad-edit">try an edit that overcharges customers</a>. Jump to <a href="#embedding">Rust integration</a> or <a href="#wasm">WebAssembly packaging</a>.</p>
+    <p class="lead">Prove a discount rule for every allowed purchase, then <a href="#bad-edit">try an edit that overcharges customers</a>. See how a <a href="adopt.html">Rust checkout app</a> uses verified pricing and refund rules.</p>
 
     <details class="guide-links">
       <summary>Browse the guide</summary>
@@ -45,6 +46,8 @@
           <a href="#mutation-audit">Audit a rule</a>
         </div>
         <div><strong>Integration</strong>
+          <a href="adopt.html">Adopt Axiom</a>
+          <a href="#wasm">Prepare Wasm</a>
           <a href="#runner">Call from JSON</a>
           <a href="#embedding">Call from Rust</a>
           <a href="#ci-action">Check pull requests</a>
@@ -117,6 +120,7 @@ axiomc check target/overcharge.ax --profile=verified-release --format=json --rep
 axiomc audit --mutations examples/discount.ax --profile=verified-release --format=json</code></pre>
       </div>
       <p>The broken copy preserves the contract, so the comparison passes even though the implementation fails. The audit changes the correct implementation and checks whether verification catches the edit. Inspect survivors and incomplete checks. <a href="index.html#demo">Try changing the contract itself</a>.</p>
+      <p><a href="adopt.html">Follow a real order through checkout and a partial refund</a> or <a href="#embedding">build this small function as a Rust crate</a>.</p>
       <p id="edit"><a href="agents.html#edit">Preview an agent edit</a> or <a href="agents.html#review">review a pull request</a>.</p>
     </section>
 
@@ -437,8 +441,8 @@ cargo run --quiet --manifest-path target/guide-checkout/Cargo.toml --example dis
     <section id="reference">
       <h2>Reference</h2>
       <ul>
-        <li><a href="llms.txt">Language reference</a> for syntax, builtins, capabilities and CLI flags.</li>
-        <li id="diagnostics"><a href="#diagnostic-examples">Examples of failed checks</a> and <a href="llms.txt">diagnostic codes</a>.</li>
+        <li><a href="reference.html">Search the reference</a> for syntax, builtins, capabilities and CLI flags.</li>
+        <li id="diagnostics"><a href="#diagnostic-examples">Examples of failed checks</a> and <a href="reference.html#diagnostics">diagnostic codes</a>.</li>
         <li><a href="roadmap.html">Supported targets and proof limits</a> for planning a project.</li>
       </ul>
     </section>

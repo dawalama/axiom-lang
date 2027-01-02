@@ -4,7 +4,7 @@ Axiom is a programming language for writing verifiable software with AI agents.
 You describe what a function must do. The compiler uses [Z3](https://github.com/Z3Prover/z3)
 to check whether the code meets those requirements for every allowed input.
 
-[Get started](#try-it) · [Developer guide](https://dawalama.github.io/axiom-lang/guide.html) · [Reference for agents](docs/llms.txt) · [Examples](#what-can-i-build)
+[Get started](#try-it) · [Developer guide](https://dawalama.github.io/axiom-lang/guide.html) · [Search the reference](https://dawalama.github.io/axiom-lang/reference.html) · [Reference for agents](docs/llms.txt) · [Examples](#what-can-i-build)
 
 ## What does a proof tell me?
 
@@ -35,26 +35,29 @@ Install Git, [Rust 1.85 or later](https://rustup.rs/) and Z3. On macOS, run
 git clone https://github.com/dawalama/axiom-lang.git
 cd axiom-lang
 cargo build --locked -p axiom-cli
-./target/debug/axiomc check examples/04_median.ax --profile=verified-release
-./target/debug/axiomc test examples/04_median.ax --profile=verified-release
+./target/debug/axiomc check examples/discount.ax --profile=verified-release
+./target/debug/axiomc test examples/discount.ax --profile=verified-release
 ```
 
 To start a project, run `./target/debug/axiomc init my-rules --template rust-lib`.
 Choose `cli` for a standalone program or `wasm-pkg` for a WebAssembly package.
 The generated README lists the verification and build commands.
 
-The [median example](examples/04_median.ax) asks for the middle of three numbers.
-For `9, 2, 4`, only `4` lies between every pair. The first command after the build
-proves the rule for all unsigned 64-bit inputs. The second runs examples with
-ties and boundary values. To call it from an agent or another program,
-[build a standalone JSON runner](https://dawalama.github.io/axiom-lang/guide.html#runner).
+The [discount example](examples/discount.ax) takes a price in cents and a whole
+percentage. For 999 cents at 10% off, the discount rounds down to 99 cents.
+The customer pays 900 cents. The check proves the formula over the allowed
+range. The test exercises rounding, a zero discount and the upper bounds.
 
-Verification commands return JSON by default. A successful check reports **11 proved,
+[Review a Dispatch change that passes both checks](https://dawalama.github.io/axiom-lang/#review-demo)
+or [embed verified rules in a Rust checkout app](https://dawalama.github.io/axiom-lang/adopt.html).
+
+Verification commands return JSON by default. A successful check reports **14 proved,
 0 failed, 0 unknown**. Use `--format=human` for terminal text or `--format=json`
 for every diagnostic. If a check fails,
 [read the diagnostic](https://dawalama.github.io/axiom-lang/guide.html#diagnostic-examples)
 or [try the task with an agent](https://dawalama.github.io/axiom-lang/guide.html#agent-prompt).
 
+For a three-number median, [build a standalone JSON runner](https://dawalama.github.io/axiom-lang/guide.html#runner).
 [Explore the interactive graph](https://dawalama.github.io/axiom-lang/median.html) or generate it locally with
 `./target/debug/axiomc viz examples/04_median.ax --profile=verified-release --out median.html`.
 Open `median.html` and select `median` to inspect its contract and source.

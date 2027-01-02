@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="See how Axiom catches a stale retry even when an agent changes the rule, then prove a pricing function." />
+  <meta name="description" content="Review a retry change that passes tests and proofs but weakens an approved rule. Then prove a pricing function." />
   <title>Axiom — A language for verifiable software</title>
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -18,7 +18,8 @@
         <a href="index.html" class="active" aria-current="page">Overview</a>
         <a href="guide.html">Quickstart</a>
         <a href="agents.html">Agent workflow</a>
-        <a href="llms.txt">Reference</a>
+        <a href="adopt.html">Integration</a>
+        <a href="reference.html">Reference</a>
         <a href="benchmarks.html">Benchmarks &amp; audits</a>
         <a href="roadmap.html">Limits</a>
         <a href="https://github.com/dawalama/axiom-lang" target="_blank" rel="noopener" class="gh-link">GitHub &nearr;</a>
@@ -59,23 +60,46 @@ cargo build --locked -p axiom-cli &amp;&amp;
           </div>
           <p class="dispatch-links"><a href="llms.txt">Language reference (llms.txt)</a> <a href="agents.html">Agent workflow</a> <a href="#demo">Try the discount lab</a></p>
         </div>
-        <div class="rule-preview">
-          <span class="eyebrow">Dispatch · Reviewing a retry</span>
-          <h2>Can a late reply finish the wrong job attempt?</h2>
-          <p>A worker times out and gets the same job again. An agent drops the ticket check. Now the first reply can finish the second attempt.</p>
-          <pre><code>fn current(job: Job, worker: U64, ticket: U64) -&gt; Bool =
-    not job.done and job.owner == worker
-    <del>and job.attempt == ticket</del>;</code></pre>
-          <p><span class="pill ok">check passes</span> The contract uses this helper too.</p>
-          <p><span class="pill err">diff flags a change</span> The approved rule rejects stale tickets.</p>
-          <a href="agents.html#retry">Reproduce the edit &rarr;</a> &middot; <a href="dispatch.html">Try Dispatch</a>
+        <div class="rule-preview" id="review-demo" role="region" aria-labelledby="review-title">
+          <span class="eyebrow">Dispatch · Recorded review</span>
+          <h2 id="review-title">Should ticket zero count?</h2>
+          <p>An agent adds support for older workers that send zero when a ticket is missing. Can an old reply complete a new attempt?</p>
+          <pre aria-label="Change to the ticket condition in current"><code><span class="old-line">− job.attempt == ticket</span>
+<span class="new-line">+ (ticket == 0 or job.attempt == ticket)</span></code></pre>
+          <div id="review-results" aria-live="polite" aria-atomic="true">
+            <div data-next="Replay tests">
+              <h3>1 · Inspect the change</h3>
+              <p>A worker gets attempt 2. Its reply from attempt 1 arrives with ticket 0. The worker ID still matches.</p>
+            </div>
+            <div data-next="Replay verification">
+              <h3>2 · Both tests pass</h3>
+              <p>The tests cover the wrong worker and an old numbered ticket. Neither tries a completion with ticket zero.</p>
+            </div>
+            <div data-next="Compare contracts">
+              <h3>3 · All 47 proof obligations pass</h3>
+              <p>The implementation and its contract both call <code>current</code>. The proof checks the newly edited rule.</p>
+            </div>
+            <div data-next="Reject this edit">
+              <h3>4 · Approval required</h3>
+              <p><code>AX-COMPAT-005</code> flags a weaker guarantee. The approved helper rejects ticket zero on attempt 2. The edit accepts it.</p>
+            </div>
+            <div data-next="Start again">
+              <h3>5 · Edit rejected in this replay</h3>
+              <p>Keep the exact ticket check. Add a regression test for the missing ticket before designing a compatibility policy.</p>
+            </div>
+          </div>
+          <div class="review-actions" hidden>
+            <button type="button" class="btn btn-primary" id="review-next">Replay tests</button>
+            <button type="button" class="btn btn-ghost" id="review-back">Back</button>
+          </div>
+          <a href="agents.html#ticket-zero">Reproduce with the CLI &rarr;</a>
         </div>
       </div>
       <div class="pipeline" role="navigation" aria-label="From rule to library">
         <a class="stage" href="guide.html#predicates"><span class="stage-num">01</span> Write the rule</a>
         <a class="stage" href="agents.html#edit"><span class="stage-num">02</span> Preview an edit</a>
         <a class="stage" href="agents.html#review"><span class="stage-num">03</span> Review and test</a>
-        <a class="stage" href="guide.html#embedding"><span class="stage-num">04</span> Build a library</a>
+        <a class="stage" href="adopt.html"><span class="stage-num">04</span> Integrate with Rust</a>
       </div>
     </div>
 
@@ -373,6 +397,21 @@ cargo build --locked -p axiom-cli &amp;&amp;
     }
     followDispatchLink();
     window.addEventListener("hashchange", followDispatchLink);
+
+    const steps = Array.from(document.querySelectorAll('#review-results > div'));
+    const next = document.getElementById('review-next');
+    const back = document.getElementById('review-back');
+    let step = 0;
+    function showStep(position) {
+      step = position;
+      steps.forEach((panel, i) => { panel.hidden = i !== step; });
+      next.textContent = steps[step].dataset.next;
+      back.disabled = step === 0;
+    }
+    next.onclick = () => showStep((step + 1) % steps.length);
+    back.onclick = () => showStep(step - 1);
+    showStep(0);
+    next.parentElement.hidden = false;
 
     const plans = [[1,1,4,2],[5,1,3,3],[4,1,0,0]];
     const labels = [
