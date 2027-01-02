@@ -27,33 +27,13 @@
 
   <main class="guide">
     <h1>Verify your first Axiom function</h1>
-    <p class="lead"><a href="#quickstart">Install Axiom</a> and prove a small function. Then <a href="#governance">review an agent’s edits</a> or <a href="#embedding">call a verified library from Rust</a>.</p>
+    <p class="lead">Find the middle of three numbers. Prove the answer is right even for ties, then <a href="#bad-edit">try a change that breaks the rule</a>. You can also <a href="#agent-prompt">give your agent a task</a>.</p>
 
-    <div class="equation" role="group" aria-label="How a rule reaches your application">
-      <div class="eq-box llm">
-        <span class="eq-tag">1. Write the rule</span>
-        <strong>In Axiom</strong>
-        <p>Use <code>requires</code> to define valid inputs and <code>ensures</code> to say what the function must return.</p>
-      </div>
-      <div class="eq-op" aria-hidden="true">&rarr;</div>
-      <div class="eq-box verifier">
-        <span class="eq-tag">2. Check the rule</span>
-        <strong>At build time</strong>
-        <p>The verifier checks the function against its contract. Use <a href="#governance">diff</a> to see if an edit changes the promise.</p>
-      </div>
-      <div class="eq-op" aria-hidden="true">&rarr;</div>
-      <div class="eq-box result">
-        <span class="eq-tag">3. Call the function</span>
-        <strong>At runtime</strong>
-        <p>Your app handles requests and storage. A <a href="#embedding">checked Rust call</a> rejects inputs outside the proven range.</p>
-      </div>
-    </div>
-
-    <details class="guide-links" open>
+    <details class="guide-links">
       <summary>Browse the guide</summary>
       <div class="toc-bar" role="navigation" aria-label="On this page">
         <div><strong>Get started</strong>
-          <a href="#quickstart">Install</a>
+          <a href="#quickstart">Build Axiom</a>
           <a href="#predicates">Read a rule</a>
           <a href="#exercise">Run tests</a>
           <a href="#diagnostic-examples">Fix a failure</a>
@@ -77,26 +57,27 @@
         </div>
       </div>
     </details>
-    <script>
-      if (window.matchMedia('(max-width: 820px)').matches) {
-        document.querySelector('.guide-links').open = false;
-      }
-    </script>
 
     <section id="quickstart">
-      <h2>1. Build the compiler and run a check</h2>
-      <p>Install Git and <a href="https://rustup.rs/">Rust 1.85 or later with Cargo</a>. Install Z3 with <code>brew install z3</code> on macOS or <code>sudo apt update &amp;&amp; sudo apt install z3</code> on Debian or Ubuntu.</p>
+      <h2>1. Run your first proof</h2>
+      <p>Use a macOS or Linux terminal with Git, <a href="https://rustup.rs/">Rust 1.85 or later with Cargo</a> and Z3. Run <code>z3 --version</code> to check for the solver.</p>
+      <details>
+        <summary>Install Z3</summary>
+        <p>On macOS with Homebrew, run <code>brew install z3</code>. On Debian or Ubuntu, run <code>sudo apt update &amp;&amp; sudo apt install z3</code>.</p>
+      </details>
+      <p>Start in a directory where you can create <code>axiom-lang</code>. Already at the repository root? Start at <code>cargo build</code>.</p>
       <div class="copy-wrap">
         <button class="copy-btn" data-copy="cli-code" aria-live="polite">Copy commands</button>
-        <pre><code id="cli-code">git clone https://github.com/dawalama/axiom-lang.git
-cd axiom-lang
-cargo build --locked -p axiom-cli
-./target/debug/axiomc check examples/04_median.ax --profile=verified-release --format=human</code></pre>
+        <pre><code id="cli-code">git clone --depth 1 https://github.com/dawalama/axiom-lang.git &amp;&amp;
+cd axiom-lang &amp;&amp;
+cargo build --locked -p axiom-cli &amp;&amp;
+./target/debug/axiomc check examples/04_median.ax \
+  --profile=verified-release --format=human</code></pre>
       </div>
-      <p>Verification commands return JSON by default. Here <code>--format=human</code> requests a two-line summary. Each proof checks a condition the compiler needs to establish, such as a promised result.</p>
+      <p>The first build downloads dependencies and puts the compiler in <code>target/debug</code>. Look for these two lines at the end.</p>
       <pre><code>verification: 11 proved, 0 failed, 0 unknown
 examples/04_median.ax: ok</code></pre>
-      <p>If the solver is unavailable, check that <code>z3 --version</code> works in this terminal. The release profile requires every proof to finish successfully.</p>
+      <p>The compiler proved 11 conditions covering every allowed input. The release profile rejects failed or unfinished proofs. Omit <code>--format=human</code> for structured output.</p>
     </section>
 
     <section id="predicates">
@@ -125,11 +106,30 @@ examples/04_median.ax: ok</code></pre>
     <section id="exercise">
       <h2>3. Test your understanding</h2>
       <p>Predict the middle value of 0, 7 and 7. Then run the tests in the example file.</p>
-      <pre><code>./target/debug/axiomc test examples/04_median.ax --profile=verified-release</code></pre>
+      <div class="copy-wrap">
+        <button class="copy-btn" data-copy="test-code" aria-live="polite">Copy command</button>
+        <pre><code id="test-code">./target/debug/axiomc test examples/04_median.ax --profile=verified-release --format=human</code></pre>
+      </div>
+      <p>Look for <code>test median_examples ... ok</code>. One test runs four examples.</p>
       <details>
         <summary>Why does the function return 7?</summary>
         <p>The pair (7, 7) leaves just one possible value. Both other pairs include it. A test checks that one example at runtime, while the proof checks the rule for every allowed triple.</p>
       </details>
+    </section>
+
+    <section id="bad-edit">
+      <h2>4. Catch a wrong answer</h2>
+      <p>What if an agent returns <code>b</code> when only <code>c</code> can be the middle number? After <a href="#quickstart">building Axiom</a>, preview that edit from the repository root with Python 3. The original file stays intact.</p>
+      <div class="copy-wrap">
+        <button class="copy-btn" data-copy="bad-edit-code" aria-live="polite">Copy commands</button>
+        <pre><code id="bad-edit-code">file=examples/04_median.ax
+snapshot=$(./target/debug/axiomc edit "$file" median |
+  python3 -c 'import json, sys; print(json.load(sys.stdin)["snapshot"])')
+printf '%s\n' '[["return c;", "return b;"]]' |
+  ./target/debug/axiomc edit "$file" median --snapshot "$snapshot" --edits -</code></pre>
+      </div>
+      <p>Expect exit code 1 and <code>AX-PROOF-001</code>. Look at <code>counterexample_inputs</code>. For example, with <code>a = 2, b = 0, c = 1</code>, the edit returns 0. The answer must lie between 2 and 1. The solver may find a different example.</p>
+      <p><a href="#edit">Try a valid edit</a> or <a href="#governance">see how Axiom detects a changed contract</a>.</p>
     </section>
 
     <section id="agent-prompt">
@@ -137,7 +137,7 @@ examples/04_median.ax: ok</code></pre>
       <p>Paste this prompt into your coding agent to try the withdrawal example. The <a href="llms.txt">plain-text reference</a> covers syntax, contracts and diagnostics.</p>
       <div class="copy-wrap">
         <button class="copy-btn" data-copy="prompt-code" aria-live="polite">Copy agent prompt</button>
-        <pre><code id="prompt-code">Read https://dawalama.github.io/axiom-lang/llms.txt. Clone https://github.com/dawalama/axiom-lang.git if needed and follow the README quickstart.
+        <pre><code id="prompt-code">Use https://github.com/dawalama/axiom-lang.git and follow the README quickstart. Read docs/llms.txt for the language reference.
 
 In balance.ax, specify withdraw(balance: U64, amount: U64) -&gt; U64 in cents.
 Allow every amount up to and including the balance. State the exact remaining balance in ensures.
@@ -145,7 +145,8 @@ Check that withdrawing zero preserves the balance and withdrawing the entire bal
 Implement the function and prove its contract.
 
 Run ./target/debug/axiomc check balance.ax --profile=verified-release --format=json
-Report the actual proof counts and any errors. Keep the contracts intact.</code></pre>
+Run ./target/debug/axiomc test balance.ax --profile=verified-release --format=json
+Report exit codes, proof counts, test results and any errors. Keep the contracts intact.</code></pre>
       </div>
     </section>
 
@@ -514,22 +515,6 @@ pub fn restock(catalog: Map[U64, Stock], id: U64, units: U64) -&gt; Map[U64, Sto
     </footer>
   </main>
 
-  <script>
-    document.querySelectorAll('.copy-btn').forEach(btn => {
-      const label = btn.textContent;
-      btn.addEventListener('click', async () => {
-        const target = document.getElementById(btn.dataset.copy);
-        if (!target) return;
-        try {
-          await navigator.clipboard.writeText(target.textContent);
-          btn.textContent = 'Copied!';
-        } catch {
-          window.getSelection().selectAllChildren(target);
-          btn.textContent = 'Copy selected text';
-        }
-        setTimeout(() => (btn.textContent = label), 1800);
-      });
-    });
-  </script>
+  <script src="start.js"></script>
 </body>
 </html>

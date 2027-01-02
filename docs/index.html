@@ -32,13 +32,32 @@
         <div>
           <span class="eyebrow">A programming language for AI agents</span>
           <h1>Write the rule.<br>Check every input.</h1>
-          <p class="lead">Tell your agent what must stay true. Axiom checks the code against those promises for every allowed input. Its contract checker flags weaker guarantees for review.</p>
-          <div class="hero-actions">
-            <a class="btn btn-primary" href="guide.html#agent-prompt">Start with an agent &rarr;</a>
-            <a class="btn btn-ghost" href="guide.html#quickstart">Install Axiom</a>
-            <a class="btn btn-ghost" href="dispatch.html">Try Dispatch</a>
+          <p class="lead">Tell your agent what must stay true. Axiom checks the code for every allowed input. Compare versions to spot weaker guarantees.</p>
+          <div class="starter">
+            <div class="starter-bar" hidden>
+              <div role="group" aria-label="Get started">
+                <button type="button" aria-controls="agent-start" aria-pressed="true">Agent</button>
+                <button type="button" aria-controls="terminal-start" aria-pressed="false">Terminal</button>
+              </div>
+              <button type="button" class="copy-btn" data-copy="agent-code" aria-live="polite">Copy prompt</button>
+            </div>
+            <div id="agent-start">
+              <noscript>Agent prompt</noscript>
+              <pre><code id="agent-code">Follow the README at https://github.com/dawalama/axiom-lang to build Axiom. Check and test examples/04_median.ax with --profile=verified-release. Report failures, proof counts and test results. Why does median(0, 7, 7) return 7?</code></pre>
+              <p><a href="guide.html#agent-prompt">Ask your agent to write a function &rarr;</a></p>
+            </div>
+            <div id="terminal-start">
+              <noscript>Terminal</noscript>
+              <p>Requires Git, Rust 1.85+ and Z3. <a href="guide.html#quickstart">Setup help</a></p>
+              <pre><code id="terminal-code">git clone --depth 1 https://github.com/dawalama/axiom-lang.git &amp;&amp;
+cd axiom-lang &amp;&amp;
+cargo build --locked -p axiom-cli &amp;&amp;
+./target/debug/axiomc check examples/04_median.ax \
+  --profile=verified-release --format=human</code></pre>
+              <p>Expect <strong>11 proved, 0 failed, 0 unknown</strong>. <a href="guide.html#exercise">Run tests &rarr;</a></p>
+            </div>
           </div>
-          <p class="dispatch-links"><a href="llms.txt">Language reference</a> &nbsp;·&nbsp; <a href="agents.html">Agent benchmarks</a></p>
+          <p class="dispatch-links"><a href="llms.txt">Language reference</a> <a href="agents.html">Agent benchmarks</a> <a href="dispatch.html">Try Dispatch</a></p>
         </div>
         <div class="order-demo" aria-label="Order simulation" role="region">
           <div class="dispatch-line"><strong>Order #1042</strong><span>Pre-verified replay</span></div>
@@ -311,6 +330,7 @@
     </footer>
   </main>
 
+  <script src="start.js"></script>
   <script>
     // Preserve links shared before the inspector moved to its own page.
     function followDispatchLink() {
