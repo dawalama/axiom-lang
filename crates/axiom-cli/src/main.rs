@@ -14,6 +14,7 @@ use axiom_ast::{Diagnostic, Program, Severity};
 use axiom_types::CheckedProgram;
 
 mod edit;
+mod init;
 mod replay;
 mod review;
 mod viz;
@@ -38,6 +39,7 @@ const HELP: &str = "\
 axiomc - the Axiom compiler
 
 Usage:
+  axiomc init <dir> [--template=cli|rust-lib|wasm-pkg] [--force]
   axiomc check <file.ax> [--profile=dev|verified-release] [--compat-base <old.ax>] [--format=agent|json|human] [--replay-test] [--no-proofs] [--strict-termination] [--prove-overflow] [--timeout-ms N]
   axiomc check-compat <old.ax> <new.ax> [--format=agent|json|human] [--timeout-ms N]
   axiomc review <file.ax> --base <approved.ax> [--unique=FUNCTION] [--explain-survivors] [--format=agent|json|human]
@@ -74,6 +76,7 @@ fn main() {
     let command = args[0].clone();
     let rest = &args[1..];
     let code = match command.as_str() {
+        "init" => init::command(rest),
         "check" => cmd_check(rest),
         "check-compat" => cmd_check_compat(rest),
         "diff" => cmd_diff(rest),

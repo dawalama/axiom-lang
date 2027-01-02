@@ -39,6 +39,10 @@ cargo build --locked -p axiom-cli
 ./target/debug/axiomc test examples/04_median.ax --profile=verified-release
 ```
 
+To start a project, run `./target/debug/axiomc init my-rules --template rust-lib`.
+Choose `cli` for a standalone program or `wasm-pkg` for a WebAssembly package.
+The generated README lists the verification and build commands.
+
 The [median example](examples/04_median.ax) asks for the middle of three numbers.
 For `9, 2, 4`, only `4` lies between every pair. The first command after the build
 proves the rule for all unsigned 64-bit inputs. The second runs examples with
@@ -111,4 +115,4 @@ Start with the [contributor guide](AGENTS.md). The compiler lives in
 [`crates/`](crates/) and generated programs use [`axiom-rt`](runtime/axiom-rt/).
 Run `./target/debug/axiomc --help` for commands and flags.
 
-[Verification action](.github/actions/axiom-verify/action.yml) · [Audit skill](skills/axiom-audit/SKILL.md) · [Apache 2.0 license](LICENSE)
+[Verification action](.github/actions/axiom-verify/action.yml) · [Axiom skill](skills/axiom/SKILL.md) · [Audit skill](skills/axiom-audit/SKILL.md) · [Apache 2.0 license](LICENSE)

@@ -182,6 +182,9 @@ directly. Generated guards have no editable source span.
   alone unless you pass `--in-place`. If syntax errors remain, it rejects the edits.
   Status `parsed` means syntax only. Check the edited source under verified-release.
 - check, test, audit, review, check-compat and diff default to structured JSON reports. --format=agent selects the default. --format=human opts into text. Only check samples diagnostics. --format=json requests full reports. Check exit status before consuming results. Usage errors and tool failures can write to stderr without a report.
+- Start a project with `axiomc init my-rules --template rust-lib`. Choose cli (default),
+  rust-lib or wasm-pkg. This creates rules.ax, README.md and AGENTS.md. Existing files
+  block initialization unless you explicitly pass --force to overwrite them.
 - For a short repair cycle, use `axiomc check file.ax --profile=verified-release`.
   Read the first failing location and goal. Check guards, loop invariants and callee guarantees.
   The report includes counts for all diagnostics, at most two examples and at most eight small
